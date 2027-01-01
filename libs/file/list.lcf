@@ -5,15 +5,15 @@ extern rust(crate: "labcraft-file", function: "list")
 fn list(folder: string, err: error = none) -> (files: [string], folders: [string], err: error)
 
 terminals {
-    left 3
+    left 4
 }
 
-icon 48 32 {
-    path "M5 8h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" width 2
-    path "M33 10l11 0" width 2
-    path "M33 16l11 0" width 2
-    path "M33 22l11 0" width 2
-    path "M29 10l0 0.01" width 2
-    path "M29 16l0 0.01" width 2
-    path "M29 22l0 0.01" width 2
+icon 60 40 {
+    path "M11 12h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" width 2
+    path "M39 14l11 0" width 2
+    path "M39 20l11 0" width 2
+    path "M39 26l11 0" width 2
+    path "M35 14l0 0.01" width 2
+    path "M35 20l0 0.01" width 2
+    path "M35 26l0 0.01" width 2
 }

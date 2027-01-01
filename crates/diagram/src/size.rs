@@ -111,6 +111,15 @@ pub fn label_line() -> u64 {
     u64::try_from(style::label_line()).unwrap_or(12)
 }
 
+/// The name of an element under a node of `ui` (notation 3.2).
+pub fn element_cells() -> u64 {
+    u64::try_from(style::element_name()).unwrap_or(14)
+}
+
+/// From the bottom edge of a node of `ui` to the line of the name of its element: past the outline of a node at fault, which
+/// goes 4 from the block (`marks.around`, `marks.width`).
+const UNDER_A_BLOCK: i64 = 500;
+
 /// A constant, but a text, in its box (notation 2.7).
 pub fn compact_constant() -> u64 {
     u64::try_from(style::compact_constant()).unwrap_or(8)
@@ -237,6 +246,8 @@ pub struct Sized {
     /// The box of its label (`#close:`), its line as tall as `text.medium` sets it, from the top-left of the block: what
     /// the free segments of a wire go round, as they go round the block (notation 3.2, #685).
     pub label: Option<Area>,
+    /// The box of the name of the element under a node of `ui`, likewise (notation 3.2).
+    pub caption: Option<Area>,
     /// A `match` or a `handle` in tabs: the wires in its margins that each arm draws, from the top-left of the block.
     pub arms: Vec<Vec<Shape>>,
     /// For each input, where the pills of its wires stand, in the order of the text: how far left of the terminal each
@@ -302,6 +313,7 @@ impl Sized {
             latent_order: None,
             label_end: None,
             label: None,
+            caption: None,
             arms: Vec::new(),
             reaches: Vec::new(),
             constants: Vec::new(),
@@ -447,9 +459,9 @@ fn terminal_with(family: Family, (x, y): (i64, i64), scale: i64, ignored: bool, 
 }
 
 /// The terminal of a function reference, `ƒ` in the paint of its wire (notation 4.1): the glyph of the notation's font,
-/// its ink as tall as the other terminals are across, centred on `(x, y)`, and shown at every zoom as they are. A letter,
-/// it is never turned.
-fn function_terminal(x: i64, y: i64, half: i64, token: Token) -> Shape {
+/// its ink as tall as the other terminals are across, `2 * half`, centred on `(x, y)`, and shown at every zoom as they are. A
+/// letter, it is never turned. In the square of a value that crosses an edge, larger, it is its sign (5).
+pub(crate) fn function_terminal(x: i64, y: i64, half: i64, token: Token) -> Shape {
     let (above, below) = (u64::from(text::FUNCTION_INK_ABOVE), u64::from(text::FUNCTION_INK_BELOW));
     let ink = i64::from(text::FUNCTION_INK_ABOVE + text::FUNCTION_INK_BELOW);
     let size = u32::try_from(2 * half * i64::from(text::UNITS_PER_EM) / ink).unwrap_or(0);
@@ -896,23 +908,24 @@ type SidePill = (usize, i64, Family, Vec<Outside>);
 /// each starts, and the height of its middle from the top of the block.
 type SideReaches = Vec<(usize, Vec<(i64, i64)>)>;
 
-/// The pills of the terminals of the top side (`towards` -1, `edge` 0) or of the bottom side (`towards` 1, `edge` the
-/// height), by the `x` of their terminal: each `first` from the edge (a tag 16), one that would meet a neighbour stepping
+/// The pills of the terminals of `side`, the top side or the bottom one of a block `height` high, by the `x` of their
+/// terminal: each 8 from the edge above the block and 10 below it, under the mark of its terminal (a tag 16), one that would meet a neighbour stepping
 /// away from the block, as each other pill of one terminal does, a constant and a tag with a line to their terminal; the pill
-/// of a wire draws none, its wire comes through it (notation 2.7, 3.2, 3.3, #568). How far they reach from the edge, how
-/// far left of the block, past its left edge, and where each stands.
+/// of a wire draws none, its wire comes through it (notation 2.7, 3.2, 3.3, #568). `alone`: the width of the block, when the
+/// side has one terminal, whose pills are then centred on the block, moved just enough to stay about the lead. How far they
+/// reach from the edge, how far left of the block, past its left edge, and right of its corner, and where each stands.
 fn stack_pills(
     mut pills: Vec<SidePill>,
-    edge: i64,
-    towards: i64,
-    first: i64,
+    (side, height): (BlockSide, i64),
+    alone: Option<i64>,
     shapes: &mut Vec<Shape>,
     constants: &mut [Option<Area>],
-) -> (i64, i64, SideReaches) {
+) -> (i64, (i64, i64), SideReaches) {
+    let (edge, towards, first) = if side == BlockSide::Top { (0, -1, style::grid()) } else { (height, 1, style::grid() + 200) };
     pills.sort_by_key(|(_, x, _, _)| *x);
     // The pills placed: where those of each terminal start and end across, and their far side from the edge.
     let mut placed: Vec<(i64, i64, i64)> = Vec::new();
-    let (mut reach, mut left, mut at_places) = (0, 0, Vec::new());
+    let (mut reach, mut left, mut right, mut at_places) = (0, 0, 0, Vec::new());
     for (input, x, family, outsides) in pills {
         // Those of this terminal, which end at one place across and stand on one another.
         let mut own: Option<(i64, i64, i64)> = None;
@@ -921,8 +934,9 @@ fn stack_pills(
             let (width_of, height) = (outside.width(), outside.height());
             // The right end of the pill on its terminal, its round end around the lead (notation 3.2): a neighbour on the
             // right steps away under it, past the leads that end on the pills before it.
-            let end = x + height / 2;
-            let start = end - width_of;
+            let farthest = x + height / 2 - width_of;
+            let start = alone.map_or(farthest, |width| (width / 2 - width_of / 2).min(x - height / 2).max(farthest));
+            let end = start + width_of;
             // The distance from the edge to the near side of the pill.
             let mut near = match (own, outside) {
                 (Some((.., far)), _) => far + style::grid() / 2,
@@ -945,12 +959,13 @@ fn stack_pills(
             }
             reach = reach.max(near + height);
             left = left.max(-start);
+            right = right.max(end);
             own = Some(own.map_or((start, end, near + height), |(from, to, _)| (from.min(start), to.max(end), near + height)));
         }
         placed.extend(own);
         at_places.push((input, stands));
     }
-    (reach, left, at_places)
+    (reach, (left, right), at_places)
 }
 
 /// Where the `after:` of a compact block that has none would stand (notation 2.7): at `after` when an outline moves it,
@@ -1239,11 +1254,16 @@ impl Sizer {
                     self.oblong(node, vec![Text::new(ty, label_line(), label_size()), Text::new(variant, label_line(), label_size())], band)
                 }
             }
-            Kind::Ui { operation, element, .. } => {
+            Kind::Ui { operation, element, block, .. } => {
                 if standard {
                     self.standard(node, &format!("ui.{operation} {element}"), false)
                 } else {
-                    self.oblong(node, vec![Text::new(operation, label_line(), label_size()), Text::new(element, label_line(), label_size())], None)
+                    let mut sized = match block {
+                        Some(block) => self.sectioned(node, operation, None, icon, block),
+                        None => self.square(node, operation, None, icon.and_then(BlockIcon::whole), &Inks::default()),
+                    };
+                    self.element_under(element, node.unknown == Some(Unknown::Part), &mut sized);
+                    sized
                 }
             }
             Kind::Structure(_) => Sized::new(0, 0, Vec::new()),
@@ -1280,6 +1300,27 @@ impl Sizer {
             self.unknown_order(names, (x, y), &mut sized);
         }
         sized
+    }
+
+    /// The name of the element of a node of `ui`, centred under its block, in small text (notation 3.2), as an obstacle that
+    /// the wires go round: the tooltip has it whole. `unknown`: the panel has no element of that name (3.4).
+    fn element_under(&self, element: &str, unknown: bool, sized: &mut Sized) {
+        if element.is_empty() {
+            return;
+        }
+        let text = Text::new(element, element_cells(), small());
+        let (line, around) = (line_height(small()), if unknown { AROUND_A_NAME } else { 0 });
+        let (x, top) = (sized.width / 2 - text.width / 2, sized.height + UNDER_A_BLOCK);
+        if unknown {
+            sized.shapes.extend(unknown_name(&text, x, top + line / 2, Detail::Label));
+        } else {
+            sized.shapes.push(text.at(x, top + line / 2, "ink.muted"));
+        }
+        sized.caption = Some((x - around, top, text.width + 2 * around, line));
+        sized.left = sized.left.max(around - x);
+        sized.right = sized.right.max(x + text.width + around - sized.width);
+        // To the grid, as what every block reserves below (notation 2.2).
+        sized.below = sized.below.max(up(UNDER_A_BLOCK + line));
     }
 
     /// What the `after:` at `(x, y)` waits on that `check` does not know (notation 3.4): a pill left of the block and above it,
@@ -1628,11 +1669,17 @@ impl Sizer {
         }
         // Above a terminal of the top side, its bottom 8 above the edge; below one of the bottom side, its top 10 below
         // the edge, under its mark (notation 3.2, #254).
-        let (over_pills, left_of_tops, mut on_sides) = stack_pills(tops, 0, -1, style::grid(), &mut shapes, &mut constants);
+        // A side of one terminal has its pill in its middle; the `after:` terminal is one of the top side.
+        let alone = |side: BlockSide| {
+            let count = places.inputs.iter().chain(&places.outputs).filter(|(of, _)| *of == side).count();
+            (count + usize::from(side == BlockSide::Top && node.after) == 1).then_some(width)
+        };
+        let (over_pills, across_tops, mut on_sides) = stack_pills(tops, (BlockSide::Top, height), alone(BlockSide::Top), &mut shapes, &mut constants);
         over = over.max(over_pills);
         // What the pills reserve below, to the grid: a node placed above another one rests on it by `below`, and stays on
         // the grid of its frame only if that is (notation 2.2); two pills stepped down reach 42.
-        let (under, left_of_bottoms, below_pills) = stack_pills(bottoms, height, 1, style::grid() + 200, &mut shapes, &mut constants);
+        let (under, across_bottoms, below_pills) =
+            stack_pills(bottoms, (BlockSide::Bottom, height), alone(BlockSide::Bottom), &mut shapes, &mut constants);
         on_sides.extend(below_pills);
         let mut outputs = Vec::with_capacity(node.outputs.len());
         for (index, (output, at)) in node.outputs.iter().zip(&places.outputs).enumerate() {
@@ -1650,9 +1697,10 @@ impl Sizer {
         // for it: within the height of the block, which nothing below it reserves.
         let category = crate::block::free_on_the_left(&places).map(|place| places.at((BlockSide::Left, place)).1);
         let (left, mut reaches, category) = self.outside_pills(node, &pills, category, &mut shapes, &mut constants);
-        // The pills of the top and the bottom side end on their terminal: they can reach past the left edge too. Where
-        // each stands, for the pill of a wire, which its wire draws (#568).
-        let left = left.max(left_of_tops).max(left_of_bottoms);
+        // The pills of the top and the bottom side can reach past the left and the right edge too. Where each stands, for the
+        // pill of a wire, which its wire draws (#568).
+        let left = left.max(across_tops.0).max(across_bottoms.0);
+        right = right.max(across_tops.1.max(across_bottoms.1) - width);
         for (input, stands) in on_sides {
             if let (Some(pills), Some(&(_, y))) = (reaches.get_mut(input), inputs.get(input)) {
                 *pills = stands.into_iter().map(|(reach, middle)| (reach, middle - y)).collect();
@@ -1818,14 +1866,12 @@ impl Sizer {
         Some((x, y))
     }
 
-    /// A construction, a variant constructor or a node of `ui`: as wide as its label, never a square (notation 3.2). Its
-    /// band, cut to its width, never makes it wider.
+    /// A construction or a variant constructor: as wide as its label, never a square (notation 3.2). Its band, cut to its
+    /// width, never makes it wider.
     fn oblong(&self, node: &Node<'_>, label: Vec<Text>, band: Option<&ShownText>) -> Sized {
         let band = band.map(|band| Text::measured(band.clone(), small()));
         let inks = Inks::known(node.unknown != Some(Unknown::Callee));
-        // The element of a node of `ui`, the last line, when the panel has none of that name.
-        let named = if node.unknown == Some(Unknown::Part) { label.last().map(|line| line.width + 2 * AROUND_A_NAME) } else { None };
-        let width = oblong_width(&label).max(up(named.map_or(0, |named| named + 2 * style::label_padding())));
+        let width = oblong_width(&label);
         let band_height = if band.is_some() { style::band_height() } else { 0 };
         let places = places(node, up(style::square().max(band_height + label_height(&label) + 2 * style::grid())));
         let height = places.height;
@@ -1835,11 +1881,7 @@ impl Sizer {
         let top = below + (height - below) / 2 - row * label.len() as i64 / 2;
         for (index, line) in label.iter().enumerate() {
             let middle = top + row * index as i64 + row / 2;
-            if named.is_some() && index + 1 == label.len() {
-                shapes.extend(unknown_name(line, (width - line.width) / 2, middle, Detail::Label));
-            } else {
-                shapes.push(line.centred(width / 2, middle, inks.ink));
-            }
+            shapes.push(line.centred(width / 2, middle, inks.ink));
         }
         let drawn = self.terminals(node, &places, width, &mut shapes);
         let order = self.compact_marks(node, width, height, "node.title", &mut shapes);
@@ -1896,7 +1938,7 @@ impl Sizer {
         let count = lines.len().max(1) as i64;
         let height = style::first_line() + style::pitch() * (count - 1) + style::last_line();
         let block = match &node.kind {
-            Kind::Call { block, .. } => block.as_deref(),
+            Kind::Call { block, .. } | Kind::Ui { block, .. } => block.as_deref(),
             _ => None,
         };
         let colours = block.map(|block| block.colours).unwrap_or_default();

@@ -542,11 +542,14 @@ fn under_or_over(drawing: &crate::Drawing, pill: &PillDrawn) -> Vec<String> {
 }
 
 /// Of `pills`, those on the last stretch of the wires that end at `at`, on the side `side` of a block or of a structure, the nearest first: on
-/// the left and the right side at the height of the terminal, above and below a block with their right end half a pill past it (3.2).
+/// the left and the right side at the height of the terminal, above and below a block with their right end half a pill past it, or, for the one
+/// terminal of `same`, in the middle of its block, 4 right of it (3.2).
 fn before<'p>(pills: &'p [PillDrawn], (x, y): (i64, i64), side: &str) -> Vec<&'p PillDrawn> {
     let far = |pill: &PillDrawn| {
         let (left, top, width, height) = pill.area;
-        let (level, plumb) = (top + height / 2 == y, left + width == x + height / 2);
+        let end = x + height / 2 - width;
+        let centred = (x + 400 - width / 2).min(x - height / 2).max(end);
+        let (level, plumb) = (top + height / 2 == y, left == end || left == centred);
         match side {
             "top" => (plumb && top < y).then_some(y - top),
             "bottom" => (plumb && top > y).then_some(top - y),

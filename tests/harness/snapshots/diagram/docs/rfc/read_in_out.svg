@@ -1,33 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 726 308" width="726" height="308" font-family="Hack, DejaVu Sans Mono, Menlo, monospace" data-schema="labcraft-diagram/1" data-function="read_in_out">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 630 352" width="630" height="352" font-family="Hack, DejaVu Sans Mono, Menlo, monospace" data-schema="labcraft-diagram/1" data-function="read_in_out">
 <style>
 svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --frame-band: #E1E4E8; --frame-band-error: #E7D7D3; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --wire-channel: #0B6B57; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-4E6A8A-4E6A8A: #4E6A8A; --rgb-5D7A6E-5D7A6E: #5D7A6E; --rgb-7F7464-7F7464: #7F7464; --rgb-AD3A0B-AD3A0B: #AD3A0B; --rgb-E3E7EC-272F39: #E3E7EC; --rgb-E5EAE8-2A3235: #E5EAE8; }
 @media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --frame-band: #2B3038; --frame-band-error: #3C2F2C; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --wire-channel: #34C9A6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-4E6A8A-4E6A8A: #4E6A8A; --rgb-5D7A6E-5D7A6E: #5D7A6E; --rgb-7F7464-7F7464: #7F7464; --rgb-AD3A0B-AD3A0B: #AD3A0B; --rgb-E3E7EC-272F39: #272F39; --rgb-E5EAE8-2A3235: #2A3235; } }
 text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </style>
-<rect width="726" height="308" style="fill: var(--canvas-fill)"/>
+<rect width="630" height="352" style="fill: var(--canvas-fill)"/>
 <defs>
-<symbol id="icon-a36132c8edd6ac60" viewBox="0 0 48 32" overflow="hidden">
-<path d="M18.55 16l5.45 5.45l-1.635 1.635a3.854 3.854 0 1 1 -5.45 -5.45l1.635 -1.635z" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M29.45 16l-5.45 -5.45l1.635 -1.635a3.854 3.854 0 1 1 5.45 5.45l-1.635 1.635z" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M14.19 25.81l2.725 -2.725" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M31.085 8.915l2.725 -2.725" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M21.82 14.91l-2.18 2.18" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M25.09 18.18l-2.18 2.18" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
+<symbol id="icon-2aa2476a4e631e0d" viewBox="0 0 60 40" overflow="hidden">
+<path d="M24.55 20l5.45 5.45l-1.635 1.635a3.854 3.854 0 1 1 -5.45 -5.45l1.635 -1.635z" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M35.45 20l-5.45 -5.45l1.635 -1.635a3.854 3.854 0 1 1 5.45 5.45l-1.635 1.635z" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M20.19 29.81l2.725 -2.725" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M37.085 12.915l2.725 -2.725" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M27.82 18.91l-2.18 2.18" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M31.09 22.18l-2.18 2.18" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
 </symbol>
-<symbol id="icon-768a5166ed684166" viewBox="0 0 48 32" overflow="hidden">
-<text x="12" y="20.32" font-size="12" text-anchor="middle" style="fill: var(--node-title)">f64</text>
-<path d="M34 14m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" style="fill: none; stroke: var(--node-title); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M45 25l-6 -6" style="fill: none; stroke: var(--node-title); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"/>
+<symbol id="icon-be4d6270ace5129d" viewBox="0 0 60 40" overflow="hidden">
+<text x="18" y="24.32" font-size="12" text-anchor="middle" style="fill: var(--node-title)">f64</text>
+<path d="M40 18m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" style="fill: none; stroke: var(--node-title); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M51 29l-6 -6" style="fill: none; stroke: var(--node-title); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"/>
 </symbol>
-<symbol id="icon-186d7cecb25c9920" viewBox="0 0 48 32" overflow="hidden">
-<path d="M32.72 20.36l-4.36 4.36" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M18.55 16l5.45 5.45l-1.635 1.635a3.854 3.854 0 1 1 -5.45 -5.45l1.635 -1.635z" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M29.45 16l-5.45 -5.45l1.635 -1.635a3.854 3.854 0 1 1 5.45 5.45l-1.635 1.635z" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M14.19 25.81l2.725 -2.725" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M31.085 8.915l2.725 -2.725" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M21.82 14.91l-2.18 2.18" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M25.09 18.18l-2.18 2.18" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M28.36 20.36l4.36 4.36" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
+<symbol id="icon-19909e054b00099c" viewBox="0 0 60 40" overflow="hidden">
+<path d="M38.72 24.36l-4.36 4.36" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M24.55 20l5.45 5.45l-1.635 1.635a3.854 3.854 0 1 1 -5.45 -5.45l1.635 -1.635z" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M35.45 20l-5.45 -5.45l1.635 -1.635a3.854 3.854 0 1 1 5.45 5.45l-1.635 1.635z" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M20.19 29.81l2.725 -2.725" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M37.085 12.915l2.725 -2.725" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M27.82 18.91l-2.18 2.18" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M31.09 22.18l-2.18 2.18" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M34.36 24.36l4.36 4.36" style="fill: none; stroke: var(--node-title); stroke-width: 2.18; stroke-linecap: round; stroke-linejoin: round"/>
 </symbol>
 <symbol id="icon-5aff28093fcf6ad0" viewBox="0 0 32 32" overflow="hidden">
 <path d="M9 7.32v2.24" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
@@ -41,236 +41,241 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <defs>
 <polygon id="outline-0" points="0,2 0.15,1.23 0.59,0.59 1.23,0.15 2,0 15.17,0 15.94,0.15 16.59,0.59 22.59,6.59 23.02,7.23 23.17,8 23.02,8.77 22.59,9.41 16.59,15.41 15.94,15.85 15.17,16 2,16 1.23,15.85 0.59,15.41 0.15,14.77 0,14"/>
 </defs>
-<rect x="80" y="16" width="624" height="276" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
+<rect x="80" y="16" width="528" height="320" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
 <text x="92" y="31.65" font-size="10" style="fill: var(--node-title)">fn read_in_out</text>
 <g data-wire="input" data-from="fn.input" data-to="dmm_in.resource">
-<path d="M88 216 L158.12 216 Q164.12 216 164.12 222 L164.12 242 Q164.12 248 170.12 248 L216 248" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M88 232 L158.12 232 Q164.12 232 164.12 238 L164.12 250.06 Q164.12 256 170.06 256 L176 256" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="err" data-from="fn.err" data-to="dmm_in.err dmm_out.err">
-<path d="M88 264 L216 264" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M99.1 265.4 L100.9 264 L99.1 262.6 M107.1 265.4 L108.9 264 L107.1 262.6 M115.1 265.4 L116.9 264 L115.1 262.6 M123.1 265.4 L124.9 264 L123.1 262.6 M131.1 265.4 L132.9 264 L131.1 262.6 M139.1 265.4 L140.9 264 L139.1 262.6 M147.1 265.4 L148.9 264 L147.1 262.6 M155.1 265.4 L156.9 264 L155.1 262.6 M163.1 265.4 L164.9 264 L163.1 262.6 M171.1 265.4 L172.9 264 L171.1 262.6 M179.1 265.4 L180.9 264 L179.1 262.6 M187.1 265.4 L188.9 264 L187.1 262.6 M195.1 265.4 L196.9 264 L195.1 262.6 M203.1 265.4 L204.9 264 L203.1 262.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
-<path d="M156.12 264 L156.12 214 Q156.12 208 162.12 208 L216 208" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M157.52 252.9 L156.12 251.1 L154.72 252.9 M157.52 244.9 L156.12 243.1 L154.72 244.9 M157.52 236.9 L156.12 235.1 L154.72 236.9 M157.52 228.9 L156.12 227.1 L154.72 228.9 M157.52 220.9 L156.12 219.1 L154.72 220.9 M161.22 209.4 L163.02 208 L161.22 206.6 M169.22 209.4 L171.02 208 L169.22 206.6 M177.22 209.4 L179.02 208 L177.22 206.6 M185.22 209.4 L187.02 208 L185.22 206.6 M193.22 209.4 L195.02 208 L193.22 206.6 M201.22 209.4 L203.02 208 L201.22 206.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
-<circle cx="156.12" cy="264" r="3" style="fill: var(--wire-error)"/>
+<path d="M88 280 L176 280" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M99.1 281.4 L100.9 280 L99.1 278.6 M107.1 281.4 L108.9 280 L107.1 278.6 M115.1 281.4 L116.9 280 L115.1 278.6 M123.1 281.4 L124.9 280 L123.1 278.6 M131.1 281.4 L132.9 280 L131.1 278.6 M139.1 281.4 L140.9 280 L139.1 278.6 M147.1 281.4 L148.9 280 L147.1 278.6 M155.1 281.4 L156.9 280 L155.1 278.6 M163.1 281.4 L164.9 280 L163.1 278.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<path d="M156.12 280 L156.12 190 Q156.12 184 162.12 184 L176 184" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M157.52 268.9 L156.12 267.1 L154.72 268.9 M157.52 260.9 L156.12 259.1 L154.72 260.9 M157.52 252.9 L156.12 251.1 L154.72 252.9 M157.52 244.9 L156.12 243.1 L154.72 244.9 M157.52 236.9 L156.12 235.1 L154.72 236.9 M157.52 228.9 L156.12 227.1 L154.72 228.9 M157.52 220.9 L156.12 219.1 L154.72 220.9 M157.52 212.9 L156.12 211.1 L154.72 212.9 M157.52 204.9 L156.12 203.1 L154.72 204.9 M157.52 196.9 L156.12 195.1 L154.72 196.9 M161.22 185.4 L163.02 184 L161.22 182.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<circle cx="156.12" cy="280" r="3" style="fill: var(--wire-error)"/>
 </g>
 <g data-wire="dmm_in" data-from="dmm_in.session" data-to="dmm_in2.session">
-<path d="M256 248 L376 248" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M216 256 L264 256" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
 </g>
 <g data-wire="e1" data-from="dmm_in.err" data-to="dmm_in2.err">
-<path d="M256 264 L376 264" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M267.1 265.4 L268.9 264 L267.1 262.6 M275.1 265.4 L276.9 264 L275.1 262.6 M283.1 265.4 L284.9 264 L283.1 262.6 M291.1 265.4 L292.9 264 L291.1 262.6 M299.1 265.4 L300.9 264 L299.1 262.6 M307.1 265.4 L308.9 264 L307.1 262.6 M315.1 265.4 L316.9 264 L315.1 262.6 M323.1 265.4 L324.9 264 L323.1 262.6 M331.1 265.4 L332.9 264 L331.1 262.6 M339.1 265.4 L340.9 264 L339.1 262.6 M347.1 265.4 L348.9 264 L347.1 262.6 M355.1 265.4 L356.9 264 L355.1 262.6 M363.1 265.4 L364.9 264 L363.1 262.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
-<text x="260" y="261" font-size="10" style="fill: var(--ink-muted)">e1</text>
+<path d="M216 280 L264 280" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M227.1 281.4 L228.9 280 L227.1 278.6 M235.1 281.4 L236.9 280 L235.1 278.6 M243.1 281.4 L244.9 280 L243.1 278.6 M251.1 281.4 L252.9 280 L251.1 278.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<text x="220" y="277" font-size="10" style="fill: var(--ink-muted)">e1</text>
 </g>
 <g data-wire="output" data-from="fn.output" data-to="dmm_out.resource">
-<path d="M88 240 L142.12 240 Q148.12 240 148.12 234 L148.12 198 Q148.12 192 154.12 192 L216 192" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M88 256 L142.12 256 Q148.12 256 148.12 250 L148.12 166 Q148.12 160 154.12 160 L176 160" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="dmm_out" data-from="dmm_out.session" data-to="dmm_out2.session">
-<path d="M256 192 L376 192" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M216 160 L264 160" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
 </g>
 <g data-wire="e4" data-from="dmm_out.err" data-to="dmm_out2.err">
-<path d="M256 208 L376 208" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M267.1 209.4 L268.9 208 L267.1 206.6 M275.1 209.4 L276.9 208 L275.1 206.6 M283.1 209.4 L284.9 208 L283.1 206.6 M291.1 209.4 L292.9 208 L291.1 206.6 M299.1 209.4 L300.9 208 L299.1 206.6 M307.1 209.4 L308.9 208 L307.1 206.6 M315.1 209.4 L316.9 208 L315.1 206.6 M323.1 209.4 L324.9 208 L323.1 206.6 M331.1 209.4 L332.9 208 L331.1 206.6 M339.1 209.4 L340.9 208 L339.1 206.6 M347.1 209.4 L348.9 208 L347.1 206.6 M355.1 209.4 L356.9 208 L355.1 206.6 M363.1 209.4 L364.9 208 L363.1 206.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
-<text x="260" y="205" font-size="10" style="fill: var(--ink-muted)">e4</text>
+<path d="M216 184 L264 184" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M227.1 185.4 L228.9 184 L227.1 182.6 M235.1 185.4 L236.9 184 L235.1 182.6 M243.1 185.4 L244.9 184 L243.1 182.6 M251.1 185.4 L252.9 184 L251.1 182.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<text x="220" y="181" font-size="10" style="fill: var(--ink-muted)">e4</text>
 </g>
 <g data-wire="dmm_in2" data-from="dmm_in2.session" data-to="e3.session">
-<path d="M416 248 L464 248" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M304 256 L368 256" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
 </g>
 <g data-wire="e2" data-from="dmm_in2.err" data-to="e3.err">
-<path d="M416 264 L464 264" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M427.1 265.4 L428.9 264 L427.1 262.6 M435.1 265.4 L436.9 264 L435.1 262.6 M443.1 265.4 L444.9 264 L443.1 262.6 M451.1 265.4 L452.9 264 L451.1 262.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<path d="M304 280 L368 280" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M315.1 281.4 L316.9 280 L315.1 278.6 M323.1 281.4 L324.9 280 L323.1 278.6 M331.1 281.4 L332.9 280 L331.1 278.6 M339.1 281.4 L340.9 280 L339.1 278.6 M347.1 281.4 L348.9 280 L347.1 278.6 M355.1 281.4 L356.9 280 L355.1 278.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<text x="308" y="277" font-size="10" style="fill: var(--ink-muted)">e2</text>
 </g>
 <g data-wire="dmm_out2" data-from="dmm_out2.session" data-to="e6.session">
-<path d="M416 192 L421.5 192 Q427 192 427 186.5 L427 142.36 Q427 136.36 433 136.36 L464 136.36" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M304 160 L327.88 160 Q333.88 160 333.88 154 L333.88 142.36 Q333.88 136.36 339.88 136.36 L368 136.36" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
 </g>
 <g data-wire="e5" data-from="dmm_out2.err" data-to="e6.err">
-<path d="M416 208 L437 208 Q443 208 443 202 L443 158.36 Q443 152.36 449 152.36 L464 152.36" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M427.1 209.4 L428.9 208 L427.1 206.6 M435.1 209.4 L436.9 208 L435.1 206.6 M444.4 202.9 L443 201.1 L441.6 202.9 M444.4 194.9 L443 193.1 L441.6 194.9 M444.4 186.9 L443 185.1 L441.6 186.9 M444.4 178.9 L443 177.1 L441.6 178.9 M444.4 170.9 L443 169.1 L441.6 170.9 M444.4 162.9 L443 161.1 L441.6 162.9 M448.1 153.76 L449.9 152.36 L448.1 150.96 M456.1 153.76 L457.9 152.36 L456.1 150.96" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
-<text x="447" y="149.36" font-size="10" style="fill: var(--ink-muted)">e5</text>
+<path d="M304 184 L343.88 184 Q349.88 184 349.88 178 L349.88 166.36 Q349.88 160.36 355.88 160.36 L368 160.36" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M315.1 185.4 L316.9 184 L315.1 182.6 M323.1 185.4 L324.9 184 L323.1 182.6 M331.1 185.4 L332.9 184 L331.1 182.6 M339.1 185.4 L340.9 184 L339.1 182.6 M351.28 178.9 L349.88 177.1 L348.48 178.9 M351.28 170.9 L349.88 169.1 L348.48 170.9 M354.98 161.76 L356.78 160.36 L354.98 158.96" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<text x="308" y="181" font-size="10" style="fill: var(--ink-muted)">e5</text>
 </g>
 <g data-wire="e3" data-from="e3.err" data-to="err.errs">
-<path d="M504 264 L532.23 264 Q538.23 264 538.23 258 L538.23 214 Q538.23 208 544.23 208 L560 208" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M515.1 265.4 L516.9 264 L515.1 262.6 M523.1 265.4 L524.9 264 L523.1 262.6 M531.1 265.4 L532.9 264 L531.1 262.6 M539.63 258.9 L538.23 257.1 L536.83 258.9 M539.63 250.9 L538.23 249.1 L536.83 250.9 M539.63 242.9 L538.23 241.1 L536.83 242.9 M539.63 234.9 L538.23 233.1 L536.83 234.9 M539.63 226.9 L538.23 225.1 L536.83 226.9 M539.63 218.9 L538.23 217.1 L536.83 218.9 M543.33 209.4 L545.13 208 L543.33 206.6 M551.33 209.4 L553.13 208 L551.33 206.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
-<text x="508" y="261" font-size="10" style="fill: var(--ink-muted)">e3</text>
+<path d="M408 280 L436.23 280 Q442.23 280 442.23 274 L442.23 230 Q442.23 224 448.23 224 L464 224" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M419.1 281.4 L420.9 280 L419.1 278.6 M427.1 281.4 L428.9 280 L427.1 278.6 M435.1 281.4 L436.9 280 L435.1 278.6 M443.63 274.9 L442.23 273.1 L440.83 274.9 M443.63 266.9 L442.23 265.1 L440.83 266.9 M443.63 258.9 L442.23 257.1 L440.83 258.9 M443.63 250.9 L442.23 249.1 L440.83 250.9 M443.63 242.9 L442.23 241.1 L440.83 242.9 M443.63 234.9 L442.23 233.1 L440.83 234.9 M447.33 225.4 L449.13 224 L447.33 222.6 M455.33 225.4 L457.13 224 L455.33 222.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<text x="412" y="277" font-size="10" style="fill: var(--ink-muted)">e3</text>
 </g>
 <g data-wire="e6" data-from="e6.err" data-to="err.errs">
-<path d="M504 152.36 L540.23 152.36 Q546.23 152.36 546.23 158.36 L546.23 210 Q546.23 216 552.23 216 L560 216" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M515.1 153.76 L516.9 152.36 L515.1 150.96 M523.1 153.76 L524.9 152.36 L523.1 150.96 M531.1 153.76 L532.9 152.36 L531.1 150.96 M539.1 153.76 L540.9 152.36 L539.1 150.96 M544.83 157.46 L546.23 159.26 L547.63 157.46 M544.83 165.46 L546.23 167.26 L547.63 165.46 M544.83 173.46 L546.23 175.26 L547.63 173.46 M544.83 181.46 L546.23 183.26 L547.63 181.46 M544.83 189.46 L546.23 191.26 L547.63 189.46 M544.83 197.46 L546.23 199.26 L547.63 197.46 M544.83 205.46 L546.23 207.26 L547.63 205.46 M551.33 217.4 L553.13 216 L551.33 214.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
-<text x="508" y="149.36" font-size="10" style="fill: var(--ink-muted)">e6</text>
+<path d="M408 160.36 L444.23 160.36 Q450.23 160.36 450.23 166.36 L450.23 226 Q450.23 232 456.23 232 L464 232" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M419.1 161.76 L420.9 160.36 L419.1 158.96 M427.1 161.76 L428.9 160.36 L427.1 158.96 M435.1 161.76 L436.9 160.36 L435.1 158.96 M443.1 161.76 L444.9 160.36 L443.1 158.96 M448.83 165.46 L450.23 167.26 L451.63 165.46 M448.83 173.46 L450.23 175.26 L451.63 173.46 M448.83 181.46 L450.23 183.26 L451.63 181.46 M448.83 189.46 L450.23 191.26 L451.63 189.46 M448.83 197.46 L450.23 199.26 L451.63 197.46 M448.83 205.46 L450.23 207.26 L451.63 205.46 M448.83 213.46 L450.23 215.26 L451.63 213.46 M448.83 221.46 L450.23 223.26 L451.63 221.46 M455.33 233.4 L457.13 232 L455.33 230.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<text x="412" y="157.36" font-size="10" style="fill: var(--ink-muted)">e6</text>
 </g>
 <g data-wire="err" data-from="err.err" data-to="fn.err">
-<path d="M600 208 L605.5 208 Q611 208 611 213.5 L611 258 Q611 264 617 264 L696 264" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M609.6 213.1 L611 214.9 L612.4 213.1 M609.6 221.1 L611 222.9 L612.4 221.1 M609.6 229.1 L611 230.9 L612.4 229.1 M609.6 237.1 L611 238.9 L612.4 237.1 M609.6 245.1 L611 246.9 L612.4 245.1 M609.6 253.1 L611 254.9 L612.4 253.1 M616.1 265.4 L617.9 264 L616.1 262.6 M624.1 265.4 L625.9 264 L624.1 262.6 M632.1 265.4 L633.9 264 L632.1 262.6 M640.1 265.4 L641.9 264 L640.1 262.6 M648.1 265.4 L649.9 264 L648.1 262.6 M656.1 265.4 L657.9 264 L656.1 262.6 M664.1 265.4 L665.9 264 L664.1 262.6 M672.1 265.4 L673.9 264 L672.1 262.6 M680.1 265.4 L681.9 264 L680.1 262.6 M688.1 265.4 L689.9 264 L688.1 262.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<path d="M504 224 L509.5 224 Q515 224 515 229.5 L515 274 Q515 280 521 280 L600 280" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M513.6 229.1 L515 230.9 L516.4 229.1 M513.6 237.1 L515 238.9 L516.4 237.1 M513.6 245.1 L515 246.9 L516.4 245.1 M513.6 253.1 L515 254.9 L516.4 253.1 M513.6 261.1 L515 262.9 L516.4 261.1 M513.6 269.1 L515 270.9 L516.4 269.1 M520.1 281.4 L521.9 280 L520.1 278.6 M528.1 281.4 L529.9 280 L528.1 278.6 M536.1 281.4 L537.9 280 L536.1 278.6 M544.1 281.4 L545.9 280 L544.1 278.6 M552.1 281.4 L553.9 280 L552.1 278.6 M560.1 281.4 L561.9 280 L560.1 278.6 M568.1 281.4 L569.9 280 L568.1 278.6 M576.1 281.4 L577.9 280 L576.1 278.6 M584.1 281.4 L585.9 280 L584.1 278.6 M592.1 281.4 L593.9 280 L592.1 278.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
 </g>
 <g data-wire="raw_in" data-from="dmm_in2.value" data-to="v_in.x">
-<path d="M416 256 L445 256 Q451 256 451 250 L451 198.36 Q451 192.36 457 192.36 L464 192.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M304 264 L327.88 264 Q333.88 264 333.88 258 L333.88 206.36 Q333.88 200.36 339.88 200.36 L368 200.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="v_in" data-from="v_in.result" data-to="fn.v_in">
-<path d="M487.17 192.36 L534.05 192.36 Q538.23 192.36 538.23 188.18 L538.23 188.18 Q538.23 184 542.41 184 L606.82 184 Q611 184 611 188.18 L611 188.18 Q611 192.36 615.18 192.36 L696 192.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
-<text x="491.17" y="189.36" font-size="10" style="fill: var(--ink-muted)">v_in</text>
+<path d="M391.17 200.36 L442.05 200.36 Q442.23 200.36 442.23 200.18 L442.23 200.18 Q442.23 200 442.41 200 L514.82 200 Q515 200 515 200.18 L515 200.18 Q515 200.36 515.18 200.36 L600 200.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<text x="395.17" y="197.36" font-size="10" style="fill: var(--ink-muted)">v_in</text>
 </g>
 <g data-wire="raw_out" data-from="dmm_out2.value" data-to="v_out.x">
-<path d="M416 200 L429 200 Q435 200 435 194 L435 86.72 Q435 80.72 441 80.72 L464 80.72" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M304 168 L335.88 168 Q341.88 168 341.88 162 L341.88 86.72 Q341.88 80.72 347.88 80.72 L368 80.72" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="v_out" data-from="v_out.result" data-to="fn.v_out">
-<path d="M487.17 80.72 L613 80.72 Q619 80.72 619 86.72 L619 210.36 Q619 216.36 625 216.36 L696 216.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
-<text x="491.17" y="77.72" font-size="10" style="fill: var(--ink-muted)">v_out</text>
+<path d="M391.17 80.72 L517 80.72 Q523 80.72 523 86.72 L523 218.36 Q523 224.36 529 224.36 L600 224.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<text x="395.17" y="77.72" font-size="10" style="fill: var(--ink-muted)">v_out</text>
 </g>
 <g>
-<rect x="74" y="210" width="12" height="12" rx="2.4" style="fill: var(--wire-data)"/>
-<rect x="74" y="234" width="12" height="12" rx="2.4" style="fill: var(--wire-data)"/>
-<rect x="74" y="258" width="12" height="12" rx="2.4" style="fill: var(--wire-error)"/>
-<rect x="698" y="186.36" width="12" height="12" rx="2.4" style="fill: var(--wire-data)"/>
-<rect x="698" y="210.36" width="12" height="12" rx="2.4" style="fill: var(--wire-data)"/>
-<rect x="698" y="258" width="12" height="12" rx="2.4" style="fill: var(--wire-error)"/>
-<rect x="69" y="213.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
-<rect x="85" y="213.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
-<rect x="69" y="237.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
-<rect x="85" y="237.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
-<polygon points="69,261 75,264 69,267 71,264" style="fill: var(--wire-error)"/>
-<polygon points="85,261 91,264 85,267 87,264" style="fill: var(--wire-error)"/>
-<circle cx="696" cy="192.36" r="3" style="fill: var(--wire-data)"/>
-<circle cx="696" cy="216.36" r="3" style="fill: var(--wire-data)"/>
-<polygon points="693,261 699,264 693,267 695,264" style="fill: var(--wire-error)"/>
-<rect x="42.98" y="210" width="18.02" height="12" rx="6" style="fill: var(--pill-fill); stroke: var(--ink-muted); stroke-width: 1"/>
-<text x="48.98" y="219.65" font-size="10" style="fill: var(--ink-muted)">?</text>
-<polyline points="61,216 69,216" style="fill: none; stroke: var(--ink-muted); stroke-width: 1.5"/>
-<rect x="92" y="210.18" width="38.1" height="11.64" style="fill: var(--canvas-fill)"/>
-<text x="96" y="219.65" font-size="10" style="fill: var(--node-title)">input</text>
-<rect x="42.98" y="234" width="18.02" height="12" rx="6" style="fill: var(--pill-fill); stroke: var(--ink-muted); stroke-width: 1"/>
-<text x="48.98" y="243.65" font-size="10" style="fill: var(--ink-muted)">?</text>
-<polyline points="61,240 69,240" style="fill: none; stroke: var(--ink-muted); stroke-width: 1.5"/>
-<rect x="92" y="234.18" width="44.12" height="11.64" style="fill: var(--canvas-fill)"/>
-<text x="96" y="243.65" font-size="10" style="fill: var(--node-title)">output</text>
-<rect x="18.92" y="258" width="42.08" height="12" rx="2" style="fill: var(--pill-fill); stroke: var(--wire-error); stroke-width: 1"/>
-<text x="22.92" y="267.65" font-size="10" style="fill: var(--pill-text)">none</text>
-<polygon points="51,262 57,262 54,266" style="fill: var(--wire-error)"/>
-<polyline points="61,264 71,264" style="fill: none; stroke: var(--wire-error); stroke-width: 1.5"/>
-<rect x="92" y="258.18" width="26.06" height="11.64" style="fill: var(--canvas-fill)"/>
-<text x="96" y="267.65" font-size="10" style="fill: var(--node-title)">err</text>
-<rect x="639.66" y="186.54" width="52.34" height="11.64" style="fill: var(--canvas-fill)"/>
-<text x="643.66" y="196.01" font-size="10" style="fill: var(--node-title)">v_in</text>
-<text x="671.74" y="195.64" font-size="9" style="fill: var(--ink-muted)">[V]</text>
-<rect x="633.64" y="210.54" width="58.36" height="11.64" style="fill: var(--canvas-fill)"/>
-<text x="637.64" y="220.01" font-size="10" style="fill: var(--node-title)">v_out</text>
-<text x="671.74" y="219.64" font-size="9" style="fill: var(--ink-muted)">[V]</text>
-<rect x="665.94" y="258.18" width="26.06" height="11.64" style="fill: var(--canvas-fill)"/>
-<text x="669.94" y="267.65" font-size="10" style="fill: var(--node-title)">err</text>
+<rect x="74" y="226" width="12" height="12" rx="2.4" style="fill: var(--wire-data)"/>
+<rect x="74" y="250" width="12" height="12" rx="2.4" style="fill: var(--wire-data)"/>
+<rect x="74" y="274" width="12" height="12" rx="2.4" style="fill: var(--wire-error)"/>
+<rect x="602" y="194.36" width="12" height="12" rx="2.4" style="fill: var(--wire-data)"/>
+<rect x="602" y="218.36" width="12" height="12" rx="2.4" style="fill: var(--wire-data)"/>
+<rect x="602" y="274" width="12" height="12" rx="2.4" style="fill: var(--wire-error)"/>
+<rect x="69" y="229.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="85" y="229.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="69" y="253.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="85" y="253.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<polygon points="69,277 75,280 69,283 71,280" style="fill: var(--wire-error)"/>
+<polygon points="85,277 91,280 85,283 87,280" style="fill: var(--wire-error)"/>
+<circle cx="600" cy="200.36" r="3" style="fill: var(--wire-data)"/>
+<circle cx="600" cy="224.36" r="3" style="fill: var(--wire-data)"/>
+<polygon points="597,277 603,280 597,283 599,280" style="fill: var(--wire-error)"/>
+<rect x="42.98" y="226" width="18.02" height="12" rx="6" style="fill: var(--pill-fill); stroke: var(--ink-muted); stroke-width: 1"/>
+<text x="48.98" y="235.65" font-size="10" style="fill: var(--ink-muted)">?</text>
+<polyline points="61,232 69,232" style="fill: none; stroke: var(--ink-muted); stroke-width: 1.5"/>
+<rect x="92" y="226.18" width="38.1" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="96" y="235.65" font-size="10" style="fill: var(--node-title)">input</text>
+<rect x="42.98" y="250" width="18.02" height="12" rx="6" style="fill: var(--pill-fill); stroke: var(--ink-muted); stroke-width: 1"/>
+<text x="48.98" y="259.65" font-size="10" style="fill: var(--ink-muted)">?</text>
+<polyline points="61,256 69,256" style="fill: none; stroke: var(--ink-muted); stroke-width: 1.5"/>
+<rect x="92" y="250.18" width="44.12" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="96" y="259.65" font-size="10" style="fill: var(--node-title)">output</text>
+<rect x="18.92" y="274" width="42.08" height="12" rx="2" style="fill: var(--pill-fill); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="22.92" y="283.65" font-size="10" style="fill: var(--pill-text)">none</text>
+<polygon points="51,278 57,278 54,282" style="fill: var(--wire-error)"/>
+<polyline points="61,280 71,280" style="fill: none; stroke: var(--wire-error); stroke-width: 1.5"/>
+<rect x="92" y="274.18" width="26.06" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="96" y="283.65" font-size="10" style="fill: var(--node-title)">err</text>
+<rect x="543.66" y="194.54" width="52.34" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="547.66" y="204.01" font-size="10" style="fill: var(--node-title)">v_in</text>
+<text x="575.74" y="203.64" font-size="9" style="fill: var(--ink-muted)">[V]</text>
+<rect x="537.64" y="218.54" width="58.36" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="541.64" y="228.01" font-size="10" style="fill: var(--node-title)">v_out</text>
+<text x="575.74" y="227.64" font-size="9" style="fill: var(--ink-muted)">[V]</text>
+<rect x="569.94" y="274.18" width="26.06" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="573.94" y="283.65" font-size="10" style="fill: var(--node-title)">err</text>
 </g>
 <g data-node="dmm_in"><title>visa.open</title>
-<rect x="216" y="240" width="40" height="32" rx="2" style="fill: var(--rgb-E3E7EC-272F39)"/>
-<rect x="216" y="240" width="40" height="12" rx="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
-<rect x="216" y="250" width="40" height="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
-<polyline points="216,252 256,252" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
-<text x="225.17" y="249.28" font-size="9" style="fill: var(--ink-light)">VISA</text>
-<rect x="216" y="240" width="40" height="32" rx="2" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
-<use href="#icon-a36132c8edd6ac60" x="221" y="252" width="30" height="20"/>
-<rect x="213" y="245.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
-<circle cx="216" cy="256" r="3" style="fill: var(--wire-data)"/>
-<polygon points="213,261 219,264 213,267 215,264" style="fill: var(--wire-error)"/>
-<rect x="253" y="245" width="6" height="6" style="fill: var(--wire-resource)"/>
-<polygon points="253,261 259,264 253,267 255,264" style="fill: var(--wire-error)"/>
-<polygon points="205,250 205,262 182.94,262 181.39,261.8 179.94,261.2 178.7,260.24 177.74,259 177.14,257.55 176.94,256 177.14,254.45 177.74,253 178.7,251.76 179.94,250.8 181.39,250.2 182.94,250" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
-<text x="182.94" y="259.65" font-size="10"><tspan style="fill: var(--pill-text)">2 </tspan><tspan style="fill: var(--wire-data)">s</tspan></text>
-<polyline points="205,256 213,256" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<rect x="176" y="248" width="40" height="40" rx="2" style="fill: var(--rgb-E3E7EC-272F39)"/>
+<rect x="176" y="248" width="40" height="12" rx="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
+<rect x="176" y="258" width="40" height="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
+<polyline points="176,260 216,260" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
+<text x="185.17" y="257.28" font-size="9" style="fill: var(--ink-light)">VISA</text>
+<rect x="176" y="248" width="40" height="40" rx="2" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
+<use href="#icon-2aa2476a4e631e0d" x="176" y="260.67" width="40" height="26.66"/>
+<rect x="173" y="253.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<circle cx="192" cy="288" r="3" style="fill: var(--wire-data)"/>
+<polyline points="189.5,296.5 192,293.5 194.5,296.5" style="fill: none; stroke: var(--ink-muted); stroke-width: 1.5"/>
+<polygon points="173,277 179,280 173,283 175,280" style="fill: var(--wire-error)"/>
+<polygon points="210.03,298 210.03,310 187.97,310 186.42,309.8 184.97,309.2 183.73,308.24 182.77,307 182.17,305.55 181.97,304 182.17,302.45 182.77,301 183.73,299.76 184.97,298.8 186.42,298.2 187.97,298" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
+<text x="187.97" y="307.65" font-size="10"><tspan style="fill: var(--pill-text)">2 </tspan><tspan style="fill: var(--wire-data)">s</tspan></text>
+<polyline points="192,298 192,291" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<rect x="213" y="253" width="6" height="6" style="fill: var(--wire-resource)"/>
+<polygon points="213,277 219,280 213,283 215,280" style="fill: var(--wire-error)"/>
 </g>
 <g data-node="dmm_in2"><title>scpi.query_f64</title>
-<rect x="376" y="240" width="40" height="32" rx="2" style="fill: var(--rgb-E5EAE8-2A3235)"/>
-<rect x="376" y="240" width="40" height="12" rx="2" style="fill: var(--rgb-5D7A6E-5D7A6E)"/>
-<rect x="376" y="250" width="40" height="2" style="fill: var(--rgb-5D7A6E-5D7A6E)"/>
-<polyline points="376,252 416,252" style="fill: none; stroke: var(--rgb-5D7A6E-5D7A6E); stroke-width: 1"/>
-<text x="385.17" y="249.28" font-size="9" style="fill: var(--ink-light)">SCPI</text>
-<rect x="376" y="240" width="40" height="32" rx="2" style="fill: none; stroke: var(--rgb-5D7A6E-5D7A6E); stroke-width: 1"/>
-<use href="#icon-768a5166ed684166" x="381" y="252" width="30" height="20"/>
-<rect x="373" y="245" width="6" height="6" style="fill: var(--wire-resource)"/>
-<rect x="373" y="253.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
-<polygon points="373,261 379,264 373,267 375,264" style="fill: var(--wire-error)"/>
-<rect x="413" y="245" width="6" height="6" style="fill: var(--wire-resource)"/>
-<circle cx="416" cy="256" r="3" style="fill: var(--wire-data)"/>
-<polygon points="413,261 419,264 413,267 415,264" style="fill: var(--wire-error)"/>
-<rect x="281.25" y="250" width="83.75" height="12" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
-<rect x="281.25" y="250" width="3.5" height="12" style="fill: var(--wire-data)"/>
-<text x="288.75" y="259.65" font-size="10" style="fill: var(--pill-text)">MEAS:VOLT:D…</text>
-<polyline points="365,256 373,256" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<rect x="264" y="248" width="40" height="40" rx="2" style="fill: var(--rgb-E5EAE8-2A3235)"/>
+<rect x="264" y="248" width="40" height="12" rx="2" style="fill: var(--rgb-5D7A6E-5D7A6E)"/>
+<rect x="264" y="258" width="40" height="2" style="fill: var(--rgb-5D7A6E-5D7A6E)"/>
+<polyline points="264,260 304,260" style="fill: none; stroke: var(--rgb-5D7A6E-5D7A6E); stroke-width: 1"/>
+<text x="273.17" y="257.28" font-size="9" style="fill: var(--ink-light)">SCPI</text>
+<rect x="264" y="248" width="40" height="40" rx="2" style="fill: none; stroke: var(--rgb-5D7A6E-5D7A6E); stroke-width: 1"/>
+<use href="#icon-be4d6270ace5129d" x="264" y="260.67" width="40" height="26.66"/>
+<rect x="261" y="253" width="6" height="6" style="fill: var(--wire-resource)"/>
+<rect x="277.9" y="285" width="4.2" height="6" style="fill: var(--wire-data)"/>
+<polyline points="277.5,296.5 280,293.5 282.5,296.5" style="fill: none; stroke: var(--ink-muted); stroke-width: 1.5"/>
+<polygon points="261,277 267,280 261,283 263,280" style="fill: var(--wire-error)"/>
+<rect x="242.13" y="298" width="83.75" height="12" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
+<rect x="242.13" y="298" width="3.5" height="12" style="fill: var(--wire-data)"/>
+<text x="249.63" y="307.65" font-size="10" style="fill: var(--pill-text)">MEAS:VOLT:D…</text>
+<polyline points="280,298 280,291" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<rect x="301" y="253" width="6" height="6" style="fill: var(--wire-resource)"/>
+<circle cx="304" cy="264" r="3" style="fill: var(--wire-data)"/>
+<polygon points="301,277 307,280 301,283 303,280" style="fill: var(--wire-error)"/>
 </g>
 <g data-node="dmm_out"><title>visa.open</title>
-<rect x="216" y="184" width="40" height="32" rx="2" style="fill: var(--rgb-E3E7EC-272F39)"/>
-<rect x="216" y="184" width="40" height="12" rx="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
-<rect x="216" y="194" width="40" height="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
-<polyline points="216,196 256,196" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
-<text x="225.17" y="193.28" font-size="9" style="fill: var(--ink-light)">VISA</text>
-<rect x="216" y="184" width="40" height="32" rx="2" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
-<use href="#icon-a36132c8edd6ac60" x="221" y="196" width="30" height="20"/>
-<rect x="213" y="189.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
-<circle cx="216" cy="200" r="3" style="fill: var(--wire-data)"/>
-<polygon points="213,205 219,208 213,211 215,208" style="fill: var(--wire-error)"/>
-<rect x="253" y="189" width="6" height="6" style="fill: var(--wire-resource)"/>
-<polygon points="253,205 259,208 253,211 255,208" style="fill: var(--wire-error)"/>
-<polygon points="205,194 205,206 182.94,206 181.39,205.8 179.94,205.2 178.7,204.24 177.74,203 177.14,201.55 176.94,200 177.14,198.45 177.74,197 178.7,195.76 179.94,194.8 181.39,194.2 182.94,194" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
-<text x="182.94" y="203.65" font-size="10"><tspan style="fill: var(--pill-text)">2 </tspan><tspan style="fill: var(--wire-data)">s</tspan></text>
-<polyline points="205,200 213,200" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<rect x="176" y="152" width="40" height="40" rx="2" style="fill: var(--rgb-E3E7EC-272F39)"/>
+<rect x="176" y="152" width="40" height="12" rx="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
+<rect x="176" y="162" width="40" height="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
+<polyline points="176,164 216,164" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
+<text x="185.17" y="161.28" font-size="9" style="fill: var(--ink-light)">VISA</text>
+<rect x="176" y="152" width="40" height="40" rx="2" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
+<use href="#icon-2aa2476a4e631e0d" x="176" y="164.67" width="40" height="26.66"/>
+<rect x="173" y="157.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<circle cx="192" cy="192" r="3" style="fill: var(--wire-data)"/>
+<polyline points="189.5,200.5 192,197.5 194.5,200.5" style="fill: none; stroke: var(--ink-muted); stroke-width: 1.5"/>
+<polygon points="173,181 179,184 173,187 175,184" style="fill: var(--wire-error)"/>
+<polygon points="210.03,202 210.03,214 187.97,214 186.42,213.8 184.97,213.2 183.73,212.24 182.77,211 182.17,209.55 181.97,208 182.17,206.45 182.77,205 183.73,203.76 184.97,202.8 186.42,202.2 187.97,202" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
+<text x="187.97" y="211.65" font-size="10"><tspan style="fill: var(--pill-text)">2 </tspan><tspan style="fill: var(--wire-data)">s</tspan></text>
+<polyline points="192,202 192,195" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<rect x="213" y="157" width="6" height="6" style="fill: var(--wire-resource)"/>
+<polygon points="213,181 219,184 213,187 215,184" style="fill: var(--wire-error)"/>
 </g>
 <g data-node="dmm_out2"><title>scpi.query_f64</title>
-<rect x="376" y="184" width="40" height="32" rx="2" style="fill: var(--rgb-E5EAE8-2A3235)"/>
-<rect x="376" y="184" width="40" height="12" rx="2" style="fill: var(--rgb-5D7A6E-5D7A6E)"/>
-<rect x="376" y="194" width="40" height="2" style="fill: var(--rgb-5D7A6E-5D7A6E)"/>
-<polyline points="376,196 416,196" style="fill: none; stroke: var(--rgb-5D7A6E-5D7A6E); stroke-width: 1"/>
-<text x="385.17" y="193.28" font-size="9" style="fill: var(--ink-light)">SCPI</text>
-<rect x="376" y="184" width="40" height="32" rx="2" style="fill: none; stroke: var(--rgb-5D7A6E-5D7A6E); stroke-width: 1"/>
-<use href="#icon-768a5166ed684166" x="381" y="196" width="30" height="20"/>
-<rect x="373" y="189" width="6" height="6" style="fill: var(--wire-resource)"/>
-<rect x="373" y="197.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
-<polygon points="373,205 379,208 373,211 375,208" style="fill: var(--wire-error)"/>
-<rect x="413" y="189" width="6" height="6" style="fill: var(--wire-resource)"/>
-<circle cx="416" cy="200" r="3" style="fill: var(--wire-data)"/>
-<polygon points="413,205 419,208 413,211 415,208" style="fill: var(--wire-error)"/>
-<rect x="281.25" y="194" width="83.75" height="12" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
-<rect x="281.25" y="194" width="3.5" height="12" style="fill: var(--wire-data)"/>
-<text x="288.75" y="203.65" font-size="10" style="fill: var(--pill-text)">MEAS:VOLT:D…</text>
-<polyline points="365,200 373,200" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<rect x="264" y="152" width="40" height="40" rx="2" style="fill: var(--rgb-E5EAE8-2A3235)"/>
+<rect x="264" y="152" width="40" height="12" rx="2" style="fill: var(--rgb-5D7A6E-5D7A6E)"/>
+<rect x="264" y="162" width="40" height="2" style="fill: var(--rgb-5D7A6E-5D7A6E)"/>
+<polyline points="264,164 304,164" style="fill: none; stroke: var(--rgb-5D7A6E-5D7A6E); stroke-width: 1"/>
+<text x="273.17" y="161.28" font-size="9" style="fill: var(--ink-light)">SCPI</text>
+<rect x="264" y="152" width="40" height="40" rx="2" style="fill: none; stroke: var(--rgb-5D7A6E-5D7A6E); stroke-width: 1"/>
+<use href="#icon-be4d6270ace5129d" x="264" y="164.67" width="40" height="26.66"/>
+<rect x="261" y="157" width="6" height="6" style="fill: var(--wire-resource)"/>
+<rect x="277.9" y="189" width="4.2" height="6" style="fill: var(--wire-data)"/>
+<polyline points="277.5,200.5 280,197.5 282.5,200.5" style="fill: none; stroke: var(--ink-muted); stroke-width: 1.5"/>
+<polygon points="261,181 267,184 261,187 263,184" style="fill: var(--wire-error)"/>
+<rect x="242.13" y="202" width="83.75" height="12" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
+<rect x="242.13" y="202" width="3.5" height="12" style="fill: var(--wire-data)"/>
+<text x="249.63" y="211.65" font-size="10" style="fill: var(--pill-text)">MEAS:VOLT:D…</text>
+<polyline points="280,202 280,195" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<rect x="301" y="157" width="6" height="6" style="fill: var(--wire-resource)"/>
+<circle cx="304" cy="168" r="3" style="fill: var(--wire-data)"/>
+<polygon points="301,181 307,184 301,187 303,184" style="fill: var(--wire-error)"/>
 </g>
 <g data-node="e3"><title>visa.close</title>
-<rect x="464" y="240" width="40" height="32" rx="2" style="fill: var(--rgb-E3E7EC-272F39)"/>
-<rect x="464" y="240" width="40" height="12" rx="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
-<rect x="464" y="250" width="40" height="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
-<polyline points="464,252 504,252" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
-<text x="473.17" y="249.28" font-size="9" style="fill: var(--ink-light)">VISA</text>
-<rect x="464" y="240" width="40" height="32" rx="2" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
-<use href="#icon-186d7cecb25c9920" x="469" y="252" width="30" height="20"/>
-<rect x="461" y="245" width="6" height="6" style="fill: var(--wire-resource)"/>
-<polygon points="461,261 467,264 461,267 463,264" style="fill: var(--wire-error)"/>
-<polygon points="501,261 507,264 501,267 503,264" style="fill: var(--wire-error)"/>
-<text x="464" y="233.83" font-size="10" style="fill: var(--ink-muted)">#close_in:</text>
+<rect x="368" y="248" width="40" height="40" rx="2" style="fill: var(--rgb-E3E7EC-272F39)"/>
+<rect x="368" y="248" width="40" height="12" rx="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
+<rect x="368" y="258" width="40" height="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
+<polyline points="368,260 408,260" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
+<text x="377.17" y="257.28" font-size="9" style="fill: var(--ink-light)">VISA</text>
+<rect x="368" y="248" width="40" height="40" rx="2" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
+<use href="#icon-19909e054b00099c" x="368" y="260.67" width="40" height="26.66"/>
+<rect x="365" y="253" width="6" height="6" style="fill: var(--wire-resource)"/>
+<polygon points="365,277 371,280 365,283 367,280" style="fill: var(--wire-error)"/>
+<polygon points="405,277 411,280 405,283 407,280" style="fill: var(--wire-error)"/>
+<text x="368" y="241.83" font-size="10" style="fill: var(--ink-muted)">#close_in:</text>
 </g>
 <g data-node="e6"><title>visa.close</title>
-<rect x="464" y="128.36" width="40" height="32" rx="2" style="fill: var(--rgb-E3E7EC-272F39)"/>
-<rect x="464" y="128.36" width="40" height="12" rx="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
-<rect x="464" y="138.36" width="40" height="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
-<polyline points="464,140.36 504,140.36" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
-<text x="473.17" y="137.64" font-size="9" style="fill: var(--ink-light)">VISA</text>
-<rect x="464" y="128.36" width="40" height="32" rx="2" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
-<use href="#icon-186d7cecb25c9920" x="469" y="140.36" width="30" height="20"/>
-<rect x="461" y="133.36" width="6" height="6" style="fill: var(--wire-resource)"/>
-<polygon points="461,149.36 467,152.36 461,155.36 463,152.36" style="fill: var(--wire-error)"/>
-<polygon points="501,149.36 507,152.36 501,155.36 503,152.36" style="fill: var(--wire-error)"/>
-<text x="464" y="122.19" font-size="10" style="fill: var(--ink-muted)">#close_out:</text>
+<rect x="368" y="128.36" width="40" height="40" rx="2" style="fill: var(--rgb-E3E7EC-272F39)"/>
+<rect x="368" y="128.36" width="40" height="12" rx="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
+<rect x="368" y="138.36" width="40" height="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
+<polyline points="368,140.36 408,140.36" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
+<text x="377.17" y="137.64" font-size="9" style="fill: var(--ink-light)">VISA</text>
+<rect x="368" y="128.36" width="40" height="40" rx="2" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
+<use href="#icon-19909e054b00099c" x="368" y="141.03" width="40" height="26.66"/>
+<rect x="365" y="133.36" width="6" height="6" style="fill: var(--wire-resource)"/>
+<polygon points="365,157.36 371,160.36 365,163.36 367,160.36" style="fill: var(--wire-error)"/>
+<polygon points="405,157.36 411,160.36 405,163.36 407,160.36" style="fill: var(--wire-error)"/>
+<text x="368" y="122.19" font-size="10" style="fill: var(--ink-muted)">#close_out:</text>
 </g>
 <g data-node="err"><title>errors.merge</title>
-<rect x="560" y="200" width="40" height="24" rx="2" style="fill: var(--rgb-AD3A0B-AD3A0B); stroke: var(--rgb-AD3A0B-AD3A0B); stroke-width: 1"/>
-<use href="#icon-5aff28093fcf6ad0" x="568" y="200" width="24" height="24"/>
-<polygon points="557,205 563,208 557,211 559,208" style="fill: var(--wire-error)"/>
-<polygon points="557,213 563,216 557,219 559,216" style="fill: var(--wire-error)"/>
-<polygon points="597,205 603,208 597,211 599,208" style="fill: var(--wire-error)"/>
+<rect x="464" y="216" width="40" height="24" rx="2" style="fill: var(--rgb-AD3A0B-AD3A0B); stroke: var(--rgb-AD3A0B-AD3A0B); stroke-width: 1"/>
+<use href="#icon-5aff28093fcf6ad0" x="472" y="216" width="24" height="24"/>
+<polygon points="461,221 467,224 461,227 463,224" style="fill: var(--wire-error)"/>
+<polygon points="461,229 467,232 461,235 463,232" style="fill: var(--wire-error)"/>
+<polygon points="501,221 507,224 501,227 503,224" style="fill: var(--wire-error)"/>
 </g>
 <g data-node="v_in"><title>core.with_unit</title>
-<use href="#outline-0" x="464" y="184.36" style="fill: var(--rgb-7F7464-7F7464); stroke: var(--rgb-7F7464-7F7464); stroke-width: 1"/>
-<text x="469.98" y="196.01" font-size="10" style="fill: var(--ink-light)">→V</text>
-<circle cx="464" cy="192.36" r="3" style="fill: var(--wire-data)"/>
-<circle cx="487.17" cy="192.36" r="3" style="fill: var(--wire-data)"/>
+<use href="#outline-0" x="368" y="192.36" style="fill: var(--rgb-7F7464-7F7464); stroke: var(--rgb-7F7464-7F7464); stroke-width: 1"/>
+<text x="373.98" y="204.01" font-size="10" style="fill: var(--ink-light)">→V</text>
+<circle cx="368" cy="200.36" r="3" style="fill: var(--wire-data)"/>
+<circle cx="391.17" cy="200.36" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="v_out"><title>core.with_unit</title>
-<use href="#outline-0" x="464" y="72.72" style="fill: var(--rgb-7F7464-7F7464); stroke: var(--rgb-7F7464-7F7464); stroke-width: 1"/>
-<text x="469.98" y="84.37" font-size="10" style="fill: var(--ink-light)">→V</text>
-<circle cx="464" cy="80.72" r="3" style="fill: var(--wire-data)"/>
-<circle cx="487.17" cy="80.72" r="3" style="fill: var(--wire-data)"/>
+<use href="#outline-0" x="368" y="72.72" style="fill: var(--rgb-7F7464-7F7464); stroke: var(--rgb-7F7464-7F7464); stroke-width: 1"/>
+<text x="373.98" y="84.37" font-size="10" style="fill: var(--ink-light)">→V</text>
+<circle cx="368" cy="80.72" r="3" style="fill: var(--wire-data)"/>
+<circle cx="391.17" cy="80.72" r="3" style="fill: var(--wire-data)"/>
 </g>
 </svg>

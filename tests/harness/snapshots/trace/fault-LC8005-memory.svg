@@ -6,9 +6,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </style>
 <rect y="-40" width="254" height="180" style="fill: var(--canvas-fill)"/>
 <defs>
-<symbol id="icon-d8dabbfefdae96cf" viewBox="0 0 32 32" overflow="hidden">
-<path d="M12.4 4.3h-2v10h2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M17.6 4.3h2v10h-2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<symbol id="icon-9335eda9f7351972" viewBox="0 0 32 32" overflow="hidden">
+<path d="M9.4 4.3h-2v10h2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M14.6 4.3h2v10h-2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M18.306 18.306m0 1.971a1.971 1.971 0 0 1 1.971 -1.971h6.403a1.971 1.971 0 0 1 1.971 1.971v6.403a1.971 1.971 0 0 1 -1.971 1.971h-6.403a1.971 1.971 0 0 1 -1.971 -1.971z" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M16.098 25.5a1.481 1.481 0 0 1 -0.748 -1.283v-7.389c0 -0.813 0.665 -1.478 1.478 -1.478h7.389c0.554 0 0.856 0.284 1.108 0.739" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 </symbol>
@@ -36,7 +36,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="a"><title>array.repeat</title>
 <rect x="128" y="64" width="40" height="40" rx="2" style="fill: var(--rgb-475569-475569); stroke: var(--rgb-475569-475569); stroke-width: 1"/>
-<use href="#icon-d8dabbfefdae96cf" x="128" y="64" width="40" height="40"/>
+<use href="#icon-9335eda9f7351972" x="128" y="64" width="40" height="40"/>
 <circle cx="128" cy="72" r="3" style="fill: var(--wire-data)"/>
 <circle cx="128" cy="80" r="3" style="fill: var(--wire-data)"/>
 <polygon points="125,93 131,96 125,99 127,96" style="fill: var(--wire-error)"/>

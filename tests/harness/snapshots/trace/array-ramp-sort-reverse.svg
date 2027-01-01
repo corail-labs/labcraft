@@ -6,24 +6,24 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </style>
 <rect width="566" height="308" style="fill: var(--canvas-fill)"/>
 <defs>
-<symbol id="icon-e3be96df6c895d78" viewBox="0 0 32 32" overflow="hidden">
-<path d="M12.4 4.3h-2v10h2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M17.6 4.3h2v10h-2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<symbol id="icon-94f7bd7a6098fb93" viewBox="0 0 32 32" overflow="hidden">
+<path d="M9.4 4.3h-2v10h2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M14.6 4.3h2v10h-2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M16.089 17.567l5.172 0" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M16.089 22l5.172 0" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M16.089 26.433l6.65 0" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M24.217 19.783l2.217 -2.217l2.217 2.217" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M26.433 17.567l0 8.867" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 </symbol>
-<symbol id="icon-115fde8345e09d38" viewBox="0 0 32 32" overflow="hidden">
-<path d="M12.4 4.3h-2v10h2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M17.6 4.3h2v10h-2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<symbol id="icon-d94266512cc9c11b" viewBox="0 0 32 32" overflow="hidden">
+<path d="M9.4 4.3h-2v10h2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M14.6 4.3h2v10h-2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M15.35 25.694l4.433 -4.433l2.956 2.956l5.911 -5.911" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M23.478 18.306l5.172 0l0 5.172" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 </symbol>
-<symbol id="icon-d4ac0f53251c7966" viewBox="0 0 32 32" overflow="hidden">
-<path d="M12.4 4.3h-2v10h2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M17.6 4.3h2v10h-2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<symbol id="icon-f6d21ee84e949d53" viewBox="0 0 32 32" overflow="hidden">
+<path d="M9.4 4.3h-2v10h2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M14.6 4.3h2v10h-2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M24.956 15.35l2.956 2.956l-2.956 2.956" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M20.522 18.306l7.389 0" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M19.044 22.739l-2.956 2.956l2.956 2.956" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
@@ -106,7 +106,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="ascending"><title>array.sort</title>
 <rect x="368" y="184" width="40" height="40" rx="2" style="fill: var(--rgb-475569-475569); stroke: var(--rgb-475569-475569); stroke-width: 1"/>
-<use href="#icon-e3be96df6c895d78" x="368" y="184" width="40" height="40"/>
+<use href="#icon-94f7bd7a6098fb93" x="368" y="184" width="40" height="40"/>
 <circle cx="368" cy="192" r="3" style="fill: var(--wire-data)"/>
 <polyline points="364.5,189 362.5,189 362.5,195 364.5,195" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <polyline points="371.5,189 373.5,189 373.5,195 371.5,195" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
@@ -117,7 +117,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="descending"><title>array.sort</title>
 <rect x="368" y="120" width="40" height="40" rx="2" style="fill: var(--rgb-475569-475569); stroke: var(--rgb-475569-475569); stroke-width: 1"/>
-<use href="#icon-e3be96df6c895d78" x="368" y="120" width="40" height="40"/>
+<use href="#icon-94f7bd7a6098fb93" x="368" y="120" width="40" height="40"/>
 <circle cx="368" cy="128" r="3" style="fill: var(--wire-data)"/>
 <polyline points="364.5,125 362.5,125 362.5,131 364.5,131" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <polyline points="371.5,125 373.5,125 373.5,131 371.5,131" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
@@ -131,7 +131,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="up"><title>array.ramp</title>
 <rect x="264" y="232" width="40" height="40" rx="2" style="fill: var(--rgb-475569-475569); stroke: var(--rgb-475569-475569); stroke-width: 1"/>
-<use href="#icon-115fde8345e09d38" x="264" y="232" width="40" height="40"/>
+<use href="#icon-d94266512cc9c11b" x="264" y="232" width="40" height="40"/>
 <circle cx="264" cy="240" r="3" style="fill: var(--wire-data)"/>
 <circle cx="264" cy="248" r="3" style="fill: var(--wire-data)"/>
 <circle cx="264" cy="256" r="3" style="fill: var(--wire-data)"/>
@@ -152,7 +152,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="down"><title>array.reverse</title>
 <rect x="368" y="56" width="40" height="40" rx="2" style="fill: var(--rgb-475569-475569); stroke: var(--rgb-475569-475569); stroke-width: 1"/>
-<use href="#icon-d4ac0f53251c7966" x="368" y="56" width="40" height="40"/>
+<use href="#icon-f6d21ee84e949d53" x="368" y="56" width="40" height="40"/>
 <circle cx="368" cy="64" r="3" style="fill: var(--wire-data)"/>
 <polyline points="364.5,61 362.5,61 362.5,67 364.5,67" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <polyline points="371.5,61 373.5,61 373.5,67 371.5,67" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>

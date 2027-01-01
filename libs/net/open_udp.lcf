@@ -12,18 +12,18 @@ fn open_udp(
 ) -> (socket: udp_socket, err: error)
 
 terminals {
-    left 3
+    left 4
     left 2 port
     bottom 2 local_port
     bottom 3 timeout
 }
 
-icon 48 32 {
-    text "UDP" at (12, 20.68) size 13
-    path "M31 16l5 5l-1.5 1.5a3.536 3.536 0 1 1 -5 -5l1.5 -1.5z" width 2
-    path "M41 16l-5 -5l1.5 -1.5a3.536 3.536 0 1 1 5 5l-1.5 1.5z" width 2
-    path "M27 25l2.5 -2.5" width 2
-    path "M42.5 9.5l2.5 -2.5" width 2
-    path "M34 15l-2 2" width 2
-    path "M37 18l-2 2" width 2
+icon 60 40 {
+    text "UDP" at (18, 24.68) size 13
+    path "M37 20l5 5l-1.5 1.5a3.536 3.536 0 1 1 -5 -5l1.5 -1.5z" width 2
+    path "M47 20l-5 -5l1.5 -1.5a3.536 3.536 0 1 1 5 5l-1.5 1.5z" width 2
+    path "M33 29l2.5 -2.5" width 2
+    path "M48.5 13.5l2.5 -2.5" width 2
+    path "M40 19l-2 2" width 2
+    path "M43 22l-2 2" width 2
 }

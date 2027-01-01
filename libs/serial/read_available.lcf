@@ -9,14 +9,14 @@ fn read_available(
 ) -> (data: bytes, port: port, err: error)
 
 terminals {
-    left 3
+    left 4
     bottom 2 max
     right 2 data
 }
 
-icon 48 32 {
-    path "M4 8m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" width 2
-    path "M4 17h3l3 3h4l3 -3h3" width 2
-    path "M34 16a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" width 2
-    path "M45 16c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" width 2
+icon 60 40 {
+    path "M10 12m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" width 2
+    path "M10 21h3l3 3h4l3 -3h3" width 2
+    path "M40 20a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" width 2
+    path "M51 20c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" width 2
 }

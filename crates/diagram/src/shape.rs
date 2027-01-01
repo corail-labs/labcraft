@@ -1431,7 +1431,7 @@ pub struct ElementInput {
     /// Its node, by its index in [`Drawing::placed`].
     pub placed: usize,
     /// Its terminal, by its index in [`Drawing::ports`]: the argument of an element parameter; none for a `ui.get` or a
-    /// `ui.set`, which name their element on their face.
+    /// `ui.set`, which name their element under their block.
     pub port: Option<usize>,
     /// The element that it names; empty for a hole, a missing argument, or what names no element.
     pub named: String,
@@ -1645,6 +1645,10 @@ pub struct Placed {
     /// node, whose values have their names on their wires.
     #[cfg_attr(feature = "serde", serde(default))]
     pub name_box: Option<Area>,
+    /// Where the name of its element is drawn, under a node of `ui` (notation 3.2): a double-click there is one on its face.
+    /// None for another node, and in standard view.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub element_box: Option<Area>,
     /// The line of the file where it starts, from 1, which the `Text` view highlights when it is selected (notation
     /// 2.5); 0 when the file does not say.
     pub line: u32,

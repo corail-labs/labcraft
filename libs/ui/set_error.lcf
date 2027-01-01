@@ -1,0 +1,22 @@
+labcraft 1
+
+/// The icon of `ui.set` on a `error`; its terminals are those of `set.lcf`.
+/// The block of a primitive of `ui` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "ui.set")
+fn set_error<T>(value: T) -> (value: T)
+
+terminals {
+    top 4
+    left 2
+    fill "#2E6E8E"
+    stroke "#2E6E8E"
+}
+
+icon 48 32 {
+    path "M9 16h8" width 2
+    path "M12.5 11.5l4.5 4.5l-4.5 4.5" width 2
+    path "M33 7l10 18h-20z" width 2
+    path "M33 14v4.5" width 2
+    circle (33, 21.7) 1.2 fill
+}

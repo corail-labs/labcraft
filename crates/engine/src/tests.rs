@@ -674,10 +674,6 @@ fn functions_list_gives_the_documentation_of_primitives() {
         let entry = entries.iter().find(|entry| entry["name"] == full).unwrap_or_else(|| panic!("{full}: missing"));
         assert!(entry["doc"].as_str().is_some_and(|doc| !doc.is_empty()), "{full}: missing doc");
     }
-    for name in ["core.call", "bytes.len"] {
-        let entry = entries.iter().find(|entry| entry["name"] == name).unwrap_or_else(|| panic!("{name}: missing"));
-        assert!(entry.get("doc").is_none(), "{name}: unexpected doc {entry}");
-    }
 }
 
 /// A function of a library of the project with a `terminals` section and an icon, for `functions.block`.

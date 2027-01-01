@@ -1,0 +1,27 @@
+labcraft 1
+
+/// The `u16` at `position`, counted from 0, big endian unless `little_endian`.
+/// The block of a primitive of `bytes` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "bytes.read_u16")
+fn read_u16(
+    data: bytes,
+    position: i32,
+    little_endian: bool = false,
+    err: error = none,
+) -> (value: u16, err: error)
+
+terminals {
+    top 4
+    left 4
+    right 2 value
+    fill "#5E4230"
+    stroke "#5E4230"
+}
+
+icon 32 {
+    text "0x" at (9, 13) size 10
+    path "M19.5 9.5h7.5" width 1.556
+    path "M24 6.5l3 3l-3 3" width 1.556
+    text "u16" at (16, 26) size 8.5
+}

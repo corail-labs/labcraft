@@ -52,9 +52,10 @@ fn row(
 }
 
 terminals {
-    left 3
+    left 4
+    bottom 2 separator
 }
 
-icon 48 32 {
-    text "a,b" at (24, 21.4) size 16
+icon 60 40 {
+    text "a,b" at (30, 25.4) size 16
 }

@@ -326,6 +326,7 @@ fn the_glide_eases_from_the_old_place() {
             label: String::new(),
             label_box: None,
             name_box: None,
+            element_box: None,
             line: 0,
             at: None,
             view: String::new(),
@@ -4338,7 +4339,7 @@ fn a_double_click_on_a_tag_opens_the_list_of_the_elements_and_a_choice_names_one
     assert!(intents.is_empty() && canvas.naming.is_none(), "{intents:?}");
 }
 
-/// A `ui.set` opens the list on its face; the terminal of the element parameter in focus opens it with Enter, and gives
+/// A `ui.set` opens the list on its face and on the name of its element, under it; the terminal of the element parameter in focus opens it with Enter, and gives
 /// Delete what it clears (#525).
 #[test]
 fn a_ui_node_and_a_terminal_in_focus_open_the_list_too() {
@@ -4347,10 +4348,24 @@ fn a_ui_node_and_a_terminal_in_focus_open_the_list_too() {
     double_click(&ctx, &mut canvas, centre_of(&drawn, "put"), 0.2);
     assert_eq!(canvas.naming.as_ref().map(|naming| naming.to.as_str()), Some("put.element"));
     frame_shown(&ctx, &mut canvas, 0.8, vec![key(egui::Key::Escape, egui::Modifiers::NONE)], &Shown::default());
+    // On the name of its element, under its block, too.
+    assert!(canvas.naming.is_none());
+    let name = drawn.placed.iter().find(|node| node.name == "put").and_then(|node| node.element_box).expect("the name");
+    let name = crate::fields::units(name).center();
+    double_click(&ctx, &mut canvas, name, 1.6);
+    assert_eq!(canvas.naming.as_ref().map(|naming| naming.to.as_str()), Some("put.element"));
+    frame_shown(&ctx, &mut canvas, 2.4, vec![key(egui::Key::Escape, egui::Modifiers::NONE)], &Shown::default());
+    // Not where the name is not drawn, nor where it lies over the block of another node, which takes the double-click.
+    let found = |drawing: &Drawing, reach: Option<f32>| crate::naming::input_at(drawing, name, reach, &|_| egui::Vec2::ZERO, &|_| true);
+    assert!(found(&drawn, Some(6.0)).is_some() && found(&drawn, None).is_none());
+    let mut over = (*drawn).clone();
+    let other = over.placed.iter_mut().find(|node| node.name == "reads").expect("the call");
+    (other.x, other.y) = ((name.x * 100.0) as i64 - 500, (name.y * 100.0) as i64 - 500);
+    assert_eq!(found(&over, Some(6.0)), None);
     let stop = drawn.ports.iter().position(|port| port.name == "reads.stop").expect("the terminal");
     canvas.port_focus = Some(stop);
     assert_eq!(canvas.element_in_focus().as_deref(), Some("reads.stop"));
-    frame_shown(&ctx, &mut canvas, 1.0, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &Shown::default());
+    frame_shown(&ctx, &mut canvas, 2.6, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &Shown::default());
     assert_eq!(canvas.naming.as_ref().map(|naming| naming.to.as_str()), Some("reads.stop"));
 }
 

@@ -52,7 +52,7 @@ const PRIMITIVE_BLOCKS: &str = "crates/check/src/primitive_blocks.rs";
 
 /// The folders of `libs/` that hold the blocks of the primitives (spec A.1, A.2): those that `FILES` of
 /// `labcraft_check::primitive_blocks` names, which xtask does not depend on.
-const PRIMITIVE_FOLDERS: &[&str] = &["core", "string", "errors", "array", "time", "queue", "notifier"];
+const PRIMITIVE_FOLDERS: &[&str] = &["core", "string", "errors", "array", "time", "ui", "bytes", "queue", "notifier"];
 
 /// The embeddings (`include!`, `include_str!`, `include_bytes!`) of a file of `libs/` or `examples/` by a source file of
 /// `crates/`: `files` gives each file by its path from the root, with its text. The path is the text from the macro to
@@ -143,6 +143,8 @@ mod tests {
         assert!(embeddings(&line(PRIMITIVE_BLOCKS, r#"include_str!("../../../libs/string/concat.lcf")"#)).is_empty());
         assert!(embeddings(&line(PRIMITIVE_BLOCKS, r#"include_str!("../../../libs/errors/merge.lcf")"#)).is_empty());
         assert!(embeddings(&line(PRIMITIVE_BLOCKS, r#"include_str!("../../../libs/array/len.lcf")"#)).is_empty());
+        assert!(embeddings(&line(PRIMITIVE_BLOCKS, r#"include_str!("../../../libs/ui/get.lcf")"#)).is_empty());
+        assert!(embeddings(&line(PRIMITIVE_BLOCKS, r#"include_str!("../../../libs/bytes/len.lcf")"#)).is_empty());
         assert_eq!(embeddings(&line(PRIMITIVE_BLOCKS, r#"include_str!("../../../libs/net/open.lcf")"#)).len(), 1);
         assert_eq!(embeddings(&line(PRIMITIVE_BLOCKS, r#"include_str!("../../../libs/file/list.lcf")"#)).len(), 1);
         assert_eq!(embeddings(&line(PRIMITIVE_BLOCKS, r#"include_str!("../../../libs/visa/close.lcf")"#)).len(), 1);

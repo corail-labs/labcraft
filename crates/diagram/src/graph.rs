@@ -204,8 +204,9 @@ pub enum Kind<'a> {
     Construction { ty: String, library: Option<String> },
     /// A variant constructor with values.
     Variant { ty: String, variant: String, library: Option<String> },
-    /// `ui.set` or `ui.get`: the operation and the element on two lines.
-    Ui { operation: String, element: String, types: TypeArgs },
+    /// `ui.set` or `ui.get`: the operation, the element, whose name is under the block, and its kind on the panel, whose icon
+    /// the block shows (notation 3.2); none for an element parameter, whose kind is that of each caller.
+    Ui { operation: String, element: String, shown_by: Option<&'static str>, block: Option<Rc<Block>>, types: TypeArgs },
     /// A named constant, or a construction whose fields are all constants, folded (notation 3.1). `literal`: the value of
     /// a named constant as the file writes it, escapes kept, for the field of a double-click on its pill (notation 2.6);
     /// none for a construction, and above `LITERAL_BYTES`. `unnamed`: its name is not drawn beside it, since nobody chose
@@ -453,7 +454,7 @@ pub enum Edge {
     /// An outer value read inside, where its wire crosses the edge.
     Notch,
     /// An element parameter of the function (spec 10.1): the mark of an element, and no wire, since its `ui.get` and
-    /// `ui.set` nodes name it on their face (notation 3.1).
+    /// `ui.set` nodes name it (notation 3.1).
     Element,
     /// A value that the pattern of an arm binds.
     Bound,
@@ -1053,6 +1054,8 @@ pub struct Builder<'a> {
     holds: Holds,
     /// The names of the elements of the panel and of the element parameters, read when an argument names a field of one.
     elements: OnceCell<HashSet<Name>>,
+    /// The kind of each element of the panel (spec 10), read when a `ui.get` or a `ui.set` names one.
+    kinds: OnceCell<HashMap<Id, &'static str>>,
     /// How many terminals the node being built may have before the graph passes its budget (`LC7002`): what a node of
     /// many terminals of its own, the fields of a template, stops building at.
     room: u64,
@@ -1090,6 +1093,7 @@ impl<'a> Builder<'a> {
             own_values,
             holds: Holds::default(),
             elements: OnceCell::new(),
+            kinds: OnceCell::new(),
             room: u64::MAX,
         }
     }
@@ -1193,7 +1197,13 @@ impl<'a> Builder<'a> {
             _ => return None,
         };
         let kind = if signature.primitive == Some(PrimitiveLibrary::Ui) {
-            Kind::Ui { operation: short.clone(), element: String::new(), types: TypeArgs { variables: signature.variables, written: Vec::new() } }
+            Kind::Ui {
+                operation: short.clone(),
+                element: String::new(),
+                shown_by: None,
+                block: signature.block.clone(),
+                types: TypeArgs { variables: signature.variables, written: Vec::new() },
+            }
         } else {
             // As a call draws it: a glyph that needs a unit written is not there yet, and the block is then the ordinary one.
             let glyph = signature.glyph.filter(|sign| *sign != "unit").map(Glyph::Sign);
@@ -2214,20 +2224,24 @@ impl<'a> Builder<'a> {
             call.type_args.iter().map(|ty| cut_text(&labcraft_format::write_type(ty, self.names, CONSTANT_BYTES)).into_owned()).collect();
         let kind = match callee {
             Meaning::Primitive { library: PrimitiveLibrary::Ui, .. } => {
-                let element = call
+                let (element, shown_by) = call
                     .args
                     .iter()
                     .find_map(|arg| match arg {
                         // An element that is not on the panel by its name too.
-                        Arg::Value { value: Operand::Path(path), .. }
-                            if matches!(self.resolved().of(path.id), Meaning::Element(_) | Meaning::None) =>
-                        {
-                            Some(cut_text(&path_text(path, self.names)).into_owned())
+                        Arg::Value { value: Operand::Path(path), .. } => {
+                            let kind = match self.resolved().of(path.id) {
+                                Meaning::Element(element) => self.kind_of_element(element),
+                                Meaning::None => None,
+                                _ => return None,
+                            };
+                            Some((cut_text(&path_text(path, self.names)).into_owned(), kind))
                         }
                         _ => None,
                     })
                     .unwrap_or_default();
-                Kind::Ui { operation: short.clone(), element, types: TypeArgs { variables: signature.variables, written } }
+                let types = TypeArgs { variables: signature.variables, written };
+                Kind::Ui { operation: short.clone(), element, shown_by, block: signature.block.clone(), types }
             }
             _ => {
                 let channel = matches!(callee, Meaning::Primitive { library: PrimitiveLibrary::Queue | PrimitiveLibrary::Notifier, .. });
@@ -2478,11 +2492,11 @@ impl<'a> Builder<'a> {
                 found.primitive = Some(library);
                 // Its block, from its file (spec A.1, A.2, A.5): the D of `core`, or the ordinary block of the other
                 // libraries, drawn by the rules of every block.
-                // Neutral for a reader who asks it (commands.md 9.7), as the block of a function; the slate of the D of
-                // `core` stays, as before.
+                // Neutral for a reader who asks it (commands.md 9.7), as the block of a function; the colour of the D of
+                // `core`, which has an outline, stays.
                 found.block = labcraft_check::primitive_blocks::block(library, self.names.resolve(name)).map(|block| {
                     let mut block = block.clone();
-                    if self.appearance.neutral_blocks && library != PrimitiveLibrary::Core {
+                    if self.appearance.neutral_blocks && block.outline.is_none() {
                         block.colours = labcraft_format::block::Colours::default();
                     }
                     Rc::new(block)
@@ -2713,6 +2727,15 @@ impl<'a> Builder<'a> {
             }
         }
         input.expects = Expects::Never(ELEMENT);
+    }
+
+    /// The kind of an element of the panel (`numeric`); none for an element parameter, or a kind that spec 10 does not have.
+    fn kind_of_element(&self, element: Id) -> Option<&'static str> {
+        let kinds = || {
+            let items = self.file.file.panel.iter().flat_map(|panel| &panel.items);
+            items.filter_map(|item| Some((item.id, labcraft_types::panel::kind(self.names.resolve(item.kind))?.name))).collect()
+        };
+        self.kinds.get_or_init(kinds).get(&element).copied()
     }
 
     /// Whether the panel of the function has an element `name`, or the function an element parameter of that name.

@@ -1,0 +1,20 @@
+labcraft 1
+
+/// Runs the function given, with the values after it as its inputs: its outputs are those of that function, which no
+/// signature writes, as its other inputs.
+/// The block of a primitive of `core` (appendix A.1): this file gives its terminals and its icon; its signature
+/// is that of appendix A.1, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "call")
+fn call(function: fn() -> ()) -> ()
+
+terminals {
+    top 4
+    left 4
+    fill "#94476E"
+    stroke "#94476E"
+}
+
+icon 32 {
+    text "ƒ" at (9, 15) size 14
+    path "M18.5 16.8v10.4l8.6 -5.2z" width 1.556
+}

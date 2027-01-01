@@ -1,6 +1,6 @@
 //! The blocks of the primitives (spec, appendix A.1, A.2 and A.5): the files of `libs/core`, `libs/string`,
-//! `libs/errors`, `libs/array`, `libs/time`, `libs/queue` and `libs/notifier`, which give their terminals, their outline
-//! and their icon in the grammar that every library uses, embedded here so that every drawing has them, in WASM too. They
+//! `libs/errors`, `libs/array`, `libs/time`, `libs/ui`, `libs/bytes`, `libs/queue` and `libs/notifier`, which give their
+//! terminals, their outline and their icon in the grammar that every library uses, embedded here so that every drawing has them, in WASM too. They
 //! are no library: `use core`, `use string` and the others name the primitives, whose signatures stay in
 //! [`crate::primitives`] (spec A.1, A.2, A.5). `cargo xtask libs` allows this one embedding of `libs/` by a crate of
 //! `crates/`.
@@ -19,6 +19,7 @@ pub const FILES: &[(PrimitiveLibrary, &str, &str)] = &[
     (PrimitiveLibrary::Core, "abs", include_str!("../../../libs/core/abs.lcf")),
     (PrimitiveLibrary::Core, "add", include_str!("../../../libs/core/add.lcf")),
     (PrimitiveLibrary::Core, "and", include_str!("../../../libs/core/and.lcf")),
+    (PrimitiveLibrary::Core, "call", include_str!("../../../libs/core/call.lcf")),
     (PrimitiveLibrary::Core, "div", include_str!("../../../libs/core/div.lcf")),
     (PrimitiveLibrary::Core, "eq", include_str!("../../../libs/core/eq.lcf")),
     (PrimitiveLibrary::Core, "ge", include_str!("../../../libs/core/ge.lcf")),
@@ -72,6 +73,27 @@ pub const FILES: &[(PrimitiveLibrary, &str, &str)] = &[
     (PrimitiveLibrary::Time, "elapsed", include_str!("../../../libs/time/elapsed.lcf")),
     (PrimitiveLibrary::Time, "now", include_str!("../../../libs/time/now.lcf")),
     (PrimitiveLibrary::Time, "wait", include_str!("../../../libs/time/wait.lcf")),
+    (PrimitiveLibrary::Ui, "get", include_str!("../../../libs/ui/get.lcf")),
+    (PrimitiveLibrary::Ui, "set", include_str!("../../../libs/ui/set.lcf")),
+    (PrimitiveLibrary::Bytes, "concat", include_str!("../../../libs/bytes/concat.lcf")),
+    (PrimitiveLibrary::Bytes, "from_array", include_str!("../../../libs/bytes/from_array.lcf")),
+    (PrimitiveLibrary::Bytes, "from_f32", include_str!("../../../libs/bytes/from_f32.lcf")),
+    (PrimitiveLibrary::Bytes, "from_i16", include_str!("../../../libs/bytes/from_i16.lcf")),
+    (PrimitiveLibrary::Bytes, "from_i32", include_str!("../../../libs/bytes/from_i32.lcf")),
+    (PrimitiveLibrary::Bytes, "from_string", include_str!("../../../libs/bytes/from_string.lcf")),
+    (PrimitiveLibrary::Bytes, "from_u16", include_str!("../../../libs/bytes/from_u16.lcf")),
+    (PrimitiveLibrary::Bytes, "from_u32", include_str!("../../../libs/bytes/from_u32.lcf")),
+    (PrimitiveLibrary::Bytes, "from_u8", include_str!("../../../libs/bytes/from_u8.lcf")),
+    (PrimitiveLibrary::Bytes, "len", include_str!("../../../libs/bytes/len.lcf")),
+    (PrimitiveLibrary::Bytes, "read_f32", include_str!("../../../libs/bytes/read_f32.lcf")),
+    (PrimitiveLibrary::Bytes, "read_i16", include_str!("../../../libs/bytes/read_i16.lcf")),
+    (PrimitiveLibrary::Bytes, "read_i32", include_str!("../../../libs/bytes/read_i32.lcf")),
+    (PrimitiveLibrary::Bytes, "read_u16", include_str!("../../../libs/bytes/read_u16.lcf")),
+    (PrimitiveLibrary::Bytes, "read_u32", include_str!("../../../libs/bytes/read_u32.lcf")),
+    (PrimitiveLibrary::Bytes, "read_u8", include_str!("../../../libs/bytes/read_u8.lcf")),
+    (PrimitiveLibrary::Bytes, "slice", include_str!("../../../libs/bytes/slice.lcf")),
+    (PrimitiveLibrary::Bytes, "to_array", include_str!("../../../libs/bytes/to_array.lcf")),
+    (PrimitiveLibrary::Bytes, "to_string", include_str!("../../../libs/bytes/to_string.lcf")),
     (PrimitiveLibrary::Queue, "close", include_str!("../../../libs/queue/close.lcf")),
     (PrimitiveLibrary::Queue, "dequeue", include_str!("../../../libs/queue/dequeue.lcf")),
     (PrimitiveLibrary::Queue, "enqueue", include_str!("../../../libs/queue/enqueue.lcf")),
@@ -82,6 +104,29 @@ pub const FILES: &[(PrimitiveLibrary, &str, &str)] = &[
     (PrimitiveLibrary::Notifier, "wait", include_str!("../../../libs/notifier/wait.lcf")),
 ];
 
+/// The other files of `libs/ui`: the icon of a primitive of `ui` on an element of a kind (spec 10, notation 3.2), by the name
+/// of the primitive and that of the kind. Its terminals are those of the file of the primitive, in [`FILES`].
+pub const UI_ICONS: &[(&str, &str, &str)] = &[
+    ("get", "button", include_str!("../../../libs/ui/get_button.lcf")),
+    ("get", "chart", include_str!("../../../libs/ui/get_chart.lcf")),
+    ("get", "dropdown", include_str!("../../../libs/ui/get_dropdown.lcf")),
+    ("get", "error", include_str!("../../../libs/ui/get_error.lcf")),
+    ("get", "graph", include_str!("../../../libs/ui/get_graph.lcf")),
+    ("get", "led", include_str!("../../../libs/ui/get_led.lcf")),
+    ("get", "numeric", include_str!("../../../libs/ui/get_numeric.lcf")),
+    ("get", "switch", include_str!("../../../libs/ui/get_switch.lcf")),
+    ("get", "text_box", include_str!("../../../libs/ui/get_text_box.lcf")),
+    ("set", "button", include_str!("../../../libs/ui/set_button.lcf")),
+    ("set", "chart", include_str!("../../../libs/ui/set_chart.lcf")),
+    ("set", "dropdown", include_str!("../../../libs/ui/set_dropdown.lcf")),
+    ("set", "error", include_str!("../../../libs/ui/set_error.lcf")),
+    ("set", "graph", include_str!("../../../libs/ui/set_graph.lcf")),
+    ("set", "led", include_str!("../../../libs/ui/set_led.lcf")),
+    ("set", "numeric", include_str!("../../../libs/ui/set_numeric.lcf")),
+    ("set", "switch", include_str!("../../../libs/ui/set_switch.lcf")),
+    ("set", "text_box", include_str!("../../../libs/ui/set_text_box.lcf")),
+];
+
 /// Whether a file is one of these, by its name and its canonical form, which is the embedded file byte for byte: `check`
 /// reads it as the block of a primitive, not as a program (spec A.1, A.2), so that it says nothing of them, whatever
 /// folder is given. A change that `fmt` undoes (a byte order mark, CR LF, the layout) changes nothing; a file changed in
@@ -89,7 +134,11 @@ pub const FILES: &[(PrimitiveLibrary, &str, &str)] = &[
 /// `core` and of `string`) are each known by its own text.
 pub fn is_block_file(shown: &str, bytes: &[u8], limits: &Limits) -> bool {
     let Some(stem) = crate::file_name::file_name(shown).strip_suffix(".lcf") else { return false };
-    let texts = || FILES.iter().filter(move |&&(_, listed, _)| listed == stem).map(|&(_, _, text)| text);
+    let named = |primitive: &str, kind: &str| stem.strip_prefix(primitive).and_then(|rest| rest.strip_prefix('_')) == Some(kind);
+    let texts = || {
+        let of_ui = UI_ICONS.iter().filter(|&&(primitive, kind, _)| named(primitive, kind)).map(|&(_, _, text)| text);
+        FILES.iter().filter(|&&(_, listed, _)| listed == stem).map(|&(_, _, text)| text).chain(of_ui)
+    };
     if texts().next().is_none() {
         return false;
     }
@@ -106,6 +155,13 @@ struct Read {
     icon: Option<Icon>,
     doc: Vec<String>,
     names: Interner,
+}
+
+impl Read {
+    /// Its icon, with the names that its numbers are written in.
+    fn icon(&self) -> Option<(&Icon, &Interner)> {
+        self.icon.as_ref().map(|icon| (icon, &self.names))
+    }
 }
 
 /// The files read, by library then by name.
@@ -134,7 +190,19 @@ pub fn block(library: PrimitiveLibrary, name: &str) -> Option<&'static Block> {
 /// The icon of the primitive `name` of `library` (spec A.1, A.2), with the names of its file, which its numbers are
 /// written in; none for `with_unit` and `unitless`, whose unit is a text, or for an icon that `check` would refuse.
 pub fn icon(library: PrimitiveLibrary, name: &str) -> Option<(&'static Icon, &'static Interner)> {
-    read_of(library, name).and_then(|read| read.icon.as_ref().map(|icon| (icon, &read.names)))
+    read_of(library, name).and_then(Read::icon)
+}
+
+/// The icon of the primitive `name` of `ui` on an element of the kind `kind` (spec 10, notation 3.2), with the names of its
+/// file: that of the primitive itself, which shows a front panel, when the kind is not known.
+pub fn ui_icon(name: &str, kind: Option<&str>) -> Option<(&'static Icon, &'static Interner)> {
+    static ICONS: OnceLock<Vec<(&'static str, &'static str, Read)>> = OnceLock::new();
+    let icons = || UI_ICONS.iter().filter_map(|&(primitive, kind, text)| Some((primitive, kind, read(text)?))).collect();
+    let of_kind = kind.and_then(|kind| ICONS.get_or_init(icons).iter().find(|(of, on, _)| *of == name && *on == kind));
+    match of_kind {
+        Some((_, _, read)) => read.icon(),
+        None => icon(PrimitiveLibrary::Ui, name),
+    }
 }
 
 /// The documentation of the primitive `name` of `library`: the `///` lines of its file up to the line that starts with
@@ -193,7 +261,7 @@ mod tests {
 
     use super::*;
     use crate::outline::Read;
-    use crate::primitives::{ParamKind, PrimitiveOutput, primitive};
+    use crate::primitives::{ParamKind, PrimitiveOutput, PrimitiveTy, primitive};
 
     /// Each file reads, names its primitive, and gives the terminals of the table in their order: the names of its
     /// inputs (its unit, `kind unit`, is no terminal) and of its outputs (spec A.1).
@@ -239,7 +307,9 @@ mod tests {
                 });
             }
             let params = table.params.iter().filter(|param| param.kind == ParamKind::Value);
-            let inputs: Vec<(String, bool)> = params.map(|param| (param.ty.text(variables.names), param.variadic)).collect();
+            // The function of `core.call` is any one, which the grammar cannot write: its file writes one of no terminal.
+            let text = |ty: PrimitiveTy| if ty == PrimitiveTy::Function { "fn() -> ()".to_owned() } else { ty.text(variables.names) };
+            let inputs: Vec<(String, bool)> = params.map(|param| (text(param.ty), param.variadic)).collect();
 
             let written = |ty: &TypeExpr| labcraft_format::write_type(ty, &names, usize::MAX);
             let segments = |path: &Path| path.segments().map(|segment| names.resolve(segment)).collect::<Vec<_>>().join(".");
@@ -256,7 +326,7 @@ mod tests {
     }
 
     /// Its sections read with no problem; the outline of a primitive of `core` is `template primitive`, which names no
-    /// terminal, and those of the other libraries have none: the ordinary block (A.2, A.5).
+    /// terminal, and `core.call` and those of the other libraries have none: the ordinary block (A.1, A.2, A.5).
     #[test]
     fn each_file_has_sections_that_read_and_the_d() {
         for &(library, name, text) in FILES {
@@ -267,7 +337,7 @@ mod tests {
             let (_, problems) = labcraft_format::block::read(section, &inputs, &outputs, &names);
             assert!(problems.is_empty(), "{name}: {problems:?}");
             let outline = block(library, name).map(|block| &block.outline);
-            if library == PrimitiveLibrary::Core {
+            if library == PrimitiveLibrary::Core && name != "call" {
                 assert!(matches!(outline, Some(Some(Read::D { trimmed: true, .. }))), "{name}");
             } else {
                 assert!(matches!(outline, Some(None)), "{name}");
@@ -285,6 +355,8 @@ mod tests {
             PrimitiveLibrary::Errors,
             PrimitiveLibrary::Array,
             PrimitiveLibrary::Time,
+            PrimitiveLibrary::Ui,
+            PrimitiveLibrary::Bytes,
             PrimitiveLibrary::Queue,
             PrimitiveLibrary::Notifier,
         ] {
@@ -295,7 +367,11 @@ mod tests {
                 .filter_map(|entry| entry.unwrap().path().file_stem().map(|stem| stem.to_string_lossy().into_owned()))
                 .collect();
             found.sort();
-            let listed: Vec<&str> = FILES.iter().filter(|&&(of, _, _)| of == library).map(|&(_, name, _)| name).collect();
+            let mut listed: Vec<String> = FILES.iter().filter(|&&(of, _, _)| of == library).map(|&(_, name, _)| name.to_owned()).collect();
+            if library == PrimitiveLibrary::Ui {
+                listed.extend(UI_ICONS.iter().map(|(primitive, kind, _)| format!("{primitive}_{kind}")));
+                listed.sort();
+            }
             assert_eq!(found, listed, "{name}");
         }
     }
@@ -358,17 +434,43 @@ mod tests {
         assert!(!is_block_file("pow.lcf", spaced.as_bytes(), &small));
     }
 
-    /// Only the primitives drawn as a D have a file in `libs/core` (A.1): every one of `core` but `call`, which has the
-    /// ordinary block.
+    /// Every primitive has its file (A.1, A.2, A.5), and every one but `with_unit` and `unitless`, whose unit is a text, its
+    /// icon; a name of another library has none.
     #[test]
-    fn only_call_has_no_file() {
-        assert!(block(PrimitiveLibrary::Core, "min").is_some());
-        assert!(block(PrimitiveLibrary::Core, "call").is_none());
+    fn every_primitive_has_its_file() {
+        for primitive in crate::primitives::PRIMITIVES {
+            let (library, name) = (primitive.library, primitive.name);
+            assert!(block(library, name).is_some(), "{library:?} {name}");
+            assert_eq!(icon(library, name).is_some(), !matches!(name, "with_unit" | "unitless"), "{library:?} {name}");
+        }
         assert!(block(PrimitiveLibrary::String, "min").is_none());
     }
 
-    /// Each file in `FILES` gives its documentation up to `The block of a primitive`, and a primitive without a file
-    /// there has none.
+    /// Each primitive of `ui` has an icon of its own for each kind of element of spec 10, whose file has the terminals and the
+    /// colours of its own file and is known as a block file; an unknown kind, or none, has the icon of its own file.
+    #[test]
+    fn ui_has_an_icon_for_each_kind_of_element() {
+        for name in ["get", "set"] {
+            let kinds: Vec<&str> = UI_ICONS.iter().filter(|(primitive, _, _)| *primitive == name).map(|&(_, kind, _)| kind).collect();
+            let mut wanted: Vec<&str> = labcraft_types::panel::KINDS.iter().map(|kind| kind.name).collect();
+            wanted.sort_unstable();
+            assert_eq!(kinds, wanted, "{name}");
+            let (panel, _) = icon(PrimitiveLibrary::Ui, name).unwrap_or_else(|| panic!("{name}"));
+            for other in [None, Some("dial")] {
+                assert!(std::ptr::eq(ui_icon(name, other).unwrap_or_else(|| panic!("{name}")).0, panel), "{name} {other:?}");
+            }
+            for &(_, kind, text) in UI_ICONS.iter().filter(|(primitive, _, _)| *primitive == name) {
+                let (found, _) = ui_icon(name, Some(kind)).unwrap_or_else(|| panic!("{name} {kind}"));
+                assert!(!std::ptr::eq(found, panel), "{name} {kind}");
+                assert_eq!(read(text).as_ref().map(|read| &read.block), block(PrimitiveLibrary::Ui, name), "{name} {kind}");
+                assert!(is_block_file(&format!("libs/ui/{name}_{kind}.lcf"), text.as_bytes(), &Limits::default()), "{name} {kind}");
+                assert!(!is_block_file(&format!("libs/ui/{name}{kind}.lcf"), text.as_bytes(), &Limits::default()), "{name} {kind}");
+            }
+        }
+    }
+
+    /// Each file in `FILES` gives its documentation up to `The block of a primitive`, and a name without a file there has
+    /// none.
     #[test]
     fn each_file_gives_the_documentation_of_its_primitive() {
         for &(library, name, _) in FILES {
@@ -385,7 +487,7 @@ mod tests {
                 ][..]
             )
         );
-        assert!(doc(PrimitiveLibrary::Core, "call").is_none());
-        assert!(doc(PrimitiveLibrary::Bytes, "len").is_none());
+        assert_eq!(doc(PrimitiveLibrary::Bytes, "len"), Some(&["How many bytes there are.".to_owned()][..]));
+        assert!(doc(PrimitiveLibrary::Core, "none").is_none());
     }
 }

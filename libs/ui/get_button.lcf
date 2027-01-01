@@ -1,0 +1,21 @@
+labcraft 1
+
+/// The icon of `ui.get` on a `button`; its terminals are those of `get.lcf`.
+/// The block of a primitive of `ui` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "ui.get")
+fn get_button<T>() -> (value: T)
+
+terminals {
+    top 4
+    left 2
+    fill "#2E6E8E"
+    stroke "#2E6E8E"
+}
+
+icon 48 32 {
+    rect (4, 8) (26, 24) radius 4 width 2
+    rect (8, 12) (22, 20) radius 2 fill
+    path "M31 16h8" width 2
+    path "M34.5 11.5l4.5 4.5l-4.5 4.5" width 2
+}

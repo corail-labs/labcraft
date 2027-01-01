@@ -1,31 +1,39 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 350 172" width="350" height="172" font-family="Hack, DejaVu Sans Mono, Menlo, monospace" data-schema="labcraft-diagram/1" data-function="draws">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 342 172" width="342" height="172" font-family="Hack, DejaVu Sans Mono, Menlo, monospace" data-schema="labcraft-diagram/1" data-function="draws">
 <style>
-svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --frame-band: #E1E4E8; --frame-band-error: #E7D7D3; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --wire-channel: #0B6B57; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; }
-@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --frame-band: #2B3038; --frame-band-error: #3C2F2C; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --wire-channel: #34C9A6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; } }
+svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --frame-band: #E1E4E8; --frame-band-error: #E7D7D3; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --wire-channel: #0B6B57; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-2E6E8E-2E6E8E: #2E6E8E; }
+@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --frame-band: #2B3038; --frame-band-error: #3C2F2C; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --wire-channel: #34C9A6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-2E6E8E-2E6E8E: #2E6E8E; } }
 text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </style>
-<rect width="350" height="172" style="fill: var(--canvas-fill)"/>
-<rect x="16" y="16" width="312" height="140" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
+<rect width="342" height="172" style="fill: var(--canvas-fill)"/>
+<defs>
+<symbol id="icon-a4c0363088cdbc30" viewBox="0 0 48 32" overflow="hidden">
+<path d="M5 6v19h21" style="fill: none; stroke: var(--ink-light); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M8.5 19l4 -5l3.5 3.5l4 -8l4.5 5.5" style="fill: none; stroke: var(--ink-light); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M31 16h8" style="fill: none; stroke: var(--ink-light); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M34.5 11.5l4.5 4.5l-4.5 4.5" style="fill: none; stroke: var(--ink-light); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"/>
+</symbol>
+</defs>
+<rect x="16" y="16" width="304" height="140" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
 <text x="28" y="31.65" font-size="10" style="fill: var(--node-title)">fn draws</text>
 <g data-wire="count" data-from="count.count" data-to="fn.count last.after">
-<path d="M160 104 L165.5 104 Q171 104 171 98.5 L171 86 Q171 80 177 80 L245 80 Q251 80 251 86 L251 98 Q251 104 257 104 L320 104" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M160 104 L165.5 104 Q171 104 171 98.5 L171 86 Q171 80 177 80 L237 80 Q243 80 243 86 L243 98 Q243 104 249 104 L312 104" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 <path d="M171 88 L188 88 Q192 88 192 92 L192 96" style="fill: none; stroke: var(--wire-order); stroke-width: 1; stroke-dasharray: 1.5 3"/>
 <circle cx="171" cy="88" r="3" style="fill: var(--wire-data)"/>
 <text x="175" y="77" font-size="10" style="fill: var(--ink-muted)">count</text>
 </g>
 <g data-wire="last" data-from="last.value" data-to="fn.last">
-<path d="M232 104 L237.5 104 Q243 104 243 109.5 L243 122 Q243 128 249 128 L320 128" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M224 104 L229.5 104 Q235 104 235 109.5 L235 122 Q235 128 241 128 L312 128" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g>
-<rect x="322" y="98" width="12" height="12" rx="2.4" style="fill: var(--wire-data)"/>
-<rect x="322" y="122" width="12" height="12" rx="2.4" style="fill: var(--wire-data)"/>
-<circle cx="320" cy="104" r="3" style="fill: var(--wire-data)"/>
-<circle cx="320" cy="128" r="3" style="fill: var(--wire-data)"/>
-<rect x="277.9" y="98.18" width="38.1" height="11.64" style="fill: var(--canvas-fill)"/>
-<text x="281.9" y="107.65" font-size="10" style="fill: var(--node-title)">count</text>
-<rect x="263.66" y="122.18" width="52.34" height="11.64" style="fill: var(--canvas-fill)"/>
-<text x="267.66" y="131.65" font-size="10" style="fill: var(--node-title)">last</text>
-<text x="295.74" y="131.28" font-size="9" style="fill: var(--ink-muted)">[A]</text>
+<rect x="314" y="98" width="12" height="12" rx="2.4" style="fill: var(--wire-data)"/>
+<rect x="314" y="122" width="12" height="12" rx="2.4" style="fill: var(--wire-data)"/>
+<circle cx="312" cy="104" r="3" style="fill: var(--wire-data)"/>
+<circle cx="312" cy="128" r="3" style="fill: var(--wire-data)"/>
+<rect x="269.9" y="98.18" width="38.1" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="273.9" y="107.65" font-size="10" style="fill: var(--node-title)">count</text>
+<rect x="255.66" y="122.18" width="52.34" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="259.66" y="131.65" font-size="10" style="fill: var(--node-title)">last</text>
+<text x="287.74" y="131.28" font-size="9" style="fill: var(--ink-muted)">[A]</text>
 </g>
 <g data-node="count"><title>plots</title>
 <rect x="120" y="96" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
@@ -39,18 +47,18 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="101,104 117,104" style="fill: none; stroke: var(--wire-data); stroke-width: 1"/>
 </g>
 <g data-node="last"><title>ui.get current</title>
-<rect x="184" y="96" width="48" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="199.87" y="114.04" font-size="9" style="fill: var(--node-title)">get</text>
-<text x="189.04" y="124.52" font-size="9" style="fill: var(--node-title)">current</text>
-<circle cx="232" cy="104" r="3" style="fill: var(--wire-data)"/>
+<rect x="184" y="96" width="40" height="24" rx="2" style="fill: var(--rgb-2E6E8E-2E6E8E); stroke: var(--rgb-2E6E8E-2E6E8E); stroke-width: 1"/>
+<use href="#icon-a4c0363088cdbc30" x="186" y="96" width="36" height="24"/>
+<circle cx="224" cy="104" r="3" style="fill: var(--wire-data)"/>
 <polyline points="195,93 192,99 189,93" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<text x="185.04" y="133.52" font-size="9" style="fill: var(--ink-muted)">current</text>
 </g>
 <g data-value="count"><title>3</title>
 <rect x="164" y="83" width="14.02" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="168" y="94.65" font-size="10" style="fill: var(--node-title)">3</text>
 </g>
 <g data-value="last"><title>1.5 A</title>
-<rect x="236" y="83" width="38.1" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
-<text x="240" y="94.65" font-size="10" style="fill: var(--node-title)">1.5 A</text>
+<rect x="228" y="83" width="38.1" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
+<text x="232" y="94.65" font-size="10" style="fill: var(--node-title)">1.5 A</text>
 </g>
 </svg>

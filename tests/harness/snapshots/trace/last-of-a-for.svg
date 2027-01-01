@@ -6,11 +6,11 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </style>
 <rect width="510" height="500" style="fill: var(--canvas-fill)"/>
 <defs>
-<symbol id="icon-265c49932d119857" viewBox="0 0 32 32" overflow="hidden">
-<path d="M5.5 10v12" style="fill: none; stroke: var(--ink-light); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M18.5 10v12" style="fill: none; stroke: var(--ink-light); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M9.75 13.75l4.5 4.5" style="fill: none; stroke: var(--ink-light); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M14.25 13.75l-4.5 4.5" style="fill: none; stroke: var(--ink-light); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round"/>
+<symbol id="icon-2b040b57d5103c51" viewBox="0 0 32 32" overflow="hidden">
+<path d="M8.5 10v12" style="fill: none; stroke: var(--ink-light); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M21.5 10v12" style="fill: none; stroke: var(--ink-light); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M12.75 13.75l4.5 4.5" style="fill: none; stroke: var(--ink-light); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M17.25 13.75l-4.5 4.5" style="fill: none; stroke: var(--ink-light); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round"/>
 </symbol>
 <symbol id="icon-f72059769a98a2ea" viewBox="0 0 32 32" overflow="hidden">
 <path d="M20.667 11.333l-9.333 9.333" style="fill: none; stroke: var(--ink-light); stroke-width: 2.33; stroke-linecap: round; stroke-linejoin: round"/>
@@ -206,7 +206,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="a"><title>core.abs</title>
 <use href="#outline-0" x="256" y="240" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
-<use href="#icon-265c49932d119857" x="256" y="240" width="16" height="16"/>
+<use href="#icon-2b040b57d5103c51" x="256" y="240" width="16" height="16"/>
 <circle cx="256" cy="248" r="3" style="fill: var(--wire-data)"/>
 <circle cx="271.17" cy="248" r="3" style="fill: var(--wire-data)"/>
 </g>

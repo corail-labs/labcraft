@@ -158,10 +158,11 @@ When the registry exists, these libraries can be published as packages.
 | `libs/net`, `libs/serial`, `libs/file`, `libs/console` | TCP and UDP, serial ports, files and the console, with native bodies ([io.md](io.md)) |
 | `libs/scpi` | Written in LabCraft over `visa`: `query_f64`, `check_errors`… The first library shipped in the language itself, and the model for driver authors |
 | `libs/csv` | Written in LabCraft over `file`: `start`, `append_row`, `read`, `row` ([libs/csv](../libs/csv/README.md)) |
-| `libs/core` | No library: a file per primitive of `core` drawn as a D, which gives its block, `terminals` and `outline { template primitive }` (spec A.1). `use core` names the primitives; `check` embeds these files for the drawing (`labcraft_check::primitive_blocks`), and says nothing of them as they are, or changed only in what `fmt` undoes |
+| `libs/core` | No library: a file per primitive of `core`, which gives its block, `terminals`, `icon` and, but for `core.call`, `outline { template primitive }` (spec A.1). `use core` names the primitives; `check` embeds these files for the drawing (`labcraft_check::primitive_blocks`), and says nothing of them as they are, or changed only in what `fmt` undoes |
 | `libs/string`, `libs/errors` | No library: a file per primitive of `string` and `errors` of spec A.2, which gives its ordinary block, `terminals` and `icon` (spec A.2); embedded and known as those of `libs/core` |
 | `libs/queue`, `libs/notifier` | No library: a file per primitive of `queue` and `notifier` of spec A.5, as those of `libs/string` |
-| `libs/array`, `libs/time` | No library: a file per primitive of `array` and `time` of spec A.2, as those of `libs/string` |
+| `libs/array`, `libs/time`, `libs/bytes` | No library: a file per primitive of `array`, `time` and `bytes` of spec A.2, as those of `libs/string` |
+| `libs/ui` | No library: a file for `ui.get` and one for `ui.set`, as those of `libs/string`, and a file more of each for every kind of element, which gives its icon (spec A.2) |
 
 The primitives of the language (`core`, `string`, `array`, `errors`, `time`, `ui`, `bytes`) stay native in
 `runtime`: they are the standard library.

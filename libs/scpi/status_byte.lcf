@@ -21,12 +21,12 @@ fn status_byte(
 }
 
 terminals {
-    left 3
+    left 4
     right 2 status
 }
 
-icon 48 32 {
-    text "STB" at (12, 20.68) size 13
-    path "M34 14m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" width 2
-    path "M45 25l-6 -6" width 2
+icon 60 40 {
+    text "STB" at (18, 24.68) size 13
+    path "M40 18m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" width 2
+    path "M51 29l-6 -6" width 2
 }

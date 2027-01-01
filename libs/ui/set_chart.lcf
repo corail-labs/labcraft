@@ -1,0 +1,21 @@
+labcraft 1
+
+/// The icon of `ui.set` on a `chart`; its terminals are those of `set.lcf`.
+/// The block of a primitive of `ui` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "ui.set")
+fn set_chart<T>(value: T) -> (value: T)
+
+terminals {
+    top 4
+    left 2
+    fill "#2E6E8E"
+    stroke "#2E6E8E"
+}
+
+icon 48 32 {
+    path "M9 16h8" width 2
+    path "M12.5 11.5l4.5 4.5l-4.5 4.5" width 2
+    path "M23 6v19h21" width 2
+    path "M26.5 19l4 -5l3.5 3.5l4 -8l4.5 5.5" width 2
+}

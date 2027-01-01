@@ -1,0 +1,22 @@
+labcraft 1
+
+/// The bytes of `value` as an `f32`, big endian unless `little_endian`.
+/// The block of a primitive of `bytes` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "bytes.from_f32")
+fn from_f32(value: f64, little_endian: bool = false) -> (data: bytes)
+
+terminals {
+    top 4
+    left 4
+    right 1 data
+    fill "#5E4230"
+    stroke "#5E4230"
+}
+
+icon 32 {
+    text "f32" at (10, 13) size 8.5
+    path "M21 9.5h7" width 1.556
+    path "M25 6.5l3 3l-3 3" width 1.556
+    text "0x" at (16, 26) size 10
+}

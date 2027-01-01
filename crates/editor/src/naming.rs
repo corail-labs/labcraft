@@ -4,7 +4,7 @@
 //! from the view `Panel` (#575).
 
 use egui::{DragAndDrop, Pos2, Rect, Response, RichText, Vec2};
-use labcraft_diagram::{DraggedElement, Drawing, ElementInput, Holds};
+use labcraft_diagram::{DraggedElement, Drawing, ElementInput, Holds, Placed};
 
 use crate::select::node_rect;
 use crate::sources::{clicked_elsewhere, take_key};
@@ -18,7 +18,8 @@ pub(crate) const REACH: f32 = 6.0;
 const AREA: &str = "labcraft-element-list";
 
 /// The input that names an element under `unit`, by its index in [`Drawing::element_inputs`]: the terminal of an element
-/// parameter, or its tag (or its hole) left of it, level with it; a `ui.get` or a `ui.set` anywhere on its face.
+/// parameter, or its tag (or its hole) left of it, level with it; a `ui.get` or a `ui.set` anywhere on its face, or
+/// on the name of its element under it.
 /// `offset_of` moves a node where it glides.
 pub(crate) fn input_at(
     drawing: &Drawing,
@@ -27,7 +28,7 @@ pub(crate) fn input_at(
     offset_of: &dyn Fn(usize) -> Vec2,
     visible: &dyn Fn(Option<usize>) -> bool,
 ) -> Option<usize> {
-    drawing.element_inputs.iter().position(|input| {
+    let found = drawing.element_inputs.iter().position(|input| {
         let offset = offset_of(input.placed);
         let Some(port) = input.port.and_then(|port| drawing.ports.get(port)) else {
             return face_of(drawing, input.placed, visible).is_some_and(|face| face.translate(offset).contains(unit));
@@ -43,10 +44,23 @@ pub(crate) fn input_at(
         }
         // A constant there by mistake, or a hole; the tag.
         [port.constant, port.tag].into_iter().flatten().any(|area| crate::fields::units(area).translate(offset).expand(2.0).contains(unit))
+    });
+    // The name under a node of `ui`, where it is drawn and lies over no other node.
+    found.or_else(|| {
+        let on_a_node = |(placed, node): (usize, &Placed)| {
+            let area = node_rect(drawing, placed).map(|area| area.translate(offset_of(placed)));
+            node.holds.is_empty() && area.is_some_and(|area| area.contains(unit)) && face_of(drawing, placed, visible).is_some()
+        };
+        let named = drawing.element_inputs.iter().position(|input| {
+            let name = drawing.placed.get(input.placed).and_then(|node| node.element_box).filter(|_| input.port.is_none() && reach.is_some());
+            name.is_some_and(|name| crate::fields::units(name).translate(offset_of(input.placed)).contains(unit))
+                && face_of(drawing, input.placed, visible).is_some()
+        });
+        named.filter(|_| !drawing.placed.iter().enumerate().any(on_a_node))
     })
 }
 
-/// The face of a node of `ui`; none in an arm that is not shown, where it takes no click.
+/// The face of a node, such as one of `ui`; none in an arm that is not shown, where it takes no click.
 fn face_of(drawing: &Drawing, placed: usize, visible: &dyn Fn(Option<usize>) -> bool) -> Option<Rect> {
     let group = drawing.groups.iter().find(|group| group.placed == Some(placed) && group.is_node())?;
     visible(group.within).then(|| node_rect(drawing, placed)).flatten()

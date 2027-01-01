@@ -587,7 +587,7 @@ impl Around<'_> {
         let Some(node) = self.drawing.placed.get(placed) else { return Vec::new() };
         let named = !node.name.is_empty();
         let mut items = Vec::new();
-        // A `ui.get` or a `ui.set` names its element on its face (#525); the keys work on a terminal, not on it.
+        // A `ui.get` or a `ui.set` names its element under its block (#525); the keys work on a terminal, not on it.
         let element = self.drawing.element_inputs.iter().position(|found| found.placed == placed && found.port.is_none());
         if let Some(element) = element {
             items.extend(self.of_an_element(element, false));

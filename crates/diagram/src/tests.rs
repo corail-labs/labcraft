@@ -17,6 +17,7 @@ mod open;
 mod outputs;
 mod panel;
 mod preview;
+mod primitives;
 mod reframing;
 mod routes;
 mod surrounding;
@@ -5182,8 +5183,9 @@ fn a_wire_reaches_the_bottom_side_from_below() {
     assert!(before.1 > last.1, "{path:?}");
 }
 
-/// #568 (notation 3.2, 3.3): the pill of a wire to the top or the bottom side lies where a constant's would, its right end
-/// on its terminal, half a pill (7) past it, about the last vertical of the wire: above the block, its bottom 8 over the
+/// #568 (notation 3.2, 3.3): the pill of a wire to the top or the bottom side lies where a constant's would, in the middle of
+/// the block, 20 from its left edge, when its side has no other terminal, half a pill (7) past the last vertical of the wire
+/// at least: above the block, its bottom 8 over the
 /// edge, or below it, its top 10 under the edge. The wire comes to it from past the pill, 8 beyond it at least.
 #[test]
 fn the_pill_of_a_wire_to_the_top_or_the_bottom_side_is_on_its_last_vertical() {
@@ -5209,7 +5211,8 @@ fn the_pill_of_a_wire_to_the_top_or_the_bottom_side_is_on_its_last_vertical() {
             .unwrap_or_else(|| panic!("{side}: no pill"));
         let (start, top, width, height) = pill;
         assert_eq!(height, crate::style::pill_height(), "{side}");
-        assert_eq!(start + width, x + 700, "{side}: {pill:?}");
+        assert!((2 * start + width - 2 * (node.x + 2000)).abs() <= 1, "{side}: {pill:?}");
+        assert!(start + 700 <= x && x + 700 <= start + width, "{side}: {pill:?}");
         if side == "top" {
             assert_eq!(top + height, node.y - 800, "{side}: {pill:?}");
             assert!(before.1 <= top - 800, "{side}: {path:?} {pill:?}");
@@ -5520,13 +5523,14 @@ fn the_after_terminal_starts_where_the_outline_crosses_its_place() {
 }
 
 /// Every primitive of `core` with a glyph has its file in `libs/core`, which gives its D (spec A.1): without one, it
-/// would lose its glyph and be drawn as an ordinary block.
+/// would lose its glyph and be drawn as an ordinary block. `core.call`, without a glyph, has the ordinary block of its own.
 #[test]
 fn every_primitive_with_a_glyph_has_its_block() {
     use labcraft_check::primitives::{PRIMITIVES, PrimitiveLibrary};
     for primitive in PRIMITIVES.iter().filter(|primitive| primitive.library == PrimitiveLibrary::Core) {
         let glyph = crate::graph::sign_of(primitive.name).is_some();
-        assert_eq!(glyph, labcraft_check::primitive_blocks::block(PrimitiveLibrary::Core, primitive.name).is_some(), "{}", primitive.name);
+        let block = labcraft_check::primitive_blocks::block(PrimitiveLibrary::Core, primitive.name);
+        assert_eq!(block.map(|block| block.outline.is_some()), Some(glyph), "{}", primitive.name);
     }
 }
 
@@ -7427,8 +7431,7 @@ fn the_terminal_of_a_function_reference_is_f() {
         assert!(expected.iter().all(|shape| block.shapes.contains(shape)), "{terminals:?} {at:?} {:?}", block.shapes);
     }
 
-    // In the SVG, each `ƒ` (the terminal of the frame and the input of `core.call`) follows its disc, in the paint of
-    // the wire, 1.81 left of its centre and its baseline 1.71 under it, at a size of 6.19.
+    // In the SVG, the `ƒ` of the input of `core.call` follows its disc, in the paint of the wire, 1.81 left of its centre and its baseline 1.71 under it, at a size of 6.19.
     let main = "labcraft 1\n\nuse core\n\nfn main(f: fn(f64) -> (f64), x: f64) -> (y: f64) {\n    y = core.call(f, x)\n}\n";
     let written = svg(&drawing_of(main), crate::Theme::Light);
     let hundredths = |number: &str| -> i64 {
@@ -7444,12 +7447,12 @@ fn the_terminal_of_a_function_reference_is_f() {
     let glyphs: Vec<(&str, &str)> = lines
         .windows(2)
         .filter_map(|pair| match pair {
-            [disc, text] if text.ends_with(">ƒ</text>") => Some((*disc, *text)),
+            [disc, text] if text.ends_with(">ƒ</text>") && disc.starts_with("<circle ") => Some((*disc, *text)),
             _ => None,
         })
         .collect();
-    // On each side of the square of `f`, and on the input of the call.
-    assert_eq!(glyphs.len(), 3, "{written}");
+    // The square of `f`, on the edge, holds its own (`primitives::the_square_of_a_function_holds_its_sign`).
+    assert_eq!(glyphs.len(), 1, "{written}");
     for (disc, text) in glyphs {
         assert!(disc.starts_with("<circle ") && disc.ends_with(" r=\"3\" style=\"fill: var(--node-fill)\"/>"), "{disc}");
         assert!(text.contains(" font-size=\"6.19\" style=\"fill: var(--wire-data)\">"), "{text}");

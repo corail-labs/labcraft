@@ -487,7 +487,7 @@ terminals (N-15).
   badges, 12) and each line, rounded up to the grid.
 - **The header takes the colour that the compact block shows**, so that a node keeps the colour of its library when its
   view changes: the `color` of the block (section 8), or else its `fill` when it has one, or else `band.fill` when it has the band
-  of a library (3.2). With none of them, a node of `ui` or a function of the same library that writes no colour, the header is
+  of a library (3.2). With none of them, a function of the same library that writes no colour, the header is
   that of the body. The outline takes `stroke`. The body stays in `node.fill`, whatever `color` and `fill` say: the names of
   the terminals, their constants and the colours of the wires read the same on every node. Sizes and places do not
   change.
@@ -524,8 +524,8 @@ terminals (N-15).
   per field, where a wire can be dropped. A construction that the window showed with a hole stays its block when the last one is
   filled, by a gesture, an undo, an agent or the `Text` view, until it is folded. The view state keeps that, by the name of its
   line (2.1): under another name, or when the project is opened again, it is folded by default.
-- **Nodes of `ui`** (`ui.set`, `ui.get`, spec 10): the element is written on the face of the node (`set live_voltage`), with no
-  terminal for it, since it is no wire. An element named like an input or an output of the function is also that terminal of the
+- **Nodes of `ui`** (`ui.set`, `ui.get`, spec 10): the element is written in the header of the node (`ui.set live_voltage`), and
+  under the block in compact view (3.2), with no terminal for it, since it is no wire. An element named like an input or an output of the function is also that terminal of the
   function, and selecting an element selects its nodes and terminals. The default of an input has one field in the inspector,
   shared with the pill on its terminal, since it belongs to the signature.
 - **An element passed to a subfunction** (spec 10.1): the argument of an element
@@ -533,7 +533,7 @@ terminals (N-15).
   before the terminal of the parameter and wired to it; never an inline pill, which would read as a value. It has no entry in
   `layout`, and moves with the call. Its wire is thin, in the colour of the family of the type of the element, since
   what it carries is the element and not a value; nothing else starts from the tag. In the subfunction, the parameter is a
-  terminal of the frame with the same mark and no wire: its `ui.get` and `ui.set` nodes name it on their face. The tag is
+  terminal of the frame with the same mark and no wire: its `ui.get` and `ui.set` nodes name it as they name an element. The tag is
   as high as a pill, with straight sides (corners of a node) and an outline of 1 in the colour of the family; its mark,
   then the name; it ends 16 before its terminal, and its wire is 1 wide. In standard view it stands outside the block
   too, as in compact view: it is no value, which a row would show. The mark is the same for every kind, a square
@@ -617,10 +617,10 @@ When the function comes from another library, a **band** at the top of the block
   that, it grows by two places, five or six lines 40 × 56; a `terminals` section sets another size (spec 11.2), as the files of `string.format` and `errors.merge` do (one place, then one per line, spec A.2). Its size comes from the definition of what it calls, never from what a call wires: every terminal of
   the signature is drawn, its lines take their places (below), and its label, its band and the pills of its constants never
   make it larger (N-6). A label that does not hold is cut (below): a reason to give the function an icon. A
-  construction, a variant constructor and a node of `ui` are not squares: they can have no icon, and their text
+  construction and a variant constructor are not squares: they can have no icon, and their text
   is what they show. Their width is that of their label, in `text.label` (9), with 2 on each side
   (`node.label_padding`), their height the larger of what their lines need and their label with 8 above and below,
-  under their band when they have one (two lines, `set` / `live_volt…`, need 36.95, so 40; `Reading` / `Value` under a
+  under their band when they have one (two lines, `Reading` / `Value`, need 36.95, so 40; under a
   band, 48.95, so 56), each at least 40 and rounded up to the grid; their lines take the places of a square (below). A value too many for a
   variant, or an argument too many for a function, which `check` refuses, still has its input, named by its position
   (`1`), so that the drawing shows where.
@@ -672,7 +672,10 @@ When the function comes from another library, a **band** at the top of the block
   its wire coming down to it; the first place is the `after:` terminal's (below). A constant on it is a pill above it,
   its bottom 8 above the edge. A terminal of the bottom side (spec 11.2, #254) is on the bottom edge, at its place, its
   wire coming up to it; a constant on it is a pill below it, its top 10 below the edge, under its mark (below). On both
-  sides a pill has its right end on its terminal, its round end about the lead; of two neighbouring pills, the left one
+  sides, a pill whose terminal is the only one of its side is in the middle of the block, moved just enough to go half its
+  height past the lead on each side, so that a short one stays about its terminal. When the side has several terminals,
+  wired or not, the `after:` of the top side among them, a pill has its right end on its terminal, its round end about the
+  lead; of two neighbouring pills, the left one
   stays nearest the block and the one on its right steps outward, upward or downward, past the leads that end on the
   pills before it, so that no lead crosses a pill (#535); the wire of a terminal
   on their left, the `after:` terminal or a wired input, may still pass behind a pill. A terminal of the top or
@@ -710,9 +713,14 @@ When the function comes from another library, a **band** at the top of the block
 - **Construction** (`StepResult { … }`, 3.3): the label is the name of the type, without its library,
   which goes to the band (`results_…` in the band of `StepResult`). **Variant constructor**: the type and the
   variant on two lines (`Reading` / `Value`).
-- **Nodes of `ui`** (`ui.set`, `ui.get`, 3.1): no band; the label is the operation and the element on
-  two lines, each cut at `text.label_line` (`set` / `live_volt…` at 10 cells), so the element stays on the face of the
-  node.
+- **Nodes of `ui`** (`ui.set`, `ui.get`, 3.1): a low block of 40 × 24 (`left 2`) with no band, from the files of `libs/ui` (spec
+  A.2), white on `#2E6E8E`, `fill` and `stroke` alike. Its icon shows the element and an arrow, out of it for `ui.get` and
+  into it for `ui.set`: an icon for each kind of element of spec 10 (`numeric`, `text_box`, `button`, `switch`, `dropdown`,
+  `led`, `chart`, `graph`, `error`), and that of a front panel, a window with its title bar, when the kind is not known, as
+  that of an element parameter, whose element each caller gives. The arrow
+  keeps clear of the brackets of a terminal that carries an array. The name of the element is under the block, centred, in
+  `text.small` and `ink.muted`, its line 5 below the edge, past the outline of a node at fault, cut at 14 cells (`text.element_name`): `measured_curr…`, whole in
+  the tooltip. A wire goes round it as round a label (above).
 - **Indistinguishable inputs**: when two or more wired inputs have the same type and nothing
   tells them apart (no inline constant, no wire name drawn, section 4), the editor warns: "inputs `low` and `high`
   indistinguishable in compact view", with the action "show in standard view". This is a warning,
@@ -724,7 +732,7 @@ at the middle of the right edge, so that its shape says which way the data go. T
 are rounded by 2, those of the cut too. From 32 high (three places on a side, or a D grown to it), its body leaves 4 of the box
 above and below, so that a tall D stays as light as one of 16. Its glyph is the icon of its file
 (spec A.1), white on the `fill` that the file gives, `fill` and `stroke` alike: a shade of slate per family, neutral in both themes and far
-from the colours that say something (`wire.resource`, `mark.invalid`, `select.stroke`, `node.active`): `#64748B` for arithmetic (`add` to `max`), `#557F88` for the comparisons,
+from the colours that say something (`wire.resource`, `mark.invalid`, `select.stroke`, `node.active`): `#64748B` for arithmetic (`add` to `max`), `#527B84` for the comparisons,
 `#686B9E` for logic and the integers (`and`, `or`, `xor`, `not`, `shl`, `shr`, `quotient`, `remainder`), `#7E6B8C` for
 `select`, `#7F7464` for the units and the conversions. A block of a full colour has no visible outline, a block with a
 neutral body has one. The unit of `with_unit` and `unitless`, with its arrow, stays a text, in the same
@@ -749,7 +757,10 @@ ink. The list is closed (N-4):
 **Size**: 16 × 32 for two values in and for `select` (`top 1`, `left 3` in its file of `libs/core`, spec A.1), 16 × 16 for one value in (`top 1`, `left 1`), 24 × 16 for the units and the conversions (`top 2`), whose glyph is a word. The right corners are cut by 8 (`node.chamfer`), so that a D 16 high has a single tip, at the middle of its right edge, and its six corners, those of the cut too, are rounded by 2. A D that grows keeps them (the cut at most half its height and its width, for a value tried with `--style`). A unit too
 long for it (`→mV`, 32 × 16; `→kg/(m*s)`, 64 × 16) makes it wider, as wide as the unit needs with 3 on each
 side, rounded up to the grid; it keeps its height. A sign never widens it. `core.call`, the one `core` function
-without a glyph, has the ordinary compact view (block, no band).
+without a glyph, has the ordinary block, 40 × 40, no band, from its file, white on `#94476E`, the light value of
+`type.function`, `fill` and `stroke` alike, with the icon `ƒ` and a triangle that says "run". The function is alone on the
+first line; the other inputs and the outputs, which are those of that function, take the lines that its own block would give
+them, from the second place, and `err` the last. It grows by one place per line past four.
 
 **Terminals of a D**: on its straight left edge, all on the grid of 8. One input at the middle (8); two on the first
 and last places (8 and 24); three on the first, the middle and the last (8, 16, 24), `select` with its condition on
@@ -786,10 +797,13 @@ on each side. The block keeps its 40 (spec A.5, #635).
 
 **The blocks of `visa` and `scpi` (#535).** Their mask (spec 11.3) gives their band, `VISA` and `SCPI`, its `color`
 and the `stroke` of their blocks in one shade of slate per library, `#4E6A8A` for `visa` and `#5D7A6E` for `scpi`, on
-the neutral body. A block is 40 × 32 (`left 3`; `set_serial` 72 × 32, `top 8` for its options), with no top side, so that the band keeps the whole width: the session
-and `err` on the first and the last line, the command (or `timeout`, `data`, `count`) on the left side and the value on
-the right one, at the second place; the options of `visa.set_serial` on its bottom side. Its icon, on a grid of
-48 × 32 (spec 11.1), is a Tabler icon drawn with its own stroke (2 on its grid of 24) in the ink of the block: one for
+the neutral body. A block is 40 × 40 (`left 4`; `set_serial` 72 × 40, `top 8` for its options), as an ordinary one, so that their
+error wires join straight, with no top side, so that the band keeps the whole width: the session
+and `err` on the first and the last line, `data` or `count` on the left side and the value on
+the right one, at the second place. What is most often a constant is on the bottom side, its box under the block, so that the
+blocks of a sequence stand close: the command of `visa.write`, `visa.query` and the queries of `scpi`, at the second place,
+and every input with a default but `err`, the `timeout` of `visa.open` and the options of `visa.set_serial`. Its icon, on a grid of
+60 × 40 (spec 11.1) whose edges stay empty, so that it keeps clear of the terminals, is a Tabler icon drawn with its own stroke (2 on its grid of 24) in the ink of the block: one for
 `open`, `close`, `write`, `read`, `query`, `resolve`, `set_serial` and `wait_complete`, and two side by side, what the
 value is and what the function does with it, for `write_bytes` and `read_bytes` (`binary`, then `pencil` or `eye`) and
 for the queries of `scpi` (what they ask, `f64`, `#` or `ESR`, then `zoom`).
@@ -797,7 +811,7 @@ for the queries of `scpi` (what they ask, `f64`, `#` or `ESR`, then `zoom`).
 **The blocks of `array`, `time`, `file` and `console`.** The primitives of `array` and `time` (spec A.2) have
 the ordinary block, 40 × 40, no band, from their files in `libs/array` and `libs/time`, white on their colour, `fill`
 and `stroke` alike. `array` is `#475569`, a neutral slate, since an array has the colour of its element, with an icon
-of two parts as those of `string`: the Tabler icon `brackets` at the top, left of the centre, and `hash` (`len`), `eye`
+of two parts as those of `string`: the Tabler icon `brackets` in the top left, clear of the brackets of the terminal, and `hash` (`len`), `eye`
 (`get`), `pencil` (`set`), `row-insert-bottom` (`push`), `plus` (`concat`), `copy` (`repeat`), `scissors` (`slice`),
 `table` (`from_rows`), `layout-rows` (`to_rows`), `sum` (`sum`), `trending-up` (`ramp`), `sort-ascending` (`sort`) and
 `switch-horizontal` (`reverse`) in the bottom right. The array goes straight through:
@@ -807,28 +821,35 @@ place and grows by one per value, as `string.concat`. `time` is `#85556A`, with 
 clock alone does not say which of the three it is. Nothing goes through `now` and `elapsed`, so their value takes the
 first place, and the wire from one to the other is straight. `file` and `console` are libraries, whose masks (spec 11.3) give their
 band, `FILE` and `CONS`, its `color` and the `stroke` of their blocks in one colour, `#6E5E42` and `#57534E`, on the
-neutral body. Their blocks are 40 × 32 (`left 3`), as those of `visa`, with an icon on a grid of 48 × 32. That of `file`
+neutral body. Their blocks are 40 × 40 (`left 4`), as those of `visa`, with an icon on a grid of 60 × 40. That of `file`
 has two parts, what the function works on at the left and what it does at the right: `file-text`, `binary`, `file` or
 `folder`, then `eye` (`read_text`, `read_bytes`), `pencil` (`write_text`, `write_bytes`), `row-insert-bottom`
 (`append_text`, `append_bytes`), `question-mark` (`exists`), `list` (`list`), `plus` (`create_folder`), `trash`
 (`delete`) and `cursor-text` (`rename`). That of `console.write_line` is `terminal-2` alone.
 
-**The blocks of `csv`.** As those of `file`: the band `CSV`, one colour, `#2F6F62`, a block of 40 × 32 (`left 3`) and an
-icon on a grid of 48 × 32. `start`, `append_row` and `read` show `table` at the left, then the `plus` of
+**The blocks of `bytes`.** As those of `array`: the ordinary block, 40 × 40, no band, from their files in `libs/bytes` (spec
+A.2), white on `#5E4230`, a brown darker than that of `string`, whose wire they share. The text `0x` says bytes. `len`, `concat`
+and `slice` show it in the top left corner, with the `hash`, the `plus` and the `scissors` that `array` has for the same verbs
+in the bottom right. A conversion shows where it starts at the top, an arrow beside it, and what it gives under them: `0x`
+then `u16` (`read_u16`), `i32` then `0x` (`from_i32`), `abc` for a text and `[ ]` for an array. Bytes go straight through: an output that is
+bytes takes the first place of the right side, any other value the second. `concat` starts from one place and grows by one
+per value.
+
+**The blocks of `csv`.** As those of `file`: the band `CSV`, one colour, `#2F6F62`, a block of 40 × 40 (`left 4`) and an
+icon on a grid of 60 × 40. `start`, `append_row` and `read` show `table` at the left, then the `plus` of
 `file.create_folder`, and the `row-insert-bottom` and the `eye` that `file` has for the same verbs; `row`, which works on
 no file, shows the text `a,b`. The path takes the first place of the left side and `err` the last; the header of `start`
-and the values of `append_row` are on the second, their separator on the bottom side. `read` has its separator on the
-second place, and gives the header, the rows and `err` from the top of the right side.
+and the values of `append_row` are on the second. The separator of each is on the bottom side. `read` gives the header and the
+rows from the top of the right side, and `err` on the last place.
 
 **The blocks of `net` and `serial`.** As those of `visa`: their masks (spec 11.3) give their band, `NET` and
 `SER` (`SERIAL` would be cut in a block of 40), its `color` and the `stroke` of their blocks in one colour, `#5B4B8A`
-and `#5F6B2E`, on the neutral body; a block is 40 × 32 (`left 3`), with an icon on a grid of 48 × 32. The connection,
+and `#5F6B2E`, on the neutral body; a block is 40 × 40 (`left 4`), with an icon on a grid of 60 × 40. The connection,
 the socket or the port goes straight through on the first line, `err` on the last; what the call needs beside them
-(`port` of a TCP or UDP endpoint, `count`, `terminator`, `data`, `text`) is on the second place of the left side, the
-value on that of the right one (the ports of `serial.list`, which nothing goes through, on the first), and the options
-on the bottom side, but the `terminator` of `read_line`, which stands where that of `read_until` does.
-`serial.configure` is 72 × 32 (`top 8`) for its seven settings, and `serial.open` 80 × 32 (`top 9`), its `timeout` on
-the left side. A verb that `visa` has takes its icon, and the same verb has the same icon in both libraries, which the
+(`port` of a TCP or UDP endpoint, `count`, the `terminator` of `read_until`, `data`, `text`) is on the second place of the left
+side, the value on that of the right one (the ports of `serial.list`, which nothing goes through, on the first), and every
+input with a default but `err` on the bottom side, in the order of the signature from the second place.
+`serial.configure` is 72 × 40 (`top 8`) for its seven settings, and `serial.open` 88 × 40 (`top 10`) for its nine. A verb that `visa` has takes its icon, and the same verb has the same icon in both libraries, which the
 band and the colour tell apart: `plug-connected` (`net.connect`, `serial.open`), `plug-connected-x` (`close`), `eye`
 (`read`) and `pencil` (`write`), alone although they carry bytes, and `adjustments-horizontal` (`configure`, as
 `visa.set_serial`). The others have two parts, what the function works on at the left and what it does at the right:
@@ -908,7 +929,7 @@ token, as a hole is ([2.5](diagram-editing.md)) but with the name in it. The nod
   (`wait: 30 s`), or in a pill on its wire (`wait:`).
 - **A function, a library or a type**: the outline of the block dashed and its name in `mark.invalid`, on no colour of a
   library. Its inputs are the arguments of the text, in their order, since nothing says what it takes.
-- **An element of the panel**: its name on the face of the `ui.get` or the `ui.set`, or its tag. **A unit** of
+- **An element of the panel**: its name under the `ui.get` or the `ui.set`, or its tag. **A unit** of
   `core.with_unit` and `core.unitless`, and **the type** of a `queue.new` or a `notifier.new`: on the face too.
 - **What an `after:` waits on** (`e9`, `#shut`): one pill for all the names not known, above the block and left of it, with a
   line to the order terminal.
@@ -1109,6 +1130,9 @@ chain crosses the frame in a straight line (2.1).
   | hollow, the bounds `0..10` | the range that a `for` goes through |
   | hollow, a pile of three lines | a `collect` |
   | hollow, an arrow against a bar | a `last` |
+
+  A full square that a function reference crosses holds its `ƒ`, in the fill of a node, and has on each side, in the place of
+  the terminal and as long, a pin 2 thick in the colour of the wire.
 
   A terminal without a square is that of a value that stops at the edge: the selector of a `match` or a `handle`, a notifier
   or a duration that an `events` waits on (5.3), an `until`. An output of a loop bound to `_` has its terminal outside
@@ -1679,6 +1703,7 @@ always draws with the defaults. Only the colours may become a choice of the deve
 | `text.small` | 9 units | 6 to 24 | 2.3 | Units of terminals, bands, marks. |
 | `text.any_text` | 40 cells | 4 to 160 | 2.3 | A text that no other rule cuts. |
 | `text.label_line` | 10 cells | 4 to 48 | 3.2 | A line of the label of an oblong, the pill of a wire. |
+| `text.element_name` | 14 cells | 4 to 64 | 3.2 | The name of its element under a node of `ui`. |
 | `text.compact_constant` | 8 cells | 2 to 32 | 2.7 | A constant, but a text, in its box; not a number in standard view or on a named constant, nor an error category, which `text.any_text` cuts. |
 | `text.compact_text` | 12 cells | 2 to 64 | 2.7 | A text constant in its box. |
 | `node.terminal` | 6 units | 4 to 40 | 4.1 | The shape of a terminal. |

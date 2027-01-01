@@ -2,8 +2,10 @@
 //! outside and a terminal inside. A full square passes the value on as it is; a hollow one says by its sign what the
 //! structure does with it: a carry, the array that a `for` goes through, its range, a `collect`, a `last`. That of an input
 //! or an output of the function (notation 2) is full, with a terminal outside for its default alone, or for the `?` in its place.
+//! A full square that passes a function reference on says so itself, by the `ƒ` in it, and has a pin on each side, where
+//! another has its terminal.
 
-use crate::graph::{Edge, Family, FrameTerminal, Terminal};
+use crate::graph::{Base, Edge, Family, FrameTerminal, Terminal};
 use crate::shape::{Paint, Shape, Token};
 use crate::size::{self, Text};
 use crate::{extent, style};
@@ -20,6 +22,12 @@ const CARRY_HEIGHT: i64 = CARRY as i64 * 1017 / 2048;
 pub fn terminal_at() -> i64 {
     style::crossing() / 2 + style::terminal() / 2 - style::outline()
 }
+
+/// The thickness of a pin of the square of a function reference, in hundredths: a little more than its wire.
+const PIN_WIDTH: i64 = 200;
+
+/// Half the height of the `ƒ` in the square of a function reference, in hundredths.
+const FUNCTION_HALF: i64 = 420;
 
 /// How far a terminal of a square reaches from its centre, on the side of its wire.
 fn reach(family: Family) -> i64 {
@@ -170,6 +178,17 @@ impl<'t> Crossing<'t> {
         let square = vec![self.square((x, y))];
         let way = if right { 1 } else { -1 };
         let mut fine = Vec::new();
+        if self.says_function() {
+            let pin = |way: i64| Shape::Poly {
+                points: vec![(x + way * style::crossing() / 2, y), (x + way * (terminal_at() + style::terminal() / 2), y)],
+                closed: false,
+                paint: Paint::stroke(size::wire_token(self.inside), PIN_WIDTH),
+            };
+            fine.extend((self.outer > 0).then(|| pin(way)));
+            fine.push(pin(-way));
+            fine.push(size::function_terminal(x, y, FUNCTION_HALF, "node.fill"));
+            return Drawn { square, fine };
+        }
         for rank in 0..self.outer {
             let below = i64::try_from(rank).unwrap_or(0) * style::compact_pitch();
             fine.extend(size::terminal_to(self.outside, (x + way * self.outside_at(), y + below), way, self.ignored));
@@ -183,6 +202,11 @@ impl<'t> Crossing<'t> {
             None => fine.extend(self.sign((x, y))),
         }
         Drawn { square, fine }
+    }
+
+    /// Whether its square says that it passes a function reference on, by its `ƒ`: one that has no sign of its own.
+    fn says_function(&self) -> bool {
+        matches!(self.edge, Edge::Notch | Edge::Input | Edge::Output) && self.inside == Family { base: Base::Function, dimensions: 0 }
     }
 
     /// What the structure does with the value: `↻` for a carry, a pile for a `collect`, an arrow against a bar for a `last`,

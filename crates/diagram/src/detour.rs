@@ -46,12 +46,14 @@ pub(crate) struct Scene<'a> {
 
 /// A node to go round: its block, which a wire never crosses, its edges included; and what it reaches, its names and its
 /// pills included. Its label, which the way of a wire never crosses either (notation 3.2, #685), is in what it reaches above
-/// it, and across too but for a structure, whose label can pass the right edge of its frame.
+/// it, and across too but for a structure, whose label can pass the right edge of its frame. The name of the element under a
+/// node of `ui`, its caption, is no more crossed, and is in what it reaches below it and across.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Obstacle {
     pub block: Extent,
     pub reach: Extent,
     pub label: Option<Extent>,
+    pub caption: Option<Extent>,
 }
 
 impl Scene<'_> {
@@ -65,9 +67,9 @@ impl Scene<'_> {
 }
 
 impl Obstacle {
-    /// Its block, then its label, which a wire crosses no more than its block.
+    /// Its block, then its label and its caption, which a wire crosses no more than its block.
     pub fn walls(self) -> impl Iterator<Item = Extent> {
-        std::iter::once(self.block).chain(self.label)
+        std::iter::once(self.block).chain(self.label).chain(self.caption)
     }
 }
 
@@ -1103,7 +1105,7 @@ mod tests {
     /// A block, its names and its reach no larger, from `x` to `x1` across and `y` to `y1` down, in units.
     fn block(x: Span, y: Span) -> Obstacle {
         let area = Extent { x: (100 * x.0, 100 * x.1), y: (100 * y.0, 100 * y.1) };
-        Obstacle { block: area, reach: area, label: None }
+        Obstacle { block: area, reach: area, label: None, caption: None }
     }
 
     /// Wires from one point to another, in units, each of a source of its own, from node 0 to node 1 of `obstacles`.

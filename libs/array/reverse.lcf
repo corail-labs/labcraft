@@ -15,8 +15,8 @@ terminals {
 }
 
 icon 32 {
-    path "M12.4 4.3h-2v10h2" width 1.556
-    path "M17.6 4.3h2v10h-2" width 1.556
+    path "M9.4 4.3h-2v10h2" width 1.556
+    path "M14.6 4.3h2v10h-2" width 1.556
     path "M24.956 15.35l2.956 2.956l-2.956 2.956" width 1.556
     path "M20.522 18.306l7.389 0" width 1.556
     path "M19.044 22.739l-2.956 2.956l2.956 2.956" width 1.556

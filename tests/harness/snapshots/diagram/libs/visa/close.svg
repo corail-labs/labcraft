@@ -6,15 +6,15 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </style>
 <rect width="534" height="616" style="fill: var(--canvas-fill)"/>
 <defs>
-<symbol id="icon-4df727f302daac9e" viewBox="0 0 48 32" overflow="hidden">
-<path d="M43.8 19.4l-3.4 3.4" style="fill: none; stroke: var(--node-title); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M32.75 16l4.25 4.25l-1.275 1.275a3.006 3.006 0 1 1 -4.25 -4.25l1.275 -1.275z" style="fill: none; stroke: var(--node-title); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M41.25 16l-4.25 -4.25l1.275 -1.275a3.006 3.006 0 1 1 4.25 4.25l-1.275 1.275z" style="fill: none; stroke: var(--node-title); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M29.35 23.65l2.125 -2.125" style="fill: none; stroke: var(--node-title); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M42.525 10.475l2.125 -2.125" style="fill: none; stroke: var(--node-title); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M35.3 15.15l-1.7 1.7" style="fill: none; stroke: var(--node-title); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M37.85 17.7l-1.7 1.7" style="fill: none; stroke: var(--node-title); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M40.4 19.4l3.4 3.4" style="fill: none; stroke: var(--node-title); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"/>
+<symbol id="icon-5cf7d04aa844bde9" viewBox="0 0 60 40" overflow="hidden">
+<path d="M49.8 23.4l-3.4 3.4" style="fill: none; stroke: var(--node-title); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M38.75 20l4.25 4.25l-1.275 1.275a3.006 3.006 0 1 1 -4.25 -4.25l1.275 -1.275z" style="fill: none; stroke: var(--node-title); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M47.25 20l-4.25 -4.25l1.275 -1.275a3.006 3.006 0 1 1 4.25 4.25l-1.275 1.275z" style="fill: none; stroke: var(--node-title); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M35.35 27.65l2.125 -2.125" style="fill: none; stroke: var(--node-title); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M48.525 14.475l2.125 -2.125" style="fill: none; stroke: var(--node-title); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M41.3 19.15l-1.7 1.7" style="fill: none; stroke: var(--node-title); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M43.85 21.7l-1.7 1.7" style="fill: none; stroke: var(--node-title); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M46.4 23.4l3.4 3.4" style="fill: none; stroke: var(--node-title); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"/>
 </symbol>
 </defs>
 <rect x="80" y="16" width="432" height="584" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
@@ -117,7 +117,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="375.88" y="155.65" font-size="10" style="fill: var(--node-title)">closed</text>
 </g>
 <g data-wire="connection" data-to="e1.connection">
-<path d="M200 256 L284.21 256 Q288.21 256 288.21 260 L288.21 260 Q288.21 264 292.21 264 L304 264" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M200 256 L304 256" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
 </g>
 <g data-wire="err" data-to="e1.err">
 <path d="M200 280 L304 280" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
@@ -138,7 +138,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="375.88" y="283.65" font-size="10" style="fill: var(--node-title)">closed</text>
 </g>
 <g data-wire="port" data-to="e1.port">
-<path d="M200 384 L248.08 384 Q252.08 384 252.08 388 L252.08 388 Q252.08 392 256.08 392 L264 392" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M200 384 L264 384" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
 </g>
 <g data-wire="err" data-to="e1.err">
 <path d="M200 408 L264 408" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
@@ -180,27 +180,27 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="375.88" y="539.65" font-size="10" style="fill: var(--node-title)">closed</text>
 </g>
 <g data-node="e1"><title>net.close</title>
-<rect x="304" y="256" width="40" height="32" rx="2" style="fill: var(--rgb-E5E2EC-292A39)"/>
-<rect x="304" y="256" width="40" height="12" rx="2" style="fill: var(--rgb-5B4B8A-5B4B8A)"/>
-<rect x="304" y="266" width="40" height="2" style="fill: var(--rgb-5B4B8A-5B4B8A)"/>
-<polyline points="304,268 344,268" style="fill: none; stroke: var(--rgb-5B4B8A-5B4B8A); stroke-width: 1"/>
-<text x="315.87" y="265.28" font-size="9" style="fill: var(--ink-light)">NET</text>
-<rect x="304" y="256" width="40" height="32" rx="2" style="fill: none; stroke: var(--rgb-5B4B8A-5B4B8A); stroke-width: 1"/>
-<use href="#icon-4df727f302daac9e" x="309" y="268" width="30" height="20"/>
-<rect x="301" y="261" width="6" height="6" style="fill: var(--wire-resource)"/>
+<rect x="304" y="248" width="40" height="40" rx="2" style="fill: var(--rgb-E5E2EC-292A39)"/>
+<rect x="304" y="248" width="40" height="12" rx="2" style="fill: var(--rgb-5B4B8A-5B4B8A)"/>
+<rect x="304" y="258" width="40" height="2" style="fill: var(--rgb-5B4B8A-5B4B8A)"/>
+<polyline points="304,260 344,260" style="fill: none; stroke: var(--rgb-5B4B8A-5B4B8A); stroke-width: 1"/>
+<text x="315.87" y="257.28" font-size="9" style="fill: var(--ink-light)">NET</text>
+<rect x="304" y="248" width="40" height="40" rx="2" style="fill: none; stroke: var(--rgb-5B4B8A-5B4B8A); stroke-width: 1"/>
+<use href="#icon-5cf7d04aa844bde9" x="304" y="260.67" width="40" height="26.66"/>
+<rect x="301" y="253" width="6" height="6" style="fill: var(--wire-resource)"/>
 <polygon points="301,277 307,280 301,283 303,280" style="fill: var(--wire-error)"/>
 <polygon points="341,277 347,280 341,283 343,280" style="fill: var(--wire-error)"/>
 <text x="320.99" y="283.65" font-size="10" style="fill: var(--node-title)">▴</text>
 </g>
 <g data-node="e1"><title>serial.close</title>
-<rect x="264" y="384" width="40" height="32" rx="2" style="fill: var(--rgb-E5E7DE-2A2F2B)"/>
-<rect x="264" y="384" width="40" height="12" rx="2" style="fill: var(--rgb-5F6B2E-5F6B2E)"/>
-<rect x="264" y="394" width="40" height="2" style="fill: var(--rgb-5F6B2E-5F6B2E)"/>
-<polyline points="264,396 304,396" style="fill: none; stroke: var(--rgb-5F6B2E-5F6B2E); stroke-width: 1"/>
-<text x="275.87" y="393.28" font-size="9" style="fill: var(--ink-light)">SER</text>
-<rect x="264" y="384" width="40" height="32" rx="2" style="fill: none; stroke: var(--rgb-5F6B2E-5F6B2E); stroke-width: 1"/>
-<use href="#icon-4df727f302daac9e" x="269" y="396" width="30" height="20"/>
-<rect x="261" y="389" width="6" height="6" style="fill: var(--wire-resource)"/>
+<rect x="264" y="376" width="40" height="40" rx="2" style="fill: var(--rgb-E5E7DE-2A2F2B)"/>
+<rect x="264" y="376" width="40" height="12" rx="2" style="fill: var(--rgb-5F6B2E-5F6B2E)"/>
+<rect x="264" y="386" width="40" height="2" style="fill: var(--rgb-5F6B2E-5F6B2E)"/>
+<polyline points="264,388 304,388" style="fill: none; stroke: var(--rgb-5F6B2E-5F6B2E); stroke-width: 1"/>
+<text x="275.87" y="385.28" font-size="9" style="fill: var(--ink-light)">SER</text>
+<rect x="264" y="376" width="40" height="40" rx="2" style="fill: none; stroke: var(--rgb-5F6B2E-5F6B2E); stroke-width: 1"/>
+<use href="#icon-5cf7d04aa844bde9" x="264" y="388.67" width="40" height="26.66"/>
+<rect x="261" y="381" width="6" height="6" style="fill: var(--wire-resource)"/>
 <polygon points="261,405 267,408 261,411 263,408" style="fill: var(--wire-error)"/>
 <polygon points="301,405 307,408 301,411 303,408" style="fill: var(--wire-error)"/>
 <text x="280.99" y="411.65" font-size="10" style="fill: var(--node-title)">▴</text>

@@ -174,8 +174,8 @@ fn a_structure_has_every_arm_or_its_tabs_with_one() {
     }
 }
 
-/// Notation 3.2 (0.8.0): a block of `file`, `console`, `net` and `serial` is 32 high, and 40 wide but for the settings of
-/// `serial.configure` (72) and `serial.open` (80), with the band of its mask and its icon. The second place of the right
+/// Notation 3.2 (0.8.0): a block of `file`, `console`, `net` and `serial` is 40 high, and 40 wide but for the settings of
+/// `serial.configure` (72) and `serial.open` (88), with the band of its mask and its icon. The second place of the right
 /// side, 16 below the top, holds the text or the bytes that a function reads, and the folders of `file.list`, after its
 /// files on the first: the terminal of a text or of bytes, 6 × 4.2, has its corner 3 left of the edge and 2.1 higher.
 #[test]
@@ -214,7 +214,7 @@ fn the_blocks_of_the_shipped_libraries_have_their_bands() {
         ("close", "_", "port", 40, false),
         ("configure", "_, _", "port", 72, false),
         ("list", "_, _", "", 40, false),
-        ("open", "_, _", "path", 80, false),
+        ("open", "_, _", "path", 88, false),
         ("read", "_, _, _", "port, 8", 40, true),
         ("read_available", "_, _, _", "port", 40, true),
         ("read_line", "_, _, _", "port", 40, true),
@@ -252,10 +252,10 @@ fn the_blocks_of_the_shipped_libraries_have_their_bands() {
             let title = format!("{library}.{name}");
             let (_, block) = svg.split_once(&format!("<title>{title}</title>\n")).unwrap();
             let (block, _) = block.split_once("</g>").unwrap();
-            // Its body, the first shape: `<rect x="83" y="152" width="40" height="32" …`.
+            // Its body, the first shape: `<rect x="83" y="152" width="40" height="40" …`.
             let mut parts = block.split('"');
             let (x, y): (f64, f64) = (parts.nth(1).unwrap().parse().unwrap(), parts.nth(1).unwrap().parse().unwrap());
-            assert!(block.starts_with(&format!("<rect x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"32\"")), "{title}: {block}");
+            assert!(block.starts_with(&format!("<rect x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"40\"")), "{title}: {block}");
             assert!(block.contains(&format!(">{band}</text>")) && block.contains("<use href=\"#icon-"), "{title}: {block}");
             let value = format!("<rect x=\"{}\" y=\"{:.1}\" width=\"6\" height=\"4.2\"", x + f64::from(width) - 3.0, y + 13.9);
             assert_eq!(block.contains(&value), gives, "{title}: {value} in {block}");

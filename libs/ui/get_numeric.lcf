@@ -1,0 +1,23 @@
+labcraft 1
+
+/// The icon of `ui.get` on a `numeric`; its terminals are those of `get.lcf`.
+/// The block of a primitive of `ui` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "ui.get")
+fn get_numeric<T>() -> (value: T)
+
+terminals {
+    top 4
+    left 2
+    fill "#2E6E8E"
+    stroke "#2E6E8E"
+}
+
+icon 48 32 {
+    rect (4, 9) (26, 23) radius 2.5 width 2
+    text "12" at (11.8, 19.6) size 10
+    path "M19 14.4l2.2 -2.2l2.2 2.2" width 1.5
+    path "M19 17.6l2.2 2.2l2.2 -2.2" width 1.5
+    path "M31 16h8" width 2
+    path "M34.5 11.5l4.5 4.5l-4.5 4.5" width 2
+}

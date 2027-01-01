@@ -300,7 +300,7 @@ lists at most 1,000 entries, primitives and shipped libraries first, then says `
 `library` or `filter` narrow it. Each entry is `{ "name", "library", "kind", "signature" }`, `kind` being
 `function` or `type`, with `file`, the file that declares it as reports show it (`check_voltage.lcf`, `<labcraft>/visa/open.lcf`
 for a shipped one; none for a primitive, whose signature is that of appendix A), and `always`, `categories` and `doc`
-when they have something to say (primitives without a block file, such as `bytes`, `ui` and `core.call`, have no `doc`), each line of `doc` cut
+when they have something to say, each line of `doc` cut
 past 200 code points, as a message is; `library` is `""` for the root, whose functions are named without one; a type of a
 library is named by it in the signatures (`session: visa.Session`), as a program that uses it writes it. The
 categories of a function of a library are those its manifest declares for the library, which say no more.

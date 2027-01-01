@@ -124,15 +124,15 @@ fn start(
 }
 
 terminals {
-    left 3
+    left 4
     left 2 header
     bottom 2 separator
 }
 
-icon 48 32 {
-    path "M5 9a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-14z" width 2
-    path "M5 13h14" width 2
-    path "M10 7v18" width 2
-    path "M36 9l0 14" width 2
-    path "M29 16l14 0" width 2
+icon 60 40 {
+    path "M11 13a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-14z" width 2
+    path "M11 17h14" width 2
+    path "M16 11v18" width 2
+    path "M42 13l0 14" width 2
+    path "M35 20l14 0" width 2
 }

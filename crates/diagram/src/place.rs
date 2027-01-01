@@ -1696,6 +1696,7 @@ fn layout_body(
                     block: (-sized.over, sized.height),
                     placed: None,
                     label: sized.label,
+                    caption: sized.caption,
                     fixed: graph.nodes.get(node).is_some_and(|node| node.at.is_some()),
                 }
             })

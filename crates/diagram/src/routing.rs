@@ -84,6 +84,9 @@ pub(crate) struct Standing {
     /// The box of its label, from its corner: across, down, and its size (`Sized::label`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub label: Option<crate::shape::Area>,
+    /// The box of the name of the element under it, likewise (`Sized::caption`).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub caption: Option<crate::shape::Area>,
     /// Whether the file places it (spec 11).
     #[cfg_attr(feature = "serde", serde(default))]
     pub fixed: bool,
@@ -92,10 +95,13 @@ pub(crate) struct Standing {
 impl Standing {
     /// What the wires go round where it stands.
     fn obstacle(&self) -> Obstacle {
+        let on_node =
+            |(x, y, width, height): crate::shape::Area| Extent { x: (self.x + x, self.x + x + width), y: (self.y + y, self.y + y + height) };
         Obstacle {
             block: Extent { x: (self.x, self.x + self.width), y: (self.y + self.block.0, self.y + self.block.1) },
             reach: Extent { x: (self.x - self.left, self.x + self.width + self.right), y: (self.y - self.up, self.y + self.down) },
-            label: self.label.map(|(x, y, width, height)| Extent { x: (self.x + x, self.x + x + width), y: (self.y + y, self.y + y + height) }),
+            label: self.label.map(on_node),
+            caption: self.caption.map(on_node),
         }
     }
 }
@@ -706,7 +712,7 @@ mod tests {
 
     /// A node of a row, `width` wide at `x`, names 4 on either side, at the height 72.
     fn node(x: i64, width: i64) -> Standing {
-        Standing { x, y: 72, width, left: 4, right: 4, up: 0, down: 16, block: (0, 16), placed: None, label: None, fixed: true }
+        Standing { x, y: 72, width, left: 4, right: 4, up: 0, down: 16, block: (0, 16), placed: None, label: None, caption: None, fixed: true }
     }
 
     /// A wire from the right edge of node `from` to the left edge of node `to`, at the height 8 in each.

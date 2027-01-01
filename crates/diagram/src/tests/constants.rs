@@ -26,7 +26,7 @@ fn text(inner: &str) -> Constant {
 }
 
 /// The texts of shapes, each with the token of its runs.
-fn written(shapes: &[Shape]) -> Vec<Vec<(String, &'static str)>> {
+pub(super) fn written(shapes: &[Shape]) -> Vec<Vec<(String, &'static str)>> {
     shapes
         .iter()
         .filter_map(|shape| match shape {

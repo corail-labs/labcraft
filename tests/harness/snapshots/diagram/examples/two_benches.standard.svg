@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1758 880" width="1758" height="880" font-family="Hack, DejaVu Sans Mono, Menlo, monospace" data-schema="labcraft-diagram/1" data-function="two_benches">
 <style>
-svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --frame-band: #E1E4E8; --frame-band-error: #E7D7D3; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --wire-channel: #0B6B57; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-4E6A8A-4E6A8A: #4E6A8A; --rgb-557F88-557F88: #557F88; --rgb-5D7A6E-5D7A6E: #5D7A6E; --rgb-64748B-64748B: #64748B; --rgb-67919A-67919A: #67919A; --rgb-686B9E-686B9E: #686B9E; --rgb-85556A-85556A: #85556A; --rgb-AD3A0B-AD3A0B: #AD3A0B; }
-@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --frame-band: #2B3038; --frame-band-error: #3C2F2C; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --wire-channel: #34C9A6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-4E6A8A-4E6A8A: #4E6A8A; --rgb-557F88-557F88: #557F88; --rgb-5D7A6E-5D7A6E: #5D7A6E; --rgb-64748B-64748B: #64748B; --rgb-67919A-67919A: #67919A; --rgb-686B9E-686B9E: #686B9E; --rgb-85556A-85556A: #85556A; --rgb-AD3A0B-AD3A0B: #AD3A0B; } }
+svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --frame-band: #E1E4E8; --frame-band-error: #E7D7D3; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --wire-channel: #0B6B57; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-2E6E8E-2E6E8E: #2E6E8E; --rgb-4E6A8A-4E6A8A: #4E6A8A; --rgb-527B84-527B84: #527B84; --rgb-5D7A6E-5D7A6E: #5D7A6E; --rgb-64748B-64748B: #64748B; --rgb-686B9E-686B9E: #686B9E; --rgb-85556A-85556A: #85556A; --rgb-AD3A0B-AD3A0B: #AD3A0B; }
+@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --frame-band: #2B3038; --frame-band-error: #3C2F2C; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --wire-channel: #34C9A6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-2E6E8E-2E6E8E: #2E6E8E; --rgb-4E6A8A-4E6A8A: #4E6A8A; --rgb-527B84-527B84: #527B84; --rgb-5D7A6E-5D7A6E: #5D7A6E; --rgb-64748B-64748B: #64748B; --rgb-686B9E-686B9E: #686B9E; --rgb-85556A-85556A: #85556A; --rgb-AD3A0B-AD3A0B: #AD3A0B; } }
 text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </style>
 <rect width="1758" height="880" style="fill: var(--canvas-fill)"/>
@@ -519,12 +519,12 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="full"><title>core.ge</title>
 <rect x="840" y="544" width="112" height="80" rx="2" style="fill: var(--node-fill)"/>
-<rect x="840" y="544" width="112" height="24" rx="2" style="fill: var(--rgb-67919A-67919A)"/>
-<rect x="840" y="566" width="112" height="2" style="fill: var(--rgb-67919A-67919A)"/>
+<rect x="840" y="544" width="112" height="24" rx="2" style="fill: var(--rgb-527B84-527B84)"/>
+<rect x="840" y="566" width="112" height="2" style="fill: var(--rgb-527B84-527B84)"/>
 <polyline points="840,568 952,568" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<rect x="840" y="544" width="112" height="80" rx="2" style="fill: none; stroke: var(--rgb-557F88-557F88); stroke-width: 1"/>
-<text x="852" y="559.65" font-size="10" style="fill: var(--ink-dark)">core.</text>
-<text x="882.1" y="559.65" font-size="10" style="fill: var(--ink-dark)">ge</text>
+<rect x="840" y="544" width="112" height="80" rx="2" style="fill: none; stroke: var(--rgb-527B84-527B84); stroke-width: 1"/>
+<text x="852" y="559.65" font-size="10" style="fill: var(--ink-light)">core.</text>
+<text x="882.1" y="559.65" font-size="10" style="fill: var(--ink-light)">ge</text>
 <circle cx="840" cy="584" r="3" style="fill: var(--wire-data)"/>
 <text x="852" y="587.65" font-size="10" style="fill: var(--node-title)">a</text>
 <polygon points="952,581 955,584 952,587 949,584" style="fill: var(--wire-data)"/>
@@ -573,9 +573,12 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="921.94" y="819.65" font-size="10" style="fill: var(--node-title)">err</text>
 </g>
 <g data-node="stop"><title>ui.get stop_switch</title>
-<rect x="976" y="720" width="136" height="56" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<rect x="976" y="720" width="136" height="56" rx="2" style="fill: var(--node-fill)"/>
+<rect x="976" y="720" width="136" height="24" rx="2" style="fill: var(--rgb-2E6E8E-2E6E8E)"/>
+<rect x="976" y="742" width="136" height="2" style="fill: var(--rgb-2E6E8E-2E6E8E)"/>
 <polyline points="976,744 1112,744" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="988" y="735.65" font-size="10" style="fill: var(--node-title)">ui.get stop_switch</text>
+<rect x="976" y="720" width="136" height="56" rx="2" style="fill: none; stroke: var(--rgb-2E6E8E-2E6E8E); stroke-width: 1"/>
+<text x="988" y="735.65" font-size="10" style="fill: var(--ink-light)">ui.get stop_switch</text>
 <polyline points="973,729 979,732 973,735" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 <polygon points="1112,757 1115,760 1112,763 1109,760" style="fill: var(--wire-data)"/>
 <text x="1069.9" y="763.65" font-size="10" style="fill: var(--node-title)">value</text>
@@ -630,12 +633,12 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="full"><title>core.ge</title>
 <rect x="840" y="136" width="112" height="80" rx="2" style="fill: var(--node-fill)"/>
-<rect x="840" y="136" width="112" height="24" rx="2" style="fill: var(--rgb-67919A-67919A)"/>
-<rect x="840" y="158" width="112" height="2" style="fill: var(--rgb-67919A-67919A)"/>
+<rect x="840" y="136" width="112" height="24" rx="2" style="fill: var(--rgb-527B84-527B84)"/>
+<rect x="840" y="158" width="112" height="2" style="fill: var(--rgb-527B84-527B84)"/>
 <polyline points="840,160 952,160" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<rect x="840" y="136" width="112" height="80" rx="2" style="fill: none; stroke: var(--rgb-557F88-557F88); stroke-width: 1"/>
-<text x="852" y="151.65" font-size="10" style="fill: var(--ink-dark)">core.</text>
-<text x="882.1" y="151.65" font-size="10" style="fill: var(--ink-dark)">ge</text>
+<rect x="840" y="136" width="112" height="80" rx="2" style="fill: none; stroke: var(--rgb-527B84-527B84); stroke-width: 1"/>
+<text x="852" y="151.65" font-size="10" style="fill: var(--ink-light)">core.</text>
+<text x="882.1" y="151.65" font-size="10" style="fill: var(--ink-light)">ge</text>
 <circle cx="840" cy="176" r="3" style="fill: var(--wire-data)"/>
 <text x="852" y="179.65" font-size="10" style="fill: var(--node-title)">a</text>
 <polygon points="952,173 955,176 952,179 949,176" style="fill: var(--wire-data)"/>
@@ -684,9 +687,12 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="921.94" y="411.65" font-size="10" style="fill: var(--node-title)">err</text>
 </g>
 <g data-node="stop"><title>ui.get stop_switch</title>
-<rect x="976" y="312" width="136" height="56" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<rect x="976" y="312" width="136" height="56" rx="2" style="fill: var(--node-fill)"/>
+<rect x="976" y="312" width="136" height="24" rx="2" style="fill: var(--rgb-2E6E8E-2E6E8E)"/>
+<rect x="976" y="334" width="136" height="2" style="fill: var(--rgb-2E6E8E-2E6E8E)"/>
 <polyline points="976,336 1112,336" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="988" y="327.65" font-size="10" style="fill: var(--node-title)">ui.get stop_switch</text>
+<rect x="976" y="312" width="136" height="56" rx="2" style="fill: none; stroke: var(--rgb-2E6E8E-2E6E8E); stroke-width: 1"/>
+<text x="988" y="327.65" font-size="10" style="fill: var(--ink-light)">ui.get stop_switch</text>
 <polyline points="973,321 979,324 973,327" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 <polygon points="1112,349 1115,352 1112,355 1109,352" style="fill: var(--wire-data)"/>
 <text x="1069.9" y="355.65" font-size="10" style="fill: var(--node-title)">value</text>

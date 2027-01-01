@@ -18,8 +18,8 @@ fn open(
 ) -> (port: port, err: error)
 
 terminals {
-    top 9
-    left 3
+    top 10
+    left 4
     bottom 2 baud
     bottom 3 data_bits
     bottom 4 parity
@@ -27,15 +27,15 @@ terminals {
     bottom 6 flow
     bottom 7 dtr
     bottom 8 rts
-    left 2 timeout
-    bottom 9 settle
+    bottom 9 timeout
+    bottom 10 settle
 }
 
-icon 48 32 {
-    path "M18.55 16l5.45 5.45l-1.635 1.635a3.854 3.854 0 1 1 -5.45 -5.45l1.635 -1.635z" width 2.18
-    path "M29.45 16l-5.45 -5.45l1.635 -1.635a3.854 3.854 0 1 1 5.45 5.45l-1.635 1.635z" width 2.18
-    path "M14.19 25.81l2.725 -2.725" width 2.18
-    path "M31.085 8.915l2.725 -2.725" width 2.18
-    path "M21.82 14.91l-2.18 2.18" width 2.18
-    path "M25.09 18.18l-2.18 2.18" width 2.18
+icon 60 40 {
+    path "M24.55 20l5.45 5.45l-1.635 1.635a3.854 3.854 0 1 1 -5.45 -5.45l1.635 -1.635z" width 2.18
+    path "M35.45 20l-5.45 -5.45l1.635 -1.635a3.854 3.854 0 1 1 5.45 5.45l-1.635 1.635z" width 2.18
+    path "M20.19 29.81l2.725 -2.725" width 2.18
+    path "M37.085 12.915l2.725 -2.725" width 2.18
+    path "M27.82 18.91l-2.18 2.18" width 2.18
+    path "M31.09 22.18l-2.18 2.18" width 2.18
 }

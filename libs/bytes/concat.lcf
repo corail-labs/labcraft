@@ -1,0 +1,21 @@
+labcraft 1
+
+/// The bytes given, one after the other.
+/// The block of a primitive of `bytes` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "bytes.concat")
+fn concat(parts: bytes...) -> (data: bytes)
+
+terminals {
+    top 4
+    left 1
+    right 1 data
+    fill "#5E4230"
+    stroke "#5E4230"
+}
+
+icon 32 {
+    text "0x" at (9, 13) size 10
+    path "M22 16.828l0 10.344" width 1.556
+    path "M16.828 22l10.344 0" width 1.556
+}

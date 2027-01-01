@@ -12,8 +12,8 @@ terminals {
     left 1 a
     left last b
     right middle result
-    fill "#557F88"
-    stroke "#557F88"
+    fill "#527B84"
+    stroke "#527B84"
 }
 
 outline {

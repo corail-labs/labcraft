@@ -2210,7 +2210,8 @@ terminals {
   then gives 5. So the middle never falls between two places, off the grid. The top and the bottom side share their
   number, as the left and the right do: `bottom middle x` with `top 4` gives both sides 5.
 - **A block grows only down.** When its places do not hold its terminals, the left and right sides grow by two
-  places, or by one when the call makes terminals of its own (the values of a variadic parameter, the fields of
+  places, or by one when the call makes terminals of its own (the values of a variadic parameter, the inputs and the outputs
+  of the function that `core.call` calls, whose places A.1 gives, the fields of
   `string.format`) and no line is `middle`, so that such a call is as tall as its lines (#535); the top and the bottom
   side never change. A variadic parameter takes a place per value that a call gives, from
   its own place, skipping the places that lines took, and the terminals placed by default after it move down along.
@@ -3121,7 +3122,9 @@ fn core.call(function: fn(…) -> (…), …) -> (…)
 as a D has its file in `libs/core`, holding these sections; its glyph stays in the closed list of visual notation 3.2
 (N-4), drawn by the `icon` section of the file (11.1) in the manner of Tabler Icons 3.19.0 (MIT), white on the `fill`
 of its family (visual notation 3.2), except the unit of `with_unit`
-and `unitless`, which the call gives and which stays a text; `core.call`, without a glyph, has the ordinary block. The
+and `unitless`, which the call gives and which stays a text. `core.call`, without a glyph, has the ordinary block, of 40 × 40, from
+`libs/core/call.lcf`, which declares its function alone, `fn call(function: fn() -> ()) -> ()`: no signature writes its other inputs
+nor its outputs, whose places are those of visual notation 3.2. The
 file declares the terminals of the primitive,
 `extern rust(crate: "labcraft-runtime", function: "add")` then `fn add<T: Number>(a: T, b: T) -> (result: T)`, with the
 types that the grammar writes: the signature that counts is the one above, whose `A·B`, `√T` and `unit: kind unit`
@@ -3287,6 +3290,12 @@ the ordinary block of 40 × 40, an output that is an array on the first place of
 `array` on the second, the value of `time.now` and `time.elapsed` on the first; `array.concat` starts from one place,
 as `string.concat`. Its `icon` section is the icon of visual notation 3.2.
 
+**Blocks of `ui`.** `ui.get` and `ui.set` have their files in `libs/ui`, known as those of `string` and `errors` are. The element,
+`element: kind element`, is no terminal and is left out: `fn get<T>() -> (value: T)`, `fn set<T>(value: T) -> (value: T)`. Their
+`terminals` section gives a block of 40 × 24, and their `icon` section shows a front panel. Each kind of element of section 10 has
+a file more for each of the two, `get_numeric.lcf`, `set_led.lcf`, which gives the icon of a node on an element of that
+kind (visual notation 3.2) and repeats the terminals of `get.lcf` or `set.lcf`; it declares no primitive.
+
 **`bytes`**: the binary data of frames and of instrument responses ([io.md](io.md)), on the type `bytes`
 (3.1). A protocol is built from these, as the example Modbus TCP is: a frame is a `bytes.concat` of
 fields, and a response is read field by field at its position.
@@ -3332,6 +3341,11 @@ value out of the range of its type fails with `bytes.out_of_range`, giving empty
 nearest `f32`, ties to even, and gives an infinity for a value beyond it, as a conversion does (3.4); it writes any
 `nan` as `7fc00000`, whatever its sign and bits, since those depend on the platform that made it. `read_f32` gives the `f32` its four bytes hold, a `nan` included. `bytes.to_string` fails with `bytes.invalid_text` on bytes that are not
 UTF-8, giving `""`. The binary blocks of SCPI (`#…`) are read by `scpi.query_block` (A.3).
+
+**Blocks of `bytes`.** Each primitive above has its file in `libs/bytes`, as those of `array` have theirs: the ordinary block of
+40 × 40, an output that is `bytes` on the first place of the right side and any other value on the second, `bytes.concat` from
+one place; `bytes.slice` declares its `length` with no default, as `array.slice` does. Its `icon` section is the icon of visual
+notation 3.2.
 
 ### A.3 `visa` and `scpi`
 
@@ -3423,11 +3437,11 @@ of `net`, `serial`, `file` and `csv` are on their pages: [libs/net](../libs/net/
 `query_f64` is a `visa.query` followed by `string.to_f64`.
 
 **Their blocks.** The manifests of `visa` and `scpi` hold a `[mask]` (11.3): the band `VISA` or `SCPI`, its
-`color` and the `stroke` of their blocks. Each function of theirs ends with a `terminals` section, 40 × 32 with no top
-side (`left 3`, the command or the value on the second place of the left or the right side, the options of
-`visa.set_serial` on its bottom side, which `top 8` makes 72 wide), and an `icon 48 32` section (11.1), as visual
+`color` and the `stroke` of their blocks. Each function of theirs ends with a `terminals` section, 40 × 40 with no top
+side (`left 4`, the value on the second place of the right side, the command and every input with a default but `err` on the
+bottom side, which `top 8` makes 72 wide for `visa.set_serial`), and an `icon 60 40` section (11.1), as visual
 notation 3.2 draws them. The functions of `net`, `serial`, `file`, `csv` and `console` have theirs in the same
-way, with the bands `NET`, `SER`, `FILE`, `CSV` and `CONS`; `top 9` makes `serial.open` 80 wide.
+way, with the bands `NET`, `SER`, `FILE`, `CSV` and `CONS`; `top 10` makes `serial.open` 88 wide.
 
 ### A.4 Libraries of the examples
 

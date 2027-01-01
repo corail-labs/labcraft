@@ -434,8 +434,9 @@ fn sizes(
         .enumerate()
         .map(|(index, node)| {
             // The icon of the function, or of the glyph of a primitive (spec A.1), in the ink of the block (notation 8).
-            let icon = match &node.kind {
-                Kind::Call { glyph, icon, block, short, primitive, .. } if !(view.standard_everywhere || node.standard) => {
+            let (found, split, block) = match &node.kind {
+                _ if view.standard_everywhere || node.standard => (None, false, None),
+                Kind::Call { glyph, icon, block, short, primitive, .. } => {
                     // `queue.new` and `notifier.new` that write their type: the type under their icon, split (notation 3.2).
                     let (found, split) = match (glyph, icon, primitive) {
                         (Some(graph::Glyph::Unit(_)), _, Some(library @ (PrimitiveLibrary::Queue | PrimitiveLibrary::Notifier))) => {
@@ -446,27 +447,32 @@ fn sizes(
                         (_, None, Some(library)) => (labcraft_check::primitive_blocks::icon(*library, short), false),
                         (_, None, None) => (None, false),
                     };
-                    let ink = block.as_ref().map_or("node.title", |block| colour::Inks::of(&block.colours).ink);
-                    found.and_then(|(icon, names)| {
-                        *icons.entry((std::ptr::from_ref(icon), ink, split)).or_insert_with(|| {
-                            let mut shown = |icon: &labcraft_graph::Icon| {
-                                let drawn = size::Sizer::icon(icon, names, ink);
-                                let grid = drawn.grid;
-                                icons_drawn.push(drawn);
-                                (icons_drawn.len() - 1, grid)
-                            };
-                            if !split {
-                                return Some(size::BlockIcon::Whole(shown(icon)));
-                            }
-                            // An icon that does not split leaves the type in the centre, as the unit of `with_unit`.
-                            let (rest, corner, rise) = size::split_quarter(icon, names)?;
-                            let rest = shown(&rest);
-                            Some(size::BlockIcon::Split { rest, raised: (shown(&corner).0, rise) })
-                        })
-                    })
+                    (found, split, block.as_ref())
                 }
-                _ => None,
+                // The icon of the kind of its element, or that of a front panel (notation 3.2).
+                Kind::Ui { operation, shown_by, block, .. } => {
+                    (labcraft_check::primitive_blocks::ui_icon(operation, *shown_by), false, block.as_ref())
+                }
+                _ => (None, false, None),
             };
+            let ink = block.map_or("node.title", |block| colour::Inks::of(&block.colours).ink);
+            let icon = found.and_then(|(icon, names)| {
+                *icons.entry((std::ptr::from_ref(icon), ink, split)).or_insert_with(|| {
+                    let mut shown = |icon: &labcraft_graph::Icon| {
+                        let drawn = size::Sizer::icon(icon, names, ink);
+                        let grid = drawn.grid;
+                        icons_drawn.push(drawn);
+                        (icons_drawn.len() - 1, grid)
+                    };
+                    if !split {
+                        return Some(size::BlockIcon::Whole(shown(icon)));
+                    }
+                    // An icon that does not split leaves the type in the centre, as the unit of `with_unit`.
+                    let (rest, corner, rise) = size::split_quarter(icon, names)?;
+                    let rest = shown(&rest);
+                    Some(size::BlockIcon::Split { rest, raised: (shown(&corner).0, rise) })
+                })
+            });
             sizer.size(node, bands.get(index).and_then(Option::as_ref), icon)
         })
         .collect();
@@ -677,6 +683,7 @@ fn shapes(
             label: node.label.clone().unwrap_or_default(),
             label_box: sized.label.map(on_node),
             name_box: sized.name.map(on_node),
+            element_box: sized.caption.map(on_node),
             line: node.line,
             at: node.at,
             view: match node.view {
@@ -990,6 +997,7 @@ pub(crate) fn shift(drawing: &mut Drawing, dx: i64, dy: i64) {
         move_box(&mut placed.constant);
         move_box(&mut placed.label_box);
         move_box(&mut placed.name_box);
+        move_box(&mut placed.element_box);
         // The boxes that the editor reads, which `placed.constant` holds or stands beside.
         placed.category.iter_mut().for_each(|category| move_area(&mut category.area));
         placed.home.iter_mut().for_each(|home| move_area(&mut home.area));

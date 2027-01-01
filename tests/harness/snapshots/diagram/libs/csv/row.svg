@@ -1,14 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1670 564" width="1670" height="564" font-family="Hack, DejaVu Sans Mono, Menlo, monospace" data-schema="labcraft-diagram/1" data-function="csv.row">
 <style>
-svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --frame-band: #E1E4E8; --frame-band-error: #E7D7D3; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --wire-channel: #0B6B57; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-475569-475569: #475569; --rgb-557F88-557F88: #557F88; --rgb-64748B-64748B: #64748B; --rgb-686B9E-686B9E: #686B9E; --rgb-7E6B8C-7E6B8C: #7E6B8C; --rgb-7F593D-7F593D: #7F593D; }
-@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --frame-band: #2B3038; --frame-band-error: #3C2F2C; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --wire-channel: #34C9A6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-475569-475569: #475569; --rgb-557F88-557F88: #557F88; --rgb-64748B-64748B: #64748B; --rgb-686B9E-686B9E: #686B9E; --rgb-7E6B8C-7E6B8C: #7E6B8C; --rgb-7F593D-7F593D: #7F593D; } }
+svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --frame-band: #E1E4E8; --frame-band-error: #E7D7D3; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --wire-channel: #0B6B57; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-475569-475569: #475569; --rgb-527B84-527B84: #527B84; --rgb-64748B-64748B: #64748B; --rgb-686B9E-686B9E: #686B9E; --rgb-7E6B8C-7E6B8C: #7E6B8C; --rgb-7F593D-7F593D: #7F593D; }
+@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --frame-band: #2B3038; --frame-band-error: #3C2F2C; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --wire-channel: #34C9A6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-475569-475569: #475569; --rgb-527B84-527B84: #527B84; --rgb-64748B-64748B: #64748B; --rgb-686B9E-686B9E: #686B9E; --rgb-7E6B8C-7E6B8C: #7E6B8C; --rgb-7F593D-7F593D: #7F593D; } }
 text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </style>
 <rect width="1670" height="564" style="fill: var(--canvas-fill)"/>
 <defs>
-<symbol id="icon-5a08f49c44b33d5a" viewBox="0 0 32 32" overflow="hidden">
-<path d="M12.4 4.3h-2v10h2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M17.6 4.3h2v10h-2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<symbol id="icon-26f9473d7cdc4f13" viewBox="0 0 32 32" overflow="hidden">
+<path d="M9.4 4.3h-2v10h2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M14.6 4.3h2v10h-2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M16.828 19.783l10.344 0" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M16.828 24.217l10.344 0" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M21.261 16.089l-2.956 11.822" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
@@ -121,14 +121,14 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="count"><title>array.len</title>
 <rect x="168" y="488" width="40" height="40" rx="2" style="fill: var(--rgb-475569-475569); stroke: var(--rgb-475569-475569); stroke-width: 1"/>
-<use href="#icon-5a08f49c44b33d5a" x="168" y="488" width="40" height="40"/>
+<use href="#icon-26f9473d7cdc4f13" x="168" y="488" width="40" height="40"/>
 <rect x="165" y="493.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
 <polyline points="164.5,493 162.5,493 162.5,499 164.5,499" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <polyline points="171.5,493 173.5,493 173.5,499 171.5,499" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="208" cy="504" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="single"><title>core.eq</title>
-<use href="#outline-0" x="256" y="496" style="fill: var(--rgb-557F88-557F88); stroke: var(--rgb-557F88-557F88); stroke-width: 1"/>
+<use href="#outline-0" x="256" y="496" style="fill: var(--rgb-527B84-527B84); stroke: var(--rgb-527B84-527B84); stroke-width: 1"/>
 <use href="#icon-dc3441969d30c968" x="256" y="504" width="16" height="16"/>
 <circle cx="256" cy="504" r="3" style="fill: var(--wire-data)"/>
 <circle cx="256" cy="520" r="3" style="fill: var(--wire-data)"/>
@@ -313,7 +313,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="a"><title>array.len</title>
 <rect x="576" y="200" width="40" height="40" rx="2" style="fill: var(--rgb-475569-475569); stroke: var(--rgb-475569-475569); stroke-width: 1"/>
-<use href="#icon-5a08f49c44b33d5a" x="576" y="200" width="40" height="40"/>
+<use href="#icon-26f9473d7cdc4f13" x="576" y="200" width="40" height="40"/>
 <rect x="573" y="205.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
 <polyline points="572.5,205 570.5,205 570.5,211 572.5,211" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <polyline points="579.5,205 581.5,205 581.5,211 579.5,211" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
@@ -343,7 +343,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="b"><title>array.len</title>
 <rect x="576" y="440" width="40" height="40" rx="2" style="fill: var(--rgb-475569-475569); stroke: var(--rgb-475569-475569); stroke-width: 1"/>
-<use href="#icon-5a08f49c44b33d5a" x="576" y="440" width="40" height="40"/>
+<use href="#icon-26f9473d7cdc4f13" x="576" y="440" width="40" height="40"/>
 <rect x="573" y="445.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
 <polyline points="572.5,445 570.5,445 570.5,451 572.5,451" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <polyline points="579.5,445 581.5,445 581.5,451 579.5,451" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
@@ -358,7 +358,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="c"><title>array.len</title>
 <rect x="576" y="320" width="40" height="40" rx="2" style="fill: var(--rgb-475569-475569); stroke: var(--rgb-475569-475569); stroke-width: 1"/>
-<use href="#icon-5a08f49c44b33d5a" x="576" y="320" width="40" height="40"/>
+<use href="#icon-26f9473d7cdc4f13" x="576" y="320" width="40" height="40"/>
 <rect x="573" y="325.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
 <polyline points="572.5,325 570.5,325 570.5,331 572.5,331" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <polyline points="579.5,325 581.5,325 581.5,331 579.5,331" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
@@ -366,7 +366,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="d"><title>array.len</title>
 <rect x="576" y="136" width="40" height="40" rx="2" style="fill: var(--rgb-475569-475569); stroke: var(--rgb-475569-475569); stroke-width: 1"/>
-<use href="#icon-5a08f49c44b33d5a" x="576" y="136" width="40" height="40"/>
+<use href="#icon-26f9473d7cdc4f13" x="576" y="136" width="40" height="40"/>
 <rect x="573" y="141.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
 <polyline points="572.5,141 570.5,141 570.5,147 572.5,147" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <polyline points="579.5,141 581.5,141 581.5,147 579.5,147" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
@@ -380,7 +380,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="672" cy="168" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="empty"><title>core.eq</title>
-<use href="#outline-0" x="464" y="128" style="fill: var(--rgb-557F88-557F88); stroke: var(--rgb-557F88-557F88); stroke-width: 1"/>
+<use href="#outline-0" x="464" y="128" style="fill: var(--rgb-527B84-527B84); stroke: var(--rgb-527B84-527B84); stroke-width: 1"/>
 <use href="#icon-dc3441969d30c968" x="464" y="136" width="16" height="16"/>
 <rect x="461" y="133.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
 <rect x="461" y="149.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
@@ -397,7 +397,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polygon points="592,277 595,280 592,283 589,280" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="first"><title>core.eq</title>
-<use href="#outline-0" x="464" y="376" style="fill: var(--rgb-557F88-557F88); stroke: var(--rgb-557F88-557F88); stroke-width: 1"/>
+<use href="#outline-0" x="464" y="376" style="fill: var(--rgb-527B84-527B84); stroke: var(--rgb-527B84-527B84); stroke-width: 1"/>
 <use href="#icon-dc3441969d30c968" x="464" y="384" width="16" height="16"/>
 <circle cx="464" cy="384" r="3" style="fill: var(--wire-data)"/>
 <circle cx="464" cy="400" r="3" style="fill: var(--wire-data)"/>
@@ -425,7 +425,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="712" cy="232" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="special"><title>core.gt</title>
-<use href="#outline-0" x="760" y="224" style="fill: var(--rgb-557F88-557F88); stroke: var(--rgb-557F88-557F88); stroke-width: 1"/>
+<use href="#outline-0" x="760" y="224" style="fill: var(--rgb-527B84-527B84); stroke: var(--rgb-527B84-527B84); stroke-width: 1"/>
 <use href="#icon-450a415aa71b7265" x="760" y="232" width="16" height="16"/>
 <circle cx="760" cy="232" r="3" style="fill: var(--wire-data)"/>
 <circle cx="760" cy="248" r="3" style="fill: var(--wire-data)"/>

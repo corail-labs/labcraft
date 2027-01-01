@@ -6,21 +6,21 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </style>
 <rect y="-40" width="590" height="296" style="fill: var(--canvas-fill)"/>
 <defs>
-<symbol id="icon-d8dabbfefdae96cf" viewBox="0 0 32 32" overflow="hidden">
-<path d="M12.4 4.3h-2v10h2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M17.6 4.3h2v10h-2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<symbol id="icon-9335eda9f7351972" viewBox="0 0 32 32" overflow="hidden">
+<path d="M9.4 4.3h-2v10h2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M14.6 4.3h2v10h-2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M18.306 18.306m0 1.971a1.971 1.971 0 0 1 1.971 -1.971h6.403a1.971 1.971 0 0 1 1.971 1.971v6.403a1.971 1.971 0 0 1 -1.971 1.971h-6.403a1.971 1.971 0 0 1 -1.971 -1.971z" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M16.098 25.5a1.481 1.481 0 0 1 -0.748 -1.283v-7.389c0 -0.813 0.665 -1.478 1.478 -1.478h7.389c0.554 0 0.856 0.284 1.108 0.739" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 </symbol>
-<symbol id="icon-c1bda3e2c868d312" viewBox="0 0 32 32" overflow="hidden">
-<path d="M12.4 4.3h-2v10h2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M17.6 4.3h2v10h-2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<symbol id="icon-01162f9937d28467" viewBox="0 0 32 32" overflow="hidden">
+<path d="M9.4 4.3h-2v10h2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M14.6 4.3h2v10h-2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M16.089 27.911h2.956l7.758 -7.758a2.09 2.09 0 1 0 -2.956 -2.956l-7.758 7.758v2.956" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M23.108 17.936l2.956 2.956" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 </symbol>
-<symbol id="icon-5a08f49c44b33d5a" viewBox="0 0 32 32" overflow="hidden">
-<path d="M12.4 4.3h-2v10h2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M17.6 4.3h2v10h-2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<symbol id="icon-26f9473d7cdc4f13" viewBox="0 0 32 32" overflow="hidden">
+<path d="M9.4 4.3h-2v10h2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M14.6 4.3h2v10h-2" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M16.828 19.783l10.344 0" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M16.828 24.217l10.344 0" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M21.261 16.089l-2.956 11.822" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
@@ -66,7 +66,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="big"><title>array.repeat</title>
 <rect x="120" y="160" width="40" height="40" rx="2" style="fill: var(--rgb-475569-475569); stroke: var(--rgb-475569-475569); stroke-width: 1"/>
-<use href="#icon-d8dabbfefdae96cf" x="120" y="160" width="40" height="40"/>
+<use href="#icon-9335eda9f7351972" x="120" y="160" width="40" height="40"/>
 <circle cx="120" cy="168" r="3" style="fill: var(--wire-data)"/>
 <circle cx="120" cy="176" r="3" style="fill: var(--wire-data)"/>
 <polygon points="117,189 123,192 117,195 119,192" style="fill: var(--wire-error)"/>
@@ -169,7 +169,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="b"><title>array.set</title>
 <rect x="336" y="160" width="40" height="40" rx="2" style="fill: var(--rgb-475569-475569); stroke: var(--rgb-475569-475569); stroke-width: 1"/>
-<use href="#icon-c1bda3e2c868d312" x="336" y="160" width="40" height="40"/>
+<use href="#icon-01162f9937d28467" x="336" y="160" width="40" height="40"/>
 <circle cx="336" cy="168" r="3" style="fill: var(--wire-data)"/>
 <polyline points="332.5,165 330.5,165 330.5,171 332.5,171" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <polyline points="339.5,165 341.5,165 341.5,171 339.5,171" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
@@ -189,7 +189,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="l"><title>array.len</title>
 <rect x="336" y="96" width="40" height="40" rx="2" style="fill: var(--rgb-475569-475569); stroke: var(--rgb-475569-475569); stroke-width: 1"/>
-<use href="#icon-5a08f49c44b33d5a" x="336" y="96" width="40" height="40"/>
+<use href="#icon-26f9473d7cdc4f13" x="336" y="96" width="40" height="40"/>
 <circle cx="336" cy="104" r="3" style="fill: var(--wire-data)"/>
 <polyline points="332.5,101 330.5,101 330.5,107 332.5,107" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <polyline points="339.5,101 341.5,101 341.5,107 339.5,107" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
