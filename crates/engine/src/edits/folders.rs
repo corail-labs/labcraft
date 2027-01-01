@@ -1,6 +1,7 @@
 //! A step that makes or renames a folder beside its files (architecture 12.5): written, undone and done again whole, or not at all. A
 //! folder is renamed on the disk at once, with all it holds, and one that is not empty is never removed.
 
+use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -144,6 +145,14 @@ pub(super) fn is_in_place(session: &Session, step: &Step, backwards: bool) -> bo
     let Some((held, free)) = moves(step, backwards) else { return true };
     let is_folder = |path: &Path| session.ws.metadata(path).is_ok_and(|found| found.kind == Kind::Folder);
     is_folder(&held.path) && is_free(session, &free.path, &held.path)
+}
+
+/// Whether the folder of each of these files, or the nearest one above it that is there, is still itself. A link put in its place leads
+/// elsewhere, maybe to the original of a library copied, where undo or redo would then write.
+pub(super) fn are_in_place(session: &Session, changes: &[Change]) -> bool {
+    let folders: HashSet<&Path> = changes.iter().filter_map(|change| change.path.parent()).collect();
+    let there = |folder: &Path| session.ws.link_metadata(folder).is_ok();
+    folders.iter().all(|folder| folder.ancestors().find(|above| there(above)).is_none_or(|above| crate::external::same_name(session, above)))
 }
 
 /// Whether nothing is at `path`, but for `except` itself under another spelling of its name (its case, on Windows and macOS).

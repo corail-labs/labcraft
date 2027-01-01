@@ -2038,6 +2038,15 @@ text that does not read is `internal`, a bug of `edit`, which the fuzzing looks 
   what would stay behind and the cycles, and `labcraft_edit::write_prefixes` writes it. The project is then checked once as it
   would be: each name must mean the same thing as before, each `use` find the same library, and no file get a diagnostic that it
   did not have. The rules of names (R-1) are so asked of `check`, and not written twice.
+- **A library of another folder** (`library.add`, `library.copy_into_project`, `library.set_folder`, `library.unlink`:
+  `engine::edits::linking`). The library is checked where it is, alone, then the project as it would be, before anything is written: each
+  `use` must find the same library in both, and what `check` finds nowhere is what the command refuses. `check` reads a sub-library of a
+  link only once a `use` names it, so that the second check sees a file that uses them all, and that is never written. A copy takes what
+  `check` read of `dependencies`, until nothing of it comes from another folder. `engine::edits::compared` keeps the two reports for these
+  commands and for `library.move`. `engine::edits::dependencies` changes the table in the text of a manifest. Every path written is under
+  the root, and undo and redo refuse any step whose folder is now a link (`folders::are_in_place`), so that nothing is written in an original.
+  `paths::folder_outside` is the one way to a folder outside, and `session::refuse_to_agents` keeps agents from it; the gate of a window
+  asks it before it asks the user.
 - **A rename in the text** (spec 11, commands.md 9.1). `labcraft_edit::follow_renames` takes the bytes of a function
   before and after a write, pairs each name that a line lost with the one another line gained when the two lines are
   the same once those renames are applied (their tokens, comments left out, in the same body), pass by pass, each pass

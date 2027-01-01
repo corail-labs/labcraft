@@ -6,6 +6,7 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use labcraft_format::is_name;
@@ -48,6 +49,12 @@ pub struct DeclaredLibrary {
     /// What each `use` of its files names, by its index in `Checked::libraries`: a name depends on the library that writes it
     /// (`docs/cli.md`, section 3), and is the same in all its files. Without the primitives.
     pub imports: HashMap<String, u32>,
+    /// What its files name and that nothing gives (`LC2004`), each with its file, in order.
+    pub missing: Vec<(String, String)>,
+    /// The libraries of the language that its files use and that one of the user could replace (`queue`), in order.
+    pub of_the_language: Vec<String>,
+    /// Its folder, as its host found it; empty for a library shipped with LabCraft.
+    pub place: PathBuf,
     /// `false` for a library that only the manifest of another of `dependencies` names: the project does not see it (spec 4.3).
     pub seen: bool,
     /// For a library of `dependencies` (spec 4.3), the path written, and its version.
@@ -1242,6 +1249,9 @@ impl<'a> Pass<'a> {
             own_name: source.own_name.clone(),
             given_name: source.given_name.clone(),
             imports: source.imports(),
+            missing: source.missing(),
+            of_the_language: source.of_the_language(),
+            place: source.place.clone(),
             seen: source.seen,
             linked: source.linked.clone(),
             id,

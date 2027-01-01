@@ -55,7 +55,8 @@ name, `a.b_c` and `a_b.c` ([mcp.md](mcp.md), section 2).
   agent would never know.
 - **Paths** are relative to the root of the project ([mcp.md](mcp.md), section 1), written with `/`
   on every platform, as in the reports of cli.md. `..` may not leave the root, an absolute path must be
-  inside it, and a symbolic link is not followed out of it: each is `path.outside_project`. Paths are
+  inside it, and a symbolic link is not followed out of it: each is `path.outside_project`. Only the `from` of
+  `library.add` and `library.set_folder`, which the user alone calls, names a folder outside (9.12). Paths are
   resolved before they are compared, and a link counts by its target. The libraries shipped with
   LabCraft are read as `<labcraft>/visa`, and are never written.
 - **Hidden files are out of reach**: a file or folder whose name starts with `.` (`.git`, `.env`) is
@@ -68,8 +69,9 @@ name, `a.b_c` and `a_b.c` ([mcp.md](mcp.md), section 2).
   as `no-instrument.toml` may be, is one. The name `labcraft.toml` is refused whatever it holds, since it
   names the manifest of a library. So `Cargo.toml`, `pyproject.toml` and the manifests of the shipped
   libraries are out of reach, and so is a user library's manifest. The commands
-  of a library write it, each its part: `library.create`, `library.set_manifest`, `library.set_private`, `library.rename` and
-  `library.set_mask` (6.7). `function.rename`, `type.rename`, `file.delete` and `library.move` keep its list `private` right (6.2, 6.7).
+  of a library write it, each its part: `library.create`, `library.set_manifest`, `library.set_private`, `library.rename`,
+  `library.set_mask`, and those of its table `dependencies`, `library.add`, `library.copy_into_project`, `library.set_folder` and
+  `library.unlink` (6.7). `function.rename`, `type.rename`, `file.delete` and `library.move` keep its list `private` right (6.2, 6.7).
 - **On every system**, these are refused before any call to the file system, as SolidCraft does on Windows, then
   checked again once the path is resolved, so that a link or a junction cannot lead to them, and a project behaves the
   same wherever it is opened: UNC and device paths
@@ -138,15 +140,15 @@ the text of `message`. These codes are strings, not `LC` codes: they describe a 
 | `path.exists` | A new function or type in a file that already exists; a new project in a folder that is not empty; a diagram exported over a file that is not one |
 | `edit.unknown` | A node, value, wire, terminal, structure or arm that the function does not have (9.2); `expected` gives the nearest names |
 | `edit.ambiguous` | A name that names several things, such as a name defined in two arms; `expected` lists them |
-| `name.taken`, `name.invalid` | A new name that the function already binds, or that only a wire gives (notation 2.4), or that is the name of a library that the command imports; an input or an output that bears the name of a library that the command imports (9.2); a name that is not an identifier, or is a keyword |
+| `name.taken`, `name.invalid` | A new name that the function already binds, or that only a wire gives (notation 2.4), or that is the name of a library that the command imports; an input or an output that bears the name of a library that the command imports (9.2); a name that is not an identifier, or is a keyword. For a library, a name that the project or LabCraft has already; when another library of `dependencies` uses one that would be copied, `needs` gives those to copy too (9.12) |
 | `wire.occupied` | An input that is already wired or that holds a constant, without `replace` (6.7); `message` says what is there |
 | `wire.type_mismatch` | A value or a constant of a type that the input does not take, without `accept_mismatch`; `message` gives both types |
 | `wire.cycle`, `wire.out_of_scope` | A wire that would close a cycle, or an editing command, with the exceptions of 6.7, that would write a body whose lines wait for one another by the names they read, that of a unit or a category too (spec 5.2); a text that had such a cycle, or a name or a label defined twice, before the command is still edited; a wire from a value that the input cannot see (6.7) |
 | `history.empty`, `history.not_yours` | Nothing to undo or redo, or nowhere to go back or forward (6.7); a step that an agent may not undo, since it is not its own (9.5) |
 | `library.left_behind` | A `library.move` after which a file could not name what it uses, or two libraries would use each other (9.12); `needs` gives the files that would have to move too, an empty list when no move of more files would do |
-| `library.missing` | A `library.move` after which a file moved would not find a library that it uses: one that only the `dependencies` of the library it leaves name (9.12) |
+| `library.missing` | A `library.move` after which a file moved would not find a library that it uses: one that only the `dependencies` of the library it leaves name. A library of another folder, to link or to copy, that would not find in the project a library that it uses, or that is not where its entry says (9.12) |
 | `gesture.busy` | An editing command of an agent waited 30 s for the end of a gesture of the user, and changed nothing (9.1) |
-| `agent.not_allowed` | A command of an agent attached to the IDE that its policy does not allow, that the user refused or did not answer in time, or that only the window calls ([ide.md](ide.md), 8) |
+| `agent.not_allowed` | A command of an agent attached to the IDE that its policy does not allow, that the user refused or did not answer in time, or that only the window calls ([ide.md](ide.md), 8). A command of any agent, attached or not, that reads a folder outside the project (9.12) |
 | `internal` | A bug of LabCraft, caught: `message` says where. The session goes on |
 
 A request too large to read is not a command error: no command was reached ([mcp.md](mcp.md), section 5).
@@ -547,8 +549,12 @@ caller (spec 11.2, 11.3, 11.4). A function or a library that the project does no
 | `library.create` | `path`, *`description`*, *`expected_revision`* | Makes a library: its folder, with those above it that are missing, and its manifest, with `name` and `version = "0.1.0"`. A folder that exists is `path.exists`; the name of a library of LabCraft (`visa`, `core`), or of one of the `dependencies` of a manifest of the project, or that a `use` of the project finds in a `--lib-path`, is `name.taken`; one that a `use` cannot write is `name.invalid`. `names.library` gives its name, and `names.folder` its folder. Undo removes the folders that it made and that hold nothing else (`history.undo`) |
 | `library.set_manifest` | `folder`, *`version`*, *`description`*, *`license`*, *`expected_revision`* | Writes these keys of the manifest, and keeps the rest as written, byte for byte; `null` removes one, and the manifest goes when nothing is left in it. Makes the manifest when the library has none, with its `name`, but at the root of a project, where a `name` would make a library of it (spec 4.2): it is never written there, nor in a library whose files say that name for another one, which they would no longer find. A `version` not of the form `1.2.3` is `params.invalid`. A manifest that is not TOML or not UTF-8 is `file.unparsed`, as for the three other commands of a manifest |
 | `library.set_private` | `folder`, `name`, `private`, *`expected_revision`* | Puts a function or a type of the library in the list `private` (spec 4.4), as the list is written, or takes it out; the key goes with its last name, and the manifest when nothing else is in it. Makes the manifest, holding the list alone, when the library has none. What calls it from outside is not changed: `check` says so, in the `diagnostics` of the result. A name that the library does not have is `params.invalid`, except to take it out |
-| `library.rename` | `folder`, `name`, *`expected_revision`* | Renames a library of the project, in one step: its folder, with all it holds, what LabCraft does not read included; the `name` of its manifest, when it gives one; and every `use` and every name written with it in the project. A name that `library.create` would refuse is refused as there; one already taken in a file it changes is `name.taken`, as for `function.rename`, and so is one that would make a `use` of the project find another library than before (spec 4.2). A file that does not parse and writes the old name is `file.unparsed`. For each, nothing is written. For a root that has a `name`, a library opened alone, the manifest and the files change, and the folder, which is the project open, keeps its name; a root without one, and a folder that is no library, are `params.invalid`. `names.library` gives its name and `names.folder` its folder after the step; `files` lists the files written, under their new paths, and not those that only moved. The tabs and the windows that show its functions and its types follow it |
+| `library.rename` | `folder`, `name`, *`expected_revision`* | Renames a library of the project, in one step: its folder, with all it holds, what LabCraft does not read included; the `name` of its manifest, when it gives one; and every `use` and every name written with it in the project. A name that `library.create` would refuse is refused as there; one already taken in a file it changes is `name.taken`, as for `function.rename`, and so is one that would make a `use` of the project find another library than before (spec 4.2). A file that does not parse and writes the old name is `file.unparsed`. For each, nothing is written. For a root that has a `name`, a library opened alone, the manifest and the files change, and the folder, which is the project open, keeps its name; a root without one, and a folder that is no library, are `params.invalid`. `names.library` gives its name and `names.folder` its folder after the step; `files` lists the files written, under their new paths, and not those that only moved. The paths of `dependencies` of the project that go through the folder follow it. The tabs and the windows that show its functions and its types follow it |
 | `library.move` | `files`, `folder`, *`expected_revision`* | Moves functions and types of one library of the project, at most 256 files *(proposed)*, to the library in `folder` (`.` for the root), in one step, every call and every use following (9.12). Files of several libraries are `params.invalid`, and a folder that does not exist is `path.not_found`: `library.create` makes it. One that exists and holds no library becomes one, without a manifest, if a `use` can write its name. `names.files` gives the new paths, `names.library` and `names.folder` where they are, and `made_public` the names that were private. The tabs and the windows that show them follow, at undo and redo too. Files that are in that library already make no step |
+| `library.add` | `from`, *`mode`* (`link`), *`expected_revision`* | Uses the library of another folder, `from`, which is absolute or from the root (9.12). `link` writes its entry in the `dependencies` of the manifest of the project, `meas = { path = "../bench_a/meas" }`, and makes the manifest when there is none; `copy` makes it a folder of the project, with the libraries of other folders that it uses. Its name is the `name` of its manifest, or that of its folder. `names.library` gives it, with `names.path` for a link, and `names.folder` and `names.libraries`, all those copied, for a copy; `left_out`, for a copy, gives the `.toml` files that do not read as simulation files and were not copied, at most 100 *(proposed)*, there only when there is one. The user's alone |
+| `library.copy_into_project` | `names`, *`expected_revision`* | Replaces these libraries of the `dependencies` of the project by copies, in one step, with the libraries of other folders that they use (9.12); the files that use them are not changed. At most 64 *(proposed)*, those that they bring included. `names.libraries` gives all those copied, and `left_out` what `library.add` says. The user's alone |
+| `library.set_folder` | `name`, `from`, *`expected_revision`* | Writes another path for a library of the `dependencies` of the project. The library found there must have the same name, when its manifest gives one (`params.invalid`), and find what it uses, as for `library.add`. `names.library` and `names.path` give what is written. The user's alone |
+| `library.unlink` | `name`, *`expected_revision`* | Removes a library from the `dependencies` of the project; the table goes with its last entry, and the manifest when nothing else is left in it. The files that use it are not changed: the `diagnostics` say which |
 | `library.set_mask` | `folder`, *`band`*, *`band_place`*, *`color`*, *`fill`*, *`stroke`*, *`outline`*, *`expected_revision`* | Writes these fields of the table `[mask]` of the manifest of the library in `folder` (spec 11.3), and makes the manifest, holding the table alone, when the library has none; `null` removes one, the table when nothing is left in it, and the manifest when nothing else is left in it either. The rest of the manifest, its comments and its order are kept as written. A value that the mask refuses (a colour that is not `#RRGGBB`, a `band` that 11.3 refuses, an `outline` that `block.set_outline` would refuse) is `params.invalid`; `outline` is written as a multi-line TOML string. |
 
 **The panel**
@@ -1451,19 +1457,11 @@ The fuzz of `edit` (architecture 12.10) runs the commands that edit with the oth
 
 **The settings.** `editor.right_click`, `editor.click_terminal` and `view.constant_names` are in 9.7.
 
-### 9.12 Libraries *(planned)*
+### 9.12 Libraries
 
-Release 0.10.0 ([acceptance-0.10.0.md](acceptance-0.10.0.md); spec 4.2 to 4.4). `library.create`, `library.set_manifest`,
-`library.set_private`, `library.rename` and `library.move` are in the catalog of 6.7, and these join it when they are built. Each writes a
-part of a `labcraft.toml` and keeps the rest as written, its comments and its order included; `file.write` and the others
-of 6.2 still refuse that name.
-
-| Command | Parameters | What it does |
-|---|---|---|
-| `library.add` | `from`, *`mode`* (`"link"`), *`expected_revision`* | Uses a library of another folder. `mode` is `link` or `copy`: it writes its entry in `dependencies` of the manifest of the project, which it makes when there is none, or copies it into the project. The user's alone |
-| `library.copy_into_project` | `names`, *`expected_revision`* | Replaces libraries of `dependencies` by copies in the project, in one step. The user's alone |
-| `library.set_folder` | `name`, `from`, *`expected_revision`* | Writes another path for a library of `dependencies`. The one found there must have the same name. The user's alone |
-| `library.unlink` | `name`, *`expected_revision`* | Removes a library from `dependencies`; the table goes with its last entry, and the manifest when nothing else is left in it. The files that use it are not changed: `check` says which |
+Release 0.10.0 ([acceptance-0.10.0.md](acceptance-0.10.0.md); spec 4.2 to 4.4). The commands of a library are in the catalog
+of 6.7; what is not built yet is marked *(planned)* here. Each writes a part of a `labcraft.toml` and keeps the rest as written,
+its comments and its order included; `file.write` and the others of 6.2 still refuse that name.
 
 `library.move` keeps the list `private` right, in the same step, as `function.rename`, `type.rename` and `file.delete` do (6.7,
 6.2): a name that goes takes its comma, or its line when it is alone on it, and the key goes with its last name.
@@ -1477,12 +1475,14 @@ make a library, set what its manifest says, and move functions; to use a folder 
 
 **What they reach** outside the project:
 
-- **The files of a library of `dependencies`** are read as `<linked>/NAME/…`, and are never written, as those of
+- **The files of a library of `dependencies`** *(planned for the commands; the reports name them so)* are read as `<linked>/NAME/…`, and are never written, as those of
   `<labcraft>/`: `file.read`, `view.show_function`, `view.show_file`, `functions.list` and the reports take and give
   this name. An agent reads them too, since the user chose that folder. No other path outside the project is opened by
   it.
 - **`from`**, in `library.add` and `library.set_folder`, is the one parameter that takes a folder outside the project,
-  absolute or relative to its root; the network and device paths of section 2 stay refused.
+  absolute or relative to its root; the network and device paths of section 2 stay refused, as written and once the links on
+  the way are followed, except a folder of the network share that holds the project. `<linked>/meas` and `<labcraft>/visa` are
+  `params.invalid`: the project uses them already.
 
 **Moving functions.**
 
@@ -1517,30 +1517,41 @@ another.
 
 **A library of another folder.**
 
-- **`library.add`** reads the folder first, and writes nothing when: it holds no library; its name is taken, by a
+- **`library.add`** reads the folder first, and writes nothing when: it holds no library (`params.invalid`); its manifest does not
+  read, or for a copy that of a sub-library (`file.unparsed`); its name is taken, by a
   folder of the project, a shipped library or an entry (`name.taken`, with which one). Then it resolves every `use` of
-  the library as `check` would in this project: a library that it does not find is `library.missing`, with its name,
-  and one that it brings in its own `dependencies` under a name that another folder has here is `name.taken`. A folder
+  the library, those of its sub-libraries included, as `check` would in this project: a library that it does not find is `library.missing`,
+  with its name, and one that it brings in its own `dependencies` under a name that another folder has here is `name.taken`, as is a
+  `use` of it or of the project that would find another library than before. A folder
   of the project that a linked library would need is missing to it (cli.md 3): the message proposes the copy. A
-  sub-library that uses the library above it is missing it: the message proposes to add that one. To link, a relative
-  path must exist: a folder of another drive can only be copied. A folder inside the project is `params.invalid`: it
+  sub-library that uses the library above it, or one beside it, is missing it: the message proposes to add that one first. To link, a
+  relative path must exist: a folder of another drive can only be copied. A folder inside the project is `params.invalid`: it
   is already a library of it.
-- **The name** is the `name` of its manifest, or that of its folder.
+- **What does not stop it**: an error that the library has where it is, in a file that does not parse or in a body. The
+  `diagnostics` of the result say what `check` says of it in the project.
+- **The name** is the `name` of its manifest, or that of its folder; one that no `use` can write is `name.invalid`.
 - **A copy** takes the `.lcf`, the `.lct`, the simulation files and the manifest of the library and of its
   sub-libraries, no hidden file and no link, byte for byte but the manifest, which gets `copied_from` and loses the
-  entries of `dependencies` that were copied. It takes with it the libraries of other folders that it uses: a project
-  never keeps half of what it needs. Each copy is a folder at the root of the project, under its name, and the entry
-  of the project for it goes. When another linked library uses one that would be copied, there would be two of that
-  name: the error is `name.taken`, with that library, and the window offers to copy both, as `names` takes several. A
-  copy whose files the history cannot keep (`--max-file-size`) is refused.
-- **Undo** gives back the link or removes the copy, in one step. It never writes in the original.
-- **A change in an original** is seen as a change of a file of the project is, and checked again; it is no step of the
+  entries of `dependencies` that were copied, and those that no `use` reads (`core`, `LC0110`); a library without a manifest gets one that holds `copied_from` alone. It takes with
+  it the libraries of other folders that it uses, by its own `dependencies`, used or not, or by those of the project: a project
+  never keeps half of what it needs. Each copy is a folder at the root of the project, under its name, and the entries
+  of the project for it go. When another linked library uses one that would be copied, there would be two of that
+  name: the error is `name.taken`, with that library in `needs`, and the window offers to copy both, as `names` takes several. A
+  copy whose files the history cannot keep (`--max-file-size`, or 64 MiB in all) is `file.too_large`. A folder or a file of
+  the project that bears the name, whatever its case, is `name.taken`. A file whose name not every system can hold, or that differs from
+  another by its case alone, is `path.invalid`, and two libraries to copy whose names do so are `name.taken`. A library that holds the project itself can only be linked. In a project that has a
+  `name` (spec 4.2), the folder is `bench.meas`: a copy of a library that its files use as `meas` is `params.invalid`.
+- **Undo** gives back the link or removes the copy, in one step. Undo and redo never write in the original: a step whose folder is now a
+  link is `file.stale`, for every command.
+- **An entry written in a way that no command follows** (`{ dsp.path = "../dsp" }` in a table on one line) is `file.unparsed`, and nothing
+  is written.
+- **A change in an original** *(planned)* is seen as a change of a file of the project is, and checked again; it is no step of the
   history of the project, since the project did not change.
-- **Since last time.** `.labcraft/libraries.toml`, which git does not see, keeps the SHA-256 of what each library of
+- **Since last time** *(planned)*. `.labcraft/libraries.toml`, which git does not see, keeps the SHA-256 of what each library of
   `dependencies` held when the project was last open on this computer. When it differs at the next opening, the window
   says so once (ide.md 4). The first opening says nothing.
 
-The first line of a trace (section 8) gains
+The first line of a trace (section 8) gains *(planned)*
 `libraries`: for each library of `dependencies` that the run read, its `name`, its `version` and its `path`; the
 SHA-256 of its files is in `files` already.
 

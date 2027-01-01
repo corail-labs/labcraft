@@ -544,7 +544,8 @@ pub(super) fn refusing() -> (Session, Arc<Memory>, Arc<Refusing>) {
     refusing_in(bench().1, false)
 }
 
-fn refusing_in(memory: Arc<Memory>, folds: bool) -> (Session, Arc<Memory>, Arc<Refusing>) {
+/// A session on the project of `memory`, whose changes can be refused.
+pub(super) fn refusing_in(memory: Arc<Memory>, folds: bool) -> (Session, Arc<Memory>, Arc<Refusing>) {
     let (changes, refused) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let refusing = Arc::new(Refusing { memory: memory.clone(), changes, refused, lasting: AtomicBool::new(false), folds });
     let ws: Arc<dyn Workspace> = refusing.clone();

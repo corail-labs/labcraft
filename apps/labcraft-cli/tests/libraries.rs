@@ -475,6 +475,47 @@ fn a_library_of_a_lib_path_has_its_name_and_its_dependencies() {
     assert_eq!(said(&folder.check_with("p", &[".", "--lib-path", "../libs"])), NOTHING);
 }
 
+/// Scenarios 6 and 7 on the disk: the library of `bench_a` is linked in `bench_b`, then copied into it, and the run gives the same. The
+/// original keeps its bytes.
+#[test]
+fn a_library_is_linked_then_copied_and_its_original_never_changes() {
+    let folder = Folder::new("link-then-copy");
+    meas(&folder, "bench_a/meas", "meas.raw");
+    folder.file("bench_b/check_supply.lcf", caller("check_supply", "meas", "read_volts"));
+    let held = |place: &str| {
+        let files = ["labcraft.toml", "read_volts.lcf", "raw/scale.lcf"];
+        files.map(|file| fs::read_to_string(folder.0.join(place).join(file)).unwrap())
+    };
+    let original = held("bench_a/meas");
+    let exec = |id: &str, args: &str| folder.command("bench_b", &["exec", id, args]);
+    let ran = || {
+        let run = folder.command("bench_b", &["run", ".", "check_supply", "--arg", "x=3"]);
+        assert!(run.status.success(), "{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
+        String::from_utf8_lossy(&run.stdout).contains('6')
+    };
+    // A folder that holds no library.
+    let refused = exec("library.add", r#"{ "from": "../bench_a" }"#);
+    assert!(!refused.status.success() && !folder.0.join("bench_b/labcraft.toml").exists());
+
+    let added = exec("library.add", r#"{ "from": "../bench_a/meas" }"#);
+    assert!(added.status.success(), "{}{}", String::from_utf8_lossy(&added.stdout), String::from_utf8_lossy(&added.stderr));
+    let manifest = fs::read_to_string(folder.0.join("bench_b/labcraft.toml")).unwrap();
+    assert_eq!(manifest, "[dependencies]\nmeas = { path = \"../bench_a/meas\" }\n", "with `/` on Windows too");
+    assert_eq!(said(&folder.check("bench_b")), NOTHING);
+    assert!(ran());
+
+    let copied = exec("library.copy_into_project", r#"{ "names": ["meas"] }"#);
+    assert!(copied.status.success(), "{}{}", String::from_utf8_lossy(&copied.stdout), String::from_utf8_lossy(&copied.stderr));
+    assert!(!folder.0.join("bench_b/labcraft.toml").exists());
+    let from = "copied_from = { path = \"../../bench_a/meas\", version = \"1.3.0\" }\n";
+    assert_eq!(held("bench_b/meas"), [format!("{}{from}", original[0]), original[1].clone(), original[2].clone()]);
+    assert_eq!(held("bench_a/meas"), original);
+    // Alone in another folder, it still checks and runs.
+    fs::rename(folder.0.join("bench_a"), folder.0.join("gone")).unwrap();
+    assert_eq!(said(&folder.check("bench_b")), NOTHING);
+    assert!(ran());
+}
+
 /// Scenario 9, point 1: no manifest of the repository says anything. `the_programs_of_the_repository_are_clean` checks the rest.
 #[test]
 fn the_shipped_manifests_say_nothing() {

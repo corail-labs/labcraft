@@ -2,7 +2,7 @@
 //! with their cycles. A file that does not parse is marked, and the other files go on.
 
 use std::any::Any;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -69,6 +69,8 @@ pub(crate) struct Library {
     pub(crate) checked: bool,
     pub(crate) files: Vec<LoadedFile>,
     pub(crate) shown: String,
+    /// `DeclaredLibrary::place`.
+    pub(crate) place: PathBuf,
     pub(crate) origin: Origin,
     uses: Vec<LibraryUse>,
     /// The errors of a dependency, kept apart: several folders given can read one dependency.
@@ -92,6 +94,27 @@ impl Library {
             _ => None,
         };
         every.filter_map(library).collect()
+    }
+}
+
+impl Library {
+    /// `DeclaredLibrary::missing`.
+    pub(crate) fn missing(&self) -> Vec<(String, String)> {
+        let of_file = |file: &LoadedFile| {
+            let missing = file.imports.iter().filter(|(_, target)| matches!(target, Target::Missing));
+            missing.map(|(name, _)| (file.shown.clone(), name.clone())).collect::<Vec<_>>()
+        };
+        let mut missing: Vec<(String, String)> = self.files.iter().flat_map(of_file).collect();
+        missing.sort();
+        missing
+    }
+
+    /// `DeclaredLibrary::of_the_language`.
+    pub(crate) fn of_the_language(&self) -> Vec<String> {
+        let every = self.files.iter().flat_map(|file| &file.imports);
+        let primitive = every.filter(|(_, target)| matches!(target, Target::Primitive)).map(|(name, _)| name);
+        let names: BTreeSet<&String> = primitive.filter(|name| PrimitiveLibrary::from_name(name).is_some_and(PrimitiveLibrary::gives_way)).collect();
+        names.into_iter().cloned().collect()
     }
 }
 
@@ -390,7 +413,7 @@ impl Loader<'_> {
 
     /// `None` for a folder with neither a file of its own nor a manifest, which is no library, though its sub-folders can be.
     fn add(&mut self, source: LibrarySource, joining: Joining, budget: &mut Budget) -> Option<usize> {
-        let LibrarySource { name: folder, shown, files, manifest, origin, report: met, checked_elsewhere, .. } = source;
+        let LibrarySource { name: folder, shown, place, files, manifest, origin, report: met, checked_elsewhere, .. } = source;
         let Joining { name, called, checked, up, linked } = joining;
         // The blocks of the primitives (spec A.1, A.2) are no program: they say nothing here.
         let (blocks, files): (Vec<SourceFile>, Vec<SourceFile>) = files
@@ -436,6 +459,7 @@ impl Loader<'_> {
                 checked,
                 files,
                 shown,
+                place,
                 origin,
                 uses: Vec::new(),
                 report: Report::for_limits(self.limits),

@@ -60,7 +60,7 @@ pub struct Folder {
 /// What a step did to a folder, before it wrote its files: undo takes it back after them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FolderChange {
-    /// Folders made, each inside the one before it: undo removes those that hold nothing.
+    /// Folders made, each after the one that holds it: undo removes those that hold nothing.
     Made(Vec<Folder>),
     /// A folder renamed on the disk with all it holds, read by LabCraft or not. The changes of the step name its files under
     /// the new name.
@@ -103,12 +103,15 @@ pub struct Renamed {
     pub to_name: String,
 }
 
+/// What the history keeps of these changes, in bytes, of its [`MAX_BYTES`].
+pub(crate) fn bytes_of(changes: &[Change]) -> usize {
+    let held = |bytes: &Option<Arc<[u8]>>| bytes.as_ref().map_or(0, |bytes| bytes.len());
+    changes.iter().map(|change| held(&change.before) + held(&change.after)).sum()
+}
+
 impl Step {
     fn bytes(&self) -> usize {
-        self.changes
-            .iter()
-            .map(|change| change.before.as_ref().map_or(0, |bytes| bytes.len()) + change.after.as_ref().map_or(0, |bytes| bytes.len()))
-            .sum()
+        bytes_of(&self.changes)
     }
 }
 

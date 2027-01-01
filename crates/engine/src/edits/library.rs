@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use labcraft_check::manifest::Manifest as Says;
-use labcraft_check::{Checked, CheckedFile, DeclaredLibrary, Meaning, PrimitiveLibrary};
+use labcraft_check::{Checked, CheckedFile, DeclaredLibrary, Meaning};
 use labcraft_edit::{Files, Imports, LibraryRename};
 use labcraft_types::{Interner, normalize};
 use serde_json::{Map, Value, json};
@@ -68,8 +68,13 @@ pub(crate) fn create_library(session: &mut Session, author: &Author, command: &C
 
 /// `names` of the result: the library, and its folder after the step.
 fn named(name: &str, folder: &str) -> Map<String, Value> {
+    said(json!({ "library": name, "folder": folder }))
+}
+
+/// What the result of a command of a library says beside its files.
+pub(super) fn said(names: Value) -> Map<String, Value> {
     let mut extra = Map::new();
-    extra.insert("names".to_owned(), json!({ "library": name, "folder": folder }));
+    extra.insert("names".to_owned(), names);
     extra.insert("renamed".to_owned(), json!([]));
     extra
 }
@@ -77,7 +82,7 @@ fn named(name: &str, folder: &str) -> Map<String, Value> {
 /// A name that a library of LabCraft has, or one of another folder that a manifest of the project names, is `name.taken`.
 pub(super) fn refuse_taken(session: &mut Session, name: &str, parameter: &str) -> Result<(), CommandError> {
     let taken = |what: String| Err(CommandError::of("name.taken", parameter, format!("`{name}` is the name of {what}: choose another name")));
-    if PrimitiveLibrary::from_name(name).is_some() || session.config.shipped.find(name).is_some() {
+    if super::linking::of_labcraft(session, name) {
         return taken("a library of LabCraft".to_owned());
     }
     // The entries of every manifest of the project, those that lead nowhere too, and what the libraries of other folders bring.
@@ -180,7 +185,19 @@ fn changes_of(
     if has_key(&manifest_after, "name").map_err(|why| manifest.refused(&why))? {
         manifest_after = with_key(&manifest_after, "name", Some(&quoted(new))).map_err(|why| manifest.refused(&why))?;
     }
-    let mut changes: Vec<Change> = manifest.becomes(session, manifest_after)?.into_iter().collect();
+    let mut changes: Vec<Change> = Vec::new();
+    if let Some((from, _)) = moved {
+        let follow = |text: &str, place: &std::path::Path| super::dependencies::with_paths_through(text, place, &from.path, new);
+        for (folder, other) in Manifest::of_the_project(session, "folder") {
+            if folder == from.path {
+                manifest_after = follow(&manifest_after, &folder).map_err(|why| manifest.refused(&why))?;
+                continue;
+            }
+            let after = follow(other.text()?, &folder).map_err(|why| other.refused(&why))?;
+            changes.extend(other.becomes(session, after)?);
+        }
+    }
+    changes.splice(0..0, manifest.becomes(session, manifest_after)?);
     let mut risky = false;
     if let Some((checked, names)) = checked_of(session)? {
         let has = |name: &str| name.split('.').any(|segment| segment == new);

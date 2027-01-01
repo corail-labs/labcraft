@@ -232,7 +232,7 @@ fn written(manifest: &str, names: &[&str], what: Becomes<'_>) -> Result<Option<S
 
 /// What goes with a name of the list: its line when it is alone on it, with the comment after it; else its comma. `before` is the
 /// end of the name before it.
-fn range_of(text: &str, name: Range<usize>, before: Option<usize>) -> Range<usize> {
+pub(super) fn range_of(text: &str, name: Range<usize>, before: Option<usize>) -> Range<usize> {
     let comma = comma_after(text, name.end);
     let end = comma.map_or(name.end, |comma| comma + 1);
     let (start_of_line, end_of_line) = (line_start(text, name.start), line_end(text, end));

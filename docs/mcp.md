@@ -212,6 +212,8 @@ The server reads hostile requests as `check` reads hostile files (scenario 4, fa
   also writes, through the commands of commands.md 9, the manifest `labcraft.toml` of a library of the project
   (the commands `library.*`), whose folder it can make and rename, the settings of the project (`.labcraft/config.toml`) and of the user (`settings.set`, which
   ide.md 8 bounds), and the journal of its commands (`.labcraft/journal/`, [architecture.md](architecture.md) 12.5).
+- **A library of another folder:** `library.add`, `library.copy_into_project` and `library.set_folder` read a folder outside the
+  project, so they are the user's alone: an agent gets `agent.not_allowed` ([commands.md](commands.md) 9.12), and asks the user.
 - **Instruments and devices:** a real instrument can switch on a supply, so a run of the agent reaches a real
   endpoint (`tcp:10.0.0.5:5025`, `serial:COM3`) only if the human allowed it when starting the server, by
   `--allow-hardware ENDPOINT`, and a file outside the project only under an `--allow-path DIR`

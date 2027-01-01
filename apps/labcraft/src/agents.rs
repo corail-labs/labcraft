@@ -490,6 +490,9 @@ impl Agents {
     /// Whether the call `id` of the connection may run (ide.md 8): it waits for the policy of the client, then, when
     /// the policy says so, for the user's answer, as long as `waiter` waits.
     fn allow(&self, connection: u64, author: &Author, id: &str, params: &Value, waiter: &dyn Waiter) -> Result<(), CommandError> {
+        // What no agent may call is not asked of the user; `commands.execute` names the command that it runs.
+        let run = if id == "commands.execute" { params.get("id").and_then(Value::as_str).unwrap_or(id) } else { id };
+        labcraft_engine::refuse_to_agents(author, run)?;
         let mut state = self.lock();
         let (client, signed) = Agents::names(&mut state, connection, author);
         let policy = loop {
@@ -1136,6 +1139,19 @@ mod tests {
         // A read runs under `Ask`, without a question.
         assert!(agents.allow(connection, &claude, "file.read", &json!({}), &Stopping::default()).is_ok());
         assert!(agents.questions(true).unwrap().is_empty());
+    }
+
+    /// commands.md 9.12: a command that is the user's alone is refused with no question, whatever the policy.
+    #[test]
+    fn what_no_agent_may_call_is_not_asked() {
+        let agents = agents(ANSWER_WAIT);
+        let connection = agents.connected().unwrap();
+        let claude = agents.introduce(connection, Author::Agent("claude".to_owned()));
+        agents.answer(agents.questions(true).unwrap().first().unwrap().id, Answer::Policy { policy: Policy::All, keep: false });
+        for (id, params) in [("library.add", json!({ "from": "../x" })), ("commands.execute", json!({ "id": "library.add", "params": {} }))] {
+            assert_eq!(agents.allow(connection, &claude, id, &params, &Stopping::default()).unwrap_err().code, "agent.not_allowed", "{id}");
+        }
+        assert!(agents.questions(true).unwrap_or_default().is_empty());
     }
 
     #[test]

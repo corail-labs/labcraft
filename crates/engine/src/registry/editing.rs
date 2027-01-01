@@ -22,6 +22,11 @@ const FILE: &str = "The `.lcf` of the function, from the root of the project, wr
 const TYPE_FILE: &str = "The `.lct` of the type, from the root of the project, written with `/`.";
 const REVISION: &str = "For each file the command may write, the revision it expects (`sha256:…`, from the `files` of an earlier result): a file that changed since is `file.stale`, and nothing is written.";
 
+/// The `from` of the commands of a library of another folder.
+const FROM: &str = "The folder of the library, absolute or from the root of the project: `../bench_a/meas`.";
+/// The `name` of those of an entry of `dependencies`.
+const ENTRY: &str = "The library, by its name in `dependencies`: `meas`.";
+
 const OPEN_END: &str = "Of an open wire `value -> ?`, the place of its end, `[x, y]`, when the value has several.";
 
 /// What every editing command can return (commands.md 6.7).
@@ -251,6 +256,26 @@ const MOVING_ERRORS: &[&str] = &[
     "name.taken",
     "name.invalid",
     "library.left_behind",
+    "library.missing",
+    "internal",
+];
+
+/// The commands of a library of another folder: what stops it is said before anything is written.
+const LINKING_ERRORS: &[&str] = &[
+    "agent.not_allowed",
+    "params.unknown",
+    "params.missing",
+    "params.invalid",
+    "path.outside_project",
+    "path.not_found",
+    "path.invalid",
+    "file.unreadable",
+    "file.unwritable",
+    "file.too_large",
+    "file.unparsed",
+    "file.stale",
+    "name.taken",
+    "name.invalid",
     "library.missing",
     "internal",
 ];
@@ -1312,6 +1337,52 @@ pub(super) fn catalog() -> Vec<Command> {
                 &["files", "folder"],
             ),
             MOVING_ERRORS,
+            false,
+        ),
+        editing(
+            "library.add",
+            "Add library",
+            "Use a library of another folder, by a link or a copy",
+            "Uses a library of another folder. With `mode` `link`, its entry joins `dependencies` in the manifest of the project, which is made when there is none, and the library is read where it is; with `copy`, it becomes a folder of the project, with the libraries of other folders that it uses. Nothing is ever written in its folder. A folder that holds no library, or one of the project, is `params.invalid`; a name that the project or LabCraft has, `name.taken`; a library that it uses and that the project does not give it, `library.missing`. From another drive, only a copy. `names.library` gives its name, `names.path` the path written, `names.folder` the folder of the copy and `names.libraries` all that were copied; `left_out` gives the `.toml` files that do not read as simulation files, which a copy leaves. Only the user calls it: an agent gets `agent.not_allowed`. It does not go in a `commands.batch`.",
+            object(
+                &[
+                    ("from", string(FROM)),
+                    ("mode", one_of("A link to the library where it is, or a copy in the project.", &["link", "copy"], "link")),
+                    ("expected_revision", revision()),
+                ],
+                &["from"],
+            ),
+            LINKING_ERRORS,
+            false,
+        ),
+        editing(
+            "library.copy_into_project",
+            "Copy into the project",
+            "Replace libraries of `dependencies` by copies in the project",
+            "Copies libraries of `dependencies` into the project, each in a folder of its name, in one step, with the libraries of other folders that they use; their entries go. The files that use them are not changed. A copy takes the functions, the types, the simulation files and the manifests, byte for byte but the manifest, which says where it comes from in `copied_from`. When another library of `dependencies` uses one that would be copied, it is `name.taken`, and `needs` gives those to copy too. `names.libraries` gives all that were copied, at most 64, and `left_out` the `.toml` files that do not read as simulation files, which a copy leaves. Only the user calls it: an agent gets `agent.not_allowed`. It does not go in a `commands.batch`.",
+            object(
+                &[("names", names("The libraries, by their names in `dependencies`: `[\"meas\"]`.")), ("expected_revision", revision())],
+                &["names"],
+            ),
+            LINKING_ERRORS,
+            false,
+        ),
+        editing(
+            "library.set_folder",
+            "Set library folder",
+            "Write another path for a library of `dependencies`",
+            "Writes another path for a library of `dependencies`, when its folder moved. The library found there must have the same name (`params.invalid`) and find what it uses, as for `library.add`. `names.path` gives the path written. Only the user calls it: an agent gets `agent.not_allowed`. It does not go in a `commands.batch`.",
+            object(&[("name", string(ENTRY)), ("from", string(FROM)), ("expected_revision", revision())], &["name", "from"]),
+            LINKING_ERRORS,
+            false,
+        ),
+        editing(
+            "library.unlink",
+            "Remove library link",
+            "Remove a library from `dependencies`",
+            "Removes a library from `dependencies`, in the manifest of the project; the table goes with its last entry, and the manifest when nothing else is in it. The files that use the library are not changed: `diagnostics` says which. Nothing changes in the folder of the library. It does not go in a `commands.batch`.",
+            object(&[("name", string(ENTRY)), ("expected_revision", revision())], &["name"]),
+            EDIT_ERRORS,
             false,
         ),
         editing(

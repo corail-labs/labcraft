@@ -6,13 +6,13 @@
 //! These forms are refused on every system, not on Windows alone, so that a project behaves the same wherever it is
 //! opened and a test of the rules runs anywhere.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 
 use labcraft_check::kept_by_windows;
 
 use crate::error::CommandError;
 use crate::shipped::PREFIX;
-use crate::workspace::Workspace;
+use crate::workspace::{Kind, Workspace};
 
 /// A path holds at most this many names, as a walk goes 32 levels deep below the root it is given, which can itself be
 /// deep on the disk *(proposed)*.
@@ -71,7 +71,7 @@ fn invalid(parameter: &str, message: impl Into<String>) -> CommandError {
 }
 
 /// The forms that Windows reads as something other than a file of the folder: refused as written, before any call.
-fn refuse_windows_forms(given: &str, parameter: &str) -> Result<(), CommandError> {
+pub(crate) fn refuse_windows_forms(given: &str, parameter: &str) -> Result<(), CommandError> {
     let slashed = given.replace('\\', "/");
     if slashed.starts_with("//") || slashed.starts_with("/??/") {
         return Err(invalid(parameter, format!("`{given}` names another machine or a device, not a file of the project")));
@@ -132,6 +132,81 @@ pub fn existing_in_project(ws: &dyn Workspace, root: &Path, given: &str, paramet
     }
 }
 
+/// A path that holds a NUL, or too much: each missing level of it would cost a call to the file system, so it is bounded first, as a walk
+/// is (`docs/cli.md`, 1).
+fn refuse_unbounded(given: &str, parameter: &str) -> Result<(), CommandError> {
+    if given.contains('\0') {
+        return Err(invalid(parameter, "a path holds no NUL character"));
+    }
+    let levels = given.split(['/', '\\']).filter(|name| !name.is_empty() && *name != ".").count();
+    if given.len() > MAX_PATH || levels > MAX_LEVELS {
+        return Err(invalid(parameter, format!("a path holds at most {MAX_LEVELS} names and {MAX_PATH} bytes")));
+    }
+    Ok(())
+}
+
+/// A folder outside the project, absolute or relative to its root, which the user alone names (commands.md 9.12): where it is, its links
+/// followed. The forms of another machine and of a device are refused as written, and again once the links are followed.
+pub(crate) fn folder_outside(ws: &dyn Workspace, root: &Path, given: &str, parameter: &str) -> Result<PathBuf, CommandError> {
+    if given.is_empty() {
+        return Err(invalid(parameter, "the path is empty"));
+    }
+    refuse_unbounded(given, parameter)?;
+    if given.starts_with(PREFIX) || given.starts_with(labcraft_check::LINKED) {
+        let message = format!("`{given}` is how reports name a library that the project can use already, and no folder");
+        return Err(CommandError::of("params.invalid", parameter, message));
+    }
+    refuse_windows_forms(given, parameter)?;
+    let slashed = given.replace('\\', "/");
+    let found = if slashed.starts_with('/') || slashed.as_bytes().get(1) == Some(&b':') {
+        ws.canonicalize(Path::new(given))
+    } else {
+        // A `..` goes up from where the links before it lead, on every system.
+        slashed.split('/').filter(|name| !matches!(*name, "" | ".")).try_fold(root.to_path_buf(), |mut folder, name| {
+            if name != ".." {
+                return ws.canonicalize(&folder.join(name));
+            }
+            folder.pop();
+            Ok(folder)
+        })
+    };
+    let found = found.map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => CommandError::of("path.not_found", parameter, format!("there is no folder `{given}`")),
+        _ => CommandError::of("file.unreadable", parameter, format!("`{given}` cannot be read: {}", crate::walk::io_text(&error))),
+    })?;
+    if is_of_another_machine(&found, root) {
+        return Err(invalid(parameter, format!("`{given}` leads to another machine or a device")));
+    }
+    if ws.metadata(&found).map(|metadata| metadata.kind).ok() != Some(Kind::Folder) {
+        return Err(invalid(parameter, format!("`{given}` is a file, not the folder of a library")));
+    }
+    if found.starts_with(root) {
+        let message = format!("`{given}` is in the project: a folder of it is a library already, which a `use` finds with no entry");
+        return Err(CommandError::of("params.invalid", parameter, message));
+    }
+    Ok(found)
+}
+
+/// Whether a path without links is on a network share or a device that is not that of the project.
+fn is_of_another_machine(path: &Path, root: &Path) -> bool {
+    let (Some(Component::Prefix(found)), first) = (path.components().next(), root.components().next()) else { return false };
+    matches!(found.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..) | Prefix::DeviceNS(_)) && first != Some(Component::Prefix(found))
+}
+
+/// The path from the folder `from` to `to`, with `/`, both without links: `None` when there is none, on another drive, or when a name of it
+/// is no text.
+pub(crate) fn relative(from: &Path, to: &Path) -> Option<String> {
+    let (from, to): (Vec<Component<'_>>, Vec<Component<'_>>) = (from.components().collect(), to.components().collect());
+    let shared = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let (up, down) = (from.get(shared..)?, to.get(shared..)?);
+    if !up.iter().chain(down).all(|part| matches!(part, Component::Normal(_))) {
+        return None;
+    }
+    let down: Option<Vec<&str>> = down.iter().map(|part| part.as_os_str().to_str()).collect();
+    let parts: Vec<&str> = std::iter::repeat_n("..", up.len()).chain(down?).collect();
+    Some(if parts.is_empty() { ".".to_owned() } else { parts.join("/") })
+}
+
 /// Judges the path of a parameter against the root of the project, `root` being without links.
 pub fn judge(ws: &dyn Workspace, root: &Path, given: &str, parameter: &str, wanted: Wanted, shipped_allowed: bool) -> Result<Place, CommandError> {
     if given.is_empty() {
@@ -147,14 +222,7 @@ pub fn judge(ws: &dyn Workspace, root: &Path, given: &str, parameter: &str, want
         judge_name(Path::new(rest), given, parameter, wanted)?;
         return Ok(Place::Shipped(given.to_owned()));
     }
-    if given.contains('\0') {
-        return Err(invalid(parameter, "a path holds no NUL character"));
-    }
-    // Each missing level costs a call to the file system: a path is bounded first, as a walk is (`docs/cli.md`, 1).
-    let levels = given.split(['/', '\\']).filter(|name| !name.is_empty() && *name != ".").count();
-    if given.len() > MAX_PATH || levels > MAX_LEVELS {
-        return Err(invalid(parameter, format!("a path holds at most {MAX_LEVELS} names and {MAX_PATH} bytes")));
-    }
+    refuse_unbounded(given, parameter)?;
     refuse_windows_forms(given, parameter)?;
     let slashed = given.replace('\\', "/");
     let absolute = slashed.starts_with('/') || slashed.as_bytes().get(1) == Some(&b':');
@@ -242,7 +310,7 @@ pub fn judge(ws: &dyn Workspace, root: &Path, given: &str, parameter: &str, want
 }
 
 fn judge_kind(ws: &dyn Workspace, path: &Path, shown: &str, exists: bool, parameter: &str, wanted: Wanted) -> Result<(), CommandError> {
-    let is_folder = exists && ws.metadata(path).is_ok_and(|metadata| metadata.kind == crate::workspace::Kind::Folder);
+    let is_folder = exists && ws.metadata(path).is_ok_and(|metadata| metadata.kind == Kind::Folder);
     judge_extension(path, shown, exists, is_folder, parameter, wanted)
 }
 
@@ -391,6 +459,57 @@ mod tests {
     fn a_file_of_a_library_of_another_folder_is_out_of_reach() {
         for path in ["<linked>/meas/f.lcf", "./<linked>/meas/f.lcf", "<linked>\\meas\\f.lcf", "sub/../<linked>/meas/f.lcf"] {
             assert_eq!(code(path), "path.outside_project", "{path}");
+        }
+    }
+
+    #[test]
+    fn a_folder_outside_is_reached_and_one_of_the_project_or_of_another_machine_is_not() {
+        let memory = project();
+        memory.put("/bench/meas/f.lcf", "fn f()\n");
+        memory.put_link("/shared", "/bench/meas");
+        memory.put_link("/back", "/p/lib");
+        memory.put_link("/round", "/round");
+        let outside = |given: &str| folder_outside(&memory, Path::new("/p"), given, "from").map_err(|error| error.code);
+        for given in ["../bench/meas", "/bench/meas", "/bench/./meas/", "..\\bench\\meas", "lib/../../bench/meas", "/shared", "../shared"] {
+            assert_eq!(outside(given), Ok(PathBuf::from("/bench/meas")), "{given}");
+        }
+        for given in [".", "lib", "../p/lib", "/p", "/back", "inner", "out/../p", "<labcraft>/visa", "<linked>/meas"] {
+            assert_eq!(outside(given), Err("params.invalid"), "{given}");
+        }
+        for given in [
+            "",
+            "//server/share/meas",
+            "\\\\server\\share",
+            "\\\\?\\C:\\meas",
+            "\\\\.\\COM1",
+            "C:meas",
+            "../nul",
+            "../a:b",
+            "../PROGRA~1",
+            "../a\0",
+            "../bench/meas/f.lcf",
+        ] {
+            assert_eq!(outside(given), Err("path.invalid"), "{given}");
+        }
+        assert_eq!(outside(&"../".repeat(65)), Err("path.invalid"));
+        assert_eq!(outside("../nowhere"), Err("path.not_found"));
+        assert_eq!(outside("/round"), Err("file.unreadable"));
+    }
+
+    #[test]
+    fn a_path_from_a_folder_to_another_is_written_with_slashes() {
+        let from_to = |from: &str, to: &str| relative(Path::new(from), Path::new(to));
+        assert_eq!(from_to("/a/bench_b", "/a/bench_a/meas").as_deref(), Some("../bench_a/meas"));
+        assert_eq!(from_to("/a/b", "/a").as_deref(), Some(".."));
+        assert_eq!(from_to("/a", "/c/d").as_deref(), Some("../c/d"));
+        #[cfg(windows)]
+        {
+            let remote = |path: &str, root: &str| is_of_another_machine(Path::new(path), Path::new(root));
+            assert_eq!(from_to(r"\\?\D:\a\b", r"\\?\D:\c").as_deref(), Some("../../c"));
+            assert_eq!(from_to(r"\\?\D:\a\b", r"\\?\C:\c"), None, "another drive");
+            assert!(remote(r"\\?\UNC\s\x\c", r"\\?\D:\a"));
+            assert!(!remote(r"\\?\UNC\s\x\c", r"\\?\UNC\s\x\a"), "the project is there too");
+            assert!(!remote(r"\\?\C:\c", r"\\?\D:\a"));
         }
     }
 

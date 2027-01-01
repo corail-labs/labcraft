@@ -11,7 +11,7 @@ use crate::files::{bytes_of, not_simulation, reads_as_simulation, text_of};
 use crate::params::Params;
 use crate::paths::{self, Place, Wanted};
 use crate::session::Session;
-use crate::workspace::Kind;
+use crate::workspace::{Kind, Workspace};
 
 /// What a library judged of its part of a file: its simulation, or its diagnostics.
 type Part<'a> = (&'a dyn NativeLibrary, Result<Simulation, Vec<LibraryDiagnostic>>);
@@ -111,39 +111,7 @@ const MAX_READ_BYTES: u64 = 8 << 20;
 /// folder and no link followed, `labcraft.toml` aside. At most `max` of them, within the bounds of a walk and of
 /// [`MAX_READ_BYTES`], then `true` for those left out.
 pub(crate) fn of_project(session: &Session, max: usize) -> (Vec<Listed>, bool) {
-    let mut found: Vec<PathBuf> = Vec::new();
-    let mut folders = vec![(session.root.clone(), 1usize)];
-    let mut seen = 0usize;
-    let mut more = false;
-    while let Some((folder, level)) = folders.pop() {
-        seen += 1;
-        if seen > FOLDERS || found.len() > max.saturating_mul(4).max(1000) {
-            more = true;
-            break;
-        }
-        let mut subs = Vec::new();
-        let _ = session.ws.read_dir(&folder, &mut |entry| {
-            let Ok(entry) = entry else { return };
-            let name = entry.name.to_string_lossy();
-            if name.starts_with('.') {
-                return;
-            }
-            match entry.kind {
-                Ok(Kind::Folder) if level < LEVELS => subs.push(folder.join(&entry.name)),
-                Ok(Kind::Folder) => more = true,
-                Ok(Kind::File)
-                    if Path::new(&entry.name).extension().is_some_and(|extension| extension == "toml")
-                        && !name.eq_ignore_ascii_case("labcraft.toml") =>
-                {
-                    found.push(folder.join(&entry.name));
-                }
-                _ => {}
-            }
-        });
-        subs.sort();
-        folders.extend(subs.into_iter().rev().map(|sub| (sub, level + 1)));
-    }
-    found.sort();
+    let (found, mut more) = toml_files(&*session.ws, &session.root, max.saturating_mul(4).max(1000));
     let mut listed = Vec::new();
     let mut read: u64 = 0;
     for path in found {
@@ -186,6 +154,45 @@ pub(crate) fn shipped(session: &Session) -> Vec<Listed> {
         }
     }
     listed
+}
+
+/// The files under `root` that may be simulation files, in the order of their paths: every `.toml`, with no hidden name and no link
+/// followed, `labcraft.toml` aside. It stops past `most` of them and at the bounds of a walk, then `true` for those left out.
+pub(crate) fn toml_files(ws: &dyn Workspace, root: &Path, most: usize) -> (Vec<PathBuf>, bool) {
+    let mut found: Vec<PathBuf> = Vec::new();
+    let mut folders = vec![(root.to_path_buf(), 1usize)];
+    let mut seen = 0usize;
+    let mut more = false;
+    while let Some((folder, level)) = folders.pop() {
+        seen += 1;
+        if seen > FOLDERS || found.len() > most {
+            more = true;
+            break;
+        }
+        let mut subs = Vec::new();
+        let _ = ws.read_dir(&folder, &mut |entry| {
+            let Ok(entry) = entry else { return };
+            let name = entry.name.to_string_lossy();
+            if name.starts_with('.') {
+                return;
+            }
+            match entry.kind {
+                Ok(Kind::Folder) if level < LEVELS => subs.push(folder.join(&entry.name)),
+                Ok(Kind::Folder) => more = true,
+                Ok(Kind::File)
+                    if Path::new(&entry.name).extension().is_some_and(|extension| extension == "toml")
+                        && !name.eq_ignore_ascii_case("labcraft.toml") =>
+                {
+                    found.push(folder.join(&entry.name));
+                }
+                _ => {}
+            }
+        });
+        subs.sort();
+        folders.extend(subs.into_iter().rev().map(|sub| (sub, level + 1)));
+    }
+    found.sort();
+    (found, more)
 }
 
 fn of_text(session: &Session, shown: String, text: &str) -> Listed {

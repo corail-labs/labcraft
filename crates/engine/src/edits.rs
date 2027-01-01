@@ -19,8 +19,11 @@ use labcraft_edit::{
 use labcraft_types::{Diagnostic, Interner, Report, Severity, Ty, WireName};
 use serde_json::{Map, Value, json};
 
+mod compared;
+mod dependencies;
 mod folders;
 mod library;
+mod linking;
 mod manifest;
 mod mask;
 mod members;
@@ -29,6 +32,7 @@ pub(crate) mod private;
 mod search;
 mod uses;
 pub(crate) use library::{create_library, rename_library};
+pub(crate) use linking::{add_library, copy_libraries, set_folder, unlink};
 pub(crate) use manifest::{set_manifest, set_private};
 pub(crate) use mask::set_mask;
 pub(crate) use members::MAX_USES;
@@ -47,7 +51,7 @@ use crate::params::Params;
 use crate::paths::{self, Place, Wanted};
 use crate::registry::{self, Command};
 use crate::session::{Session, check_of};
-use crate::workspace::{Entry, Metadata, Read, Workspace};
+use crate::workspace::{Entry, Kind as EntryKind, Metadata, Read, Workspace};
 
 /// The most holes one `input.add_value` adds (`count`), far more than a drag of the bottom edge asks.
 pub(crate) const MAX_ADDED: usize = 256;
@@ -750,30 +754,43 @@ struct Overlay<'a> {
     files: &'a BTreeMap<PathBuf, Vec<u8>>,
     /// Those that the disk has and that are not there.
     gone: HashSet<&'a Path>,
-    /// The names of the files that the disk does not have yet, by their folder.
-    made: HashMap<&'a Path, Vec<&'a std::ffi::OsStr>>,
+    /// What the disk does not have yet, by its folder: the files, and the folders that they need.
+    made: HashMap<&'a Path, Vec<(&'a std::ffi::OsStr, EntryKind)>>,
+    /// The folders of `made`.
+    folders: HashSet<&'a Path>,
 }
 
 impl<'a> Overlay<'a> {
     fn new(inner: &'a dyn Workspace, files: &'a BTreeMap<PathBuf, Vec<u8>>, gone: HashSet<&'a Path>) -> Self {
-        let mut made: HashMap<&Path, Vec<&std::ffi::OsStr>> = HashMap::new();
+        let mut made: HashMap<&Path, Vec<(&std::ffi::OsStr, EntryKind)>> = HashMap::new();
+        let mut folders: HashSet<&Path> = HashSet::new();
         for file in files.keys().filter(|file| inner.link_metadata(file).is_err()) {
-            if let (Some(folder), Some(name)) = (file.parent(), file.file_name()) {
-                made.entry(folder).or_default().push(name);
+            let (mut path, mut kind) = (file.as_path(), EntryKind::File);
+            while let (Some(folder), Some(name)) = (path.parent(), path.file_name()) {
+                made.entry(folder).or_default().push((name, kind));
+                // One that an earlier file needed is there already, with those above it.
+                if folders.contains(folder) || inner.link_metadata(folder).is_ok() {
+                    break;
+                }
+                folders.insert(folder);
+                (path, kind) = (folder, EntryKind::Folder);
             }
         }
-        Overlay { inner, files, gone, made }
+        Overlay { inner, files, gone, made, folders }
     }
 
     fn there<'p>(&self, path: &'p Path) -> io::Result<&'p Path> {
         if self.gone.contains(path) { Err(io::Error::from(io::ErrorKind::NotFound)) } else { Ok(path) }
     }
 
-    /// What the overlay holds that the disk does not have yet: the new file of `function.extract`.
+    /// What the overlay holds that the disk does not have yet: the new file of `function.extract`, the folder of a library copied.
     fn only_here(&self, path: &Path) -> Option<Metadata> {
+        if self.folders.contains(path) {
+            return Some(Metadata { kind: EntryKind::Folder, len: 0, modified: None, read_only: false });
+        }
         let bytes = self.files.get(path)?;
         self.inner.link_metadata(path).is_err().then_some(Metadata {
-            kind: crate::workspace::Kind::File,
+            kind: EntryKind::File,
             len: bytes.len() as u64,
             modified: None,
             read_only: false,
@@ -798,13 +815,15 @@ impl Workspace for Overlay<'_> {
         self.only_here(path).map_or_else(|| self.inner.link_metadata(self.there(path)?), Ok)
     }
     fn read_dir(&self, path: &Path, each: &mut dyn FnMut(io::Result<Entry>)) -> io::Result<()> {
-        self.inner.read_dir(path, &mut |entry| {
-            if self.gone.is_empty() || !entry.as_ref().is_ok_and(|entry| self.gone.contains(path.join(&entry.name).as_path())) {
-                each(entry);
-            }
-        })?;
-        for name in self.made.get(path).into_iter().flatten() {
-            each(Ok(Entry { name: (*name).to_owned(), kind: Ok(crate::workspace::Kind::File) }));
+        if !self.folders.contains(path) {
+            self.inner.read_dir(path, &mut |entry| {
+                if self.gone.is_empty() || !entry.as_ref().is_ok_and(|entry| self.gone.contains(path.join(&entry.name).as_path())) {
+                    each(entry);
+                }
+            })?;
+        }
+        for (name, kind) in self.made.get(path).into_iter().flatten() {
+            each(Ok(Entry { name: (*name).to_owned(), kind: Ok(*kind) }));
         }
         Ok(())
     }
@@ -2556,8 +2575,8 @@ pub(crate) fn undo(session: &mut Session, author: &Author, params: &Params) -> R
     if author.is_agent() && step.author != *author {
         return Err(CommandError::new("history.not_yours", format!("the last step is not yours: {}", step_text(&step))));
     }
-    if !folders::is_in_place(session, &step, true) {
-        return Err(CommandError::new("file.stale", format!("the folder of a library was moved or replaced since {}", step_text(&step))));
+    if !folders::is_in_place(session, &step, true) || !folders::are_in_place(session, &step.changes) {
+        return Err(CommandError::new("file.stale", format!("a folder was moved or replaced since {}", step_text(&step))));
     }
     for change in &step.changes {
         let now = held_now(session, &change.path, change.after.is_none())?;
@@ -2589,10 +2608,11 @@ pub(crate) fn redo(session: &mut Session, author: &Author) -> Result<Value, Comm
     if author.is_agent() && by != *author {
         return Err(CommandError::new("history.not_yours", format!("{} was undone by {}, not by you", step_text(&step), by.name())));
     }
-    if !folders::is_in_place(session, &step, false) {
-        return Err(CommandError::new("file.stale", format!("the folder of a library was moved or replaced since {} was undone", step_text(&step))));
+    let places = folders::before_the_step(&step);
+    if !folders::is_in_place(session, &step, false) || !folders::are_in_place(session, &places) {
+        return Err(CommandError::new("file.stale", format!("a folder was moved or replaced since {} was undone", step_text(&step))));
     }
-    for change in &folders::before_the_step(&step) {
+    for change in &places {
         let now = held_now(session, &change.path, change.before.is_none())?;
         if now.as_deref() != change.before.as_deref() {
             return Err(CommandError::new("file.stale", format!("`{}` changed since {} was undone", change.shown, step_text(&step))));

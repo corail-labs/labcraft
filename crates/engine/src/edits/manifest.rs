@@ -19,7 +19,7 @@ use crate::registry::Command;
 use crate::session::Session;
 
 /// The keys that a command writes at the head of a manifest, in the order of spec 4.2: a new one goes after those before it.
-const ORDER: [&str; 5] = ["name", "version", "description", "license", "private"];
+const ORDER: [&str; 6] = ["name", "version", "description", "license", "private", "copied_from"];
 
 /// The manifest of a library, as it is now: no bytes when there is none.
 pub(super) struct Manifest {
@@ -39,13 +39,30 @@ impl Manifest {
     /// That of the library in `folder`, a folder of the project as commands show it. The manifest itself goes through the rules of
     /// paths: a link that leads out of the project is refused (commands.md 2).
     pub(super) fn of(session: &Session, folder: &str) -> Result<Manifest, CommandError> {
+        Manifest::about(session, folder, "folder")
+    }
+
+    /// [`Manifest::of`], for a command whose `parameter` its errors name.
+    pub(super) fn about(session: &Session, folder: &str, parameter: &'static str) -> Result<Manifest, CommandError> {
         let given = labcraft_check::manifest::shown(folder);
-        let (path, shown, _) = paths::in_project(&*session.ws, &session.root, &given, "folder", Wanted::Manifest)?;
+        let (path, shown, _) = paths::in_project(&*session.ws, &session.root, &given, parameter, Wanted::Manifest)?;
         let bytes = bytes_now(session, &path)?;
         if bytes.is_none() {
-            crate::files::refuse_case_twin(session, &path, &shown, "folder", None)?;
+            crate::files::refuse_case_twin(session, &path, &shown, parameter, None)?;
         }
-        Ok(Manifest { path, shown, bytes, parameter: "folder" })
+        Ok(Manifest { path, shown, bytes, parameter })
+    }
+
+    /// Those of the project that read as text, each with its folder: `check` reads nothing of the others.
+    pub(super) fn of_the_project(session: &Session, parameter: &'static str) -> Vec<(PathBuf, Manifest)> {
+        let root = &session.root;
+        let walked = crate::walk::walk(&*session.ws, std::slice::from_ref(root), Some(root), &session.config.limits);
+        let read = walked.manifests.into_iter().filter_map(|folder| {
+            let shown = folder.strip_prefix(root).map(crate::walk::slashed).unwrap_or_default();
+            let manifest = Manifest::about(session, &shown, parameter).ok().filter(|manifest| manifest.text().is_ok())?;
+            Some((folder, manifest))
+        });
+        read.collect()
     }
 
     /// Its bytes as text, whatever they are.
@@ -98,6 +115,11 @@ pub(super) fn field(params: &Params, key: &str) -> Result<Field, CommandError> {
     }
 }
 
+/// The end of a line, as the manifest writes them.
+pub(super) fn line_ending(text: &str) -> &'static str {
+    if text.contains("\r\n") { "\r\n" } else { "\n" }
+}
+
 /// A text as TOML writes it.
 pub(super) fn quoted(text: &str) -> String {
     toml_edit::Value::from(text).to_string()
@@ -122,7 +144,7 @@ pub(super) fn with_key(text: &str, key: &str, value: Option<&str>) -> Result<Str
         return Ok(after);
     }
     let Some(value) = value else { return Ok(after) };
-    let line = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let line = line_ending(text);
     let before = ORDER.iter().take_while(|other| **other != key).filter_map(|other| place(other)).last();
     let next = || ORDER.iter().skip_while(|other| **other != key).find_map(|other| place(other));
     // After the keys that come before it, else before the one that comes next, else after the last key at the head, else first.
@@ -205,11 +227,22 @@ pub(crate) fn set_private(session: &mut Session, author: &Author, command: &Comm
 
 /// Writes the manifest that a command changed, as one step.
 pub(super) fn finish(session: &mut Session, author: &Author, command: &Command, change: Option<Change>) -> Result<Value, CommandError> {
+    finish_saying(session, author, command, change, Map::new())
+}
+
+/// [`finish`], with what the result says beside its files.
+pub(super) fn finish_saying(
+    session: &mut Session,
+    author: &Author,
+    command: &Command,
+    change: Option<Change>,
+    extra: Map<String, Value>,
+) -> Result<Value, CommandError> {
     let before = session.root_check_document()?;
     let changes: Vec<Change> = change.into_iter().collect();
     write_changes(session, &changes, false)?;
     let step = record(session, author, command.label.to_owned(), changes.clone());
-    result(session, step, &changes, false, &before, Map::new())
+    result(session, step, &changes, false, &before, extra)
 }
 
 #[cfg(test)]

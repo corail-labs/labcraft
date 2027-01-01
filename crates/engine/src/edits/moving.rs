@@ -8,13 +8,12 @@ use std::sync::Arc;
 
 use labcraft_check::{Checked, CheckedFile, DeclaredLibrary, Written, case_key, stem};
 use labcraft_edit::Prefixes;
-use labcraft_types::{Code, Diagnostic, Interner, Name, Report, normalize};
+use labcraft_types::{Code, Interner, Name, normalize};
 use serde_json::{Map, Value, json};
 
+use super::compared::Compared;
 use super::library::{checked_of, refuse_taken};
-use super::{
-    Texts, check_root_after, check_root_over, command_error, folders, judge_revisions_of, private, programs_besides, result, shared_bytes, texts,
-};
+use super::{Texts, command_error, folders, judge_revisions_of, private, programs_besides, result, shared_bytes, texts};
 use crate::error::{CommandError, Needs};
 use crate::history::{Author, Change, Renamed};
 use crate::params::Params;
@@ -24,9 +23,6 @@ use crate::session::Session;
 
 /// The most files that one command moves *(proposed)*.
 const MAX_MOVED: usize = 256;
-
-/// The most diagnostics compared, before and after a move *(proposed)*.
-const MAX_COMPARED: usize = 1_000_000;
 
 /// A folder of the project: where it is, how commands show it (`.` for the root), and how `check` names its library.
 struct Place {
@@ -657,39 +653,15 @@ fn key_of(library: &DeclaredLibrary) -> LibraryKey {
     (library.checked, library.name.clone())
 }
 
-/// How many diagnostics of each code each file has.
-fn counted(report: &Report) -> HashMap<(&str, Code), usize> {
-    let mut counts = HashMap::new();
-    for diagnostic in report.diagnostics() {
-        *counts.entry((diagnostic.file.as_str(), diagnostic.code())).or_default() += 1;
-    }
-    counts
-}
-
 /// Checks the project as it would be, and refuses the move when a file would get a diagnostic that it did not have, when a `use` would
 /// find another library, or when a name would mean something else.
 fn judge_after(session: &Session, changes: &[Change], expected: &HashMap<String, Expected>, renamed: &[Renamed]) -> Result<(), CommandError> {
-    let ws = &*session.ws;
-    let mut after = check_root_after(session, ws, changes, &session.config.limits);
-    let before = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
-    // Reports that are cut do not hold the same part of what they say.
-    let mut whole = None;
-    if before.checked.report.truncated() || after.report.truncated() {
-        let mut limits = session.config.limits.clone();
-        limits.max_report = MAX_COMPARED;
-        whole = Some(check_root_over(session, ws, &limits));
-        after = check_root_after(session, ws, changes, &limits);
-    }
-    let (counts, now) = (counted(whole.as_ref().map_or(&before.checked.report, |whole| &whole.report)), counted(&after.report));
+    let compared = Compared::of(session, changes)?;
     let old_name: HashMap<&str, &str> = renamed.iter().map(|moved| (moved.to_file.as_str(), moved.from_file.as_str())).collect();
     // A cycle is said once, on its first file: the plan of the move told already whether one is new.
-    let is_new = |diagnostic: &&Diagnostic| {
-        let (file, code) = (diagnostic.file.as_str(), diagnostic.code());
-        let held = counts.get(&(old_name.get(file).copied().unwrap_or(file), code)).copied().unwrap_or_default();
-        code != Code::Lc2021 && now.get(&(file, code)).copied().unwrap_or_default() > held
-    };
+    let new = compared.new_ones(session, |file| old_name.get(file).map(|old| (*old).to_owned()))?;
     let mut other = None;
-    for diagnostic in after.report.diagnostics().iter().filter(is_new) {
+    for diagnostic in new.into_iter().filter(|diagnostic| diagnostic.code() != Code::Lc2021) {
         let why = format!("in `{}`, {}", diagnostic.file, diagnostic.message);
         match diagnostic.code() {
             Code::Lc2013 | Code::Lc2014 | Code::Lc2022 => return Err(CommandError::of("name.taken", "files", why)),
@@ -697,7 +669,9 @@ fn judge_after(session: &Session, changes: &[Change], expected: &HashMap<String,
             code => _ = other.get_or_insert_with(|| format!("the move would give a new `{}`: {why}", code.as_str())),
         }
     }
-    let Some((after, names)) = after.checked.first() else { return Err(CommandError::internal("the project after the move was not checked")) };
+    let Some((after, names)) = compared.after.checked.first() else {
+        return Err(CommandError::internal("the project after the move was not checked"));
+    };
     for (file, written) in after.files.iter().zip(after.written(names)) {
         let Some(wanted) = expected.get(&file.shown) else { continue };
         let own = after.libraries.get(file.library as usize);

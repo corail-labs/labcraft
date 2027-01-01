@@ -474,6 +474,7 @@ impl Session {
         if author.is_agent() && self.has_window && crate::view::window::WINDOW_ONLY.contains(&id) && id != "view.get_state" {
             return Err(CommandError::new("agent.not_allowed", format!("`{id}` is a command of the window: only the user calls it")));
         }
+        refuse_to_agents(author, id)?;
         if let Some(reason) = self.not_enabled(command) {
             return Err(CommandError::new("command.not_enabled", format!("`{id}` is not enabled: {reason}")));
         }
@@ -522,6 +523,10 @@ impl Session {
             "type.uses" => crate::edits::uses(self, params),
             "project.uses" => crate::edits::project_uses(self, params),
             "project.search" => crate::edits::project_search(self, params),
+            "library.add" => crate::edits::add_library(self, author, command, params),
+            "library.copy_into_project" => crate::edits::copy_libraries(self, author, command, params),
+            "library.set_folder" => crate::edits::set_folder(self, author, command, params),
+            "library.unlink" => crate::edits::unlink(self, author, command, params),
             "library.create" => crate::edits::create_library(self, author, command, params),
             "library.move" => crate::edits::move_files(self, author, command, params),
             "library.rename" => crate::edits::rename_library(self, author, command, params),
@@ -663,6 +668,18 @@ pub(crate) fn check_of(
 /// `{ "written": … }`, when a command that writes does not check.
 pub(crate) fn written(shown: &str) -> Value {
     json!({ "written": shown })
+}
+
+/// The commands that read a folder outside the project, which only the user names (commands.md 9.12).
+const USER_ALONE: [&str; 3] = ["library.add", "library.copy_into_project", "library.set_folder"];
+
+/// Refuses an agent a command that is the user's alone, with a window or without: a host asks before it asks the user about the call.
+pub fn refuse_to_agents(author: &Author, id: &str) -> Result<(), CommandError> {
+    if author.is_agent() && USER_ALONE.contains(&id) {
+        let message = format!("`{id}` reads a folder outside the project: only the user calls it, in the window or with `labcraft-cli exec`");
+        return Err(CommandError::new("agent.not_allowed", message));
+    }
+    Ok(())
 }
 
 /// Why `command` cannot run in a session with a window or not, which keeps a history or not: [`Session::not_enabled`],
