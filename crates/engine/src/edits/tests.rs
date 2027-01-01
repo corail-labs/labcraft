@@ -2750,6 +2750,24 @@ fn a_function_renamed_moves_its_file_and_renames_its_callers_in_one_step() {
 }
 
 #[test]
+fn a_function_alone_in_an_array_is_renamed_but_not_a_unit_or_a_value_of_its_name() {
+    // commands.md 6.7, `function.rename`; R-5: `[V]` is an array of one function, a unit or an array of one value. The lines are in the order of spec 5.2 (`v`, `y`).
+    let (mut session, memory) = called();
+    memory.put("/p/V.lcf", "labcraft 1\n\nfn V(x: f64) -> (y: f64) {\n    y = x\n}\n");
+    memory.put("/p/first.lcf", "labcraft 1\n\nfn first(all: [fn(f64) -> (f64)], x: f64) -> (y: f64) {\n    y = x\n}\n");
+    let user = "labcraft 1\n\nuse core\n\nfn user(x: f64) -> (y: f64, v: f64[V]) {\n    v = core.with_unit(x, [V])\n    y = first([V], x)\n}\n";
+    memory.put("/p/user.lcf", user);
+    let held = "labcraft 1\n\nfn held(V: f64) -> (y: [f64]) {\n    y = [V]\n}\n";
+    memory.put("/p/held.lcf", held);
+    let result = ok(&mut session, "function.rename", json!({ "file": "V.lcf", "name": "g" }));
+    assert_eq!(text(&memory, "/p/user.lcf"), user.replace("first([V], x)", "first([g], x)"));
+    assert_eq!(text(&memory, "/p/held.lcf"), held, "`V` is a value there");
+    assert_eq!(result["summary"]["errors"], 0, "{result}");
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/user.lcf"), user, "one undo takes all back");
+}
+
+#[test]
 fn a_type_made_then_renamed_renames_its_uses() {
     // commands.md 6.7, `type.create` and `type.rename`; spec 3.2.
     let (mut session, memory) = called();

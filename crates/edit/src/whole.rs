@@ -5,15 +5,17 @@
 //!
 //! A use is found as the check would find it: a path whose name is that of the function or the type, seen from its file
 //! through [`Judge::function_file`] and [`Judge::type_file`], and not a value of the function that holds it (a value
-//! hides a function of its name, spec 4).
+//! hides a function of its name, spec 4). `[f]` is no path: [`Judge::array_of_function`] tells the array
+//! of a function from a unit (R-5).
 
 use std::collections::HashSet;
 
 use labcraft_format::{format, is_name, read, write};
-use labcraft_graph::{Decl, File, Path, PathAt, Signature};
+use labcraft_graph::{Decl, File, Operand, Path, PathAt, Signature};
 use labcraft_types::{Interner, Limits, Name};
 
 use crate::model::Edit;
+use crate::places::{bracket_name, rename_read};
 use crate::{EditError, Edited, Files, Judge, cut};
 
 /// The kind of what is renamed.
@@ -74,7 +76,7 @@ fn rename(files: &Files, path: &str, new: &str, kind: Renamed, judge: &dyn Judge
         return Err(crate::imported_name(new, "name"));
     }
     // A function that calls itself, a type that holds itself in an array.
-    own.uses(&old_text, new, kind, path, judge)?;
+    own.uses(text, &old_text, new, kind, path, judge)?;
     edited.texts.insert(path.to_owned(), own.render(limits)?);
     // A use writes the name: only a file that holds it can use it, and only such a file that does not parse stops the
     // rename (commands.md 6.7).
@@ -84,7 +86,7 @@ fn rename(files: &Files, path: &str, new: &str, kind: Renamed, judge: &dyn Judge
             continue;
         }
         let mut parsed = Parsed::read(other, other_text, limits)?;
-        if parsed.uses(&old_text, new, kind, path, judge)? {
+        if parsed.uses(other_text, &old_text, new, kind, path, judge)? {
             let written = parsed.render(limits)?;
             if written != other_text {
                 edited.texts.insert(other.to_owned(), written);
@@ -113,10 +115,11 @@ impl Parsed {
     }
 
     /// Renames the paths that name what `target` declares as `old`: their last segment for a function, the segment of the
-    /// type for a type (`State` of `State.Init`, of `a.b.State.Init`). Whether it changed anything. A file where the new
+    /// type for a type (`State` of `State.Init`, of `a.b.State.Init`); and the function alone in an array, `[f]`.
+    /// `text` is the text this file was read from. Whether it changed anything. A file where the new
     /// name is already a value, a generic variable or a library it uses would read the renamed paths as those:
     /// `name.taken`, and nothing is written (decision of the owner, 2026-11-19).
-    fn uses(&mut self, old: &str, new: &str, kind: Renamed, target: &str, judge: &dyn Judge) -> Result<bool, EditError> {
+    fn uses(&mut self, text: &str, old: &str, new: &str, kind: Renamed, target: &str, judge: &dyn Judge) -> Result<bool, EditError> {
         let Some(old_name) = self.names.find(old) else { return Ok(false) };
         let new_name = self.names.intern(new);
         let values = values_of(&self.file);
@@ -125,9 +128,9 @@ impl Parsed {
         taken.extend(self.file.uses.iter().map(|line| line.path.segments().last().unwrap_or(line.path.first)));
         let (names, path) = (&self.names, self.path.as_str());
         let text_of = |segments: &[Name]| segments.iter().map(|segment| names.resolve(*segment)).collect::<Vec<_>>().join(".");
-        let mut changed = false;
+        let (mut changed, mut in_array) = (false, false);
         let default = self.names.find("default");
-        self.file.paths_mut(default, &mut |at, found: &mut Path| {
+        let mut each = |at, found: &mut Path| {
             let segments: Vec<Name> = found.segments().collect();
             if !segments.contains(&old_name) {
                 return;
@@ -140,7 +143,19 @@ impl Parsed {
                 set_segment(found, place, new_name);
                 changed = true;
             }
-        });
+        };
+        let mut bracket = |operand: &mut Operand| {
+            let Operand::Bracket(id, unit) = &*operand else { return };
+            if kind == Renamed::Function
+                && bracket_name(unit) == Some(old_name)
+                && judge.function_file(path, old).as_deref() == Some(target)
+                && judge.array_of_function(path, text, *id)
+            {
+                in_array |= rename_read(operand, old_name, new_name);
+            }
+        };
+        self.file.names_mut(default, &mut each, &mut bracket);
+        let changed = changed || in_array;
         if changed && taken.contains(&new_name) {
             return Err(EditError::new(
                 "name.taken",

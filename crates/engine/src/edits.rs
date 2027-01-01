@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use labcraft_check::primitives::{PRIMITIVES, ParamKind, PrimitiveLibrary, primitive};
-use labcraft_check::{Checked, DeclaredFunction, DeclaredLibrary, MemberPlaces};
+use labcraft_check::{Checked, DeclaredFunction, DeclaredLibrary, Meaning, MemberPlaces};
 use labcraft_diagram::{DiagramLimits, Drawn, style};
 use labcraft_edit::{
     Callable, EditError, Files, Input, Judge, Kind, Literal, Lookup, Op, Passage, Point, StructureKind, StructureOption, Terminal, Through, Within,
@@ -1244,6 +1244,11 @@ impl Judge for SessionJudge<'_> {
         let report =
             if self.keeps(file, &files) { self.kept.report.diagnostics().to_vec() } else { self.check_with(&files).report.diagnostics().to_vec() };
         report.into_iter().filter(|diagnostic| diagnostic.severity() == Severity::Error && diagnostic.file == file).collect()
+    }
+
+    fn array_of_function(&self, file: &str, text: &str, bracket: labcraft_graph::Id) -> bool {
+        let found = |checked: &Checked, _: &Interner, index: usize| checked.files.get(index).map(|found| found.resolved.of(bracket));
+        matches!(self.with_typed(file, text, found).flatten(), Some(Meaning::ArrayOfFunction { .. }))
     }
 
     fn notches_in_a_cycle(&self, file: &str, text: &str) -> HashSet<labcraft_graph::Id> {

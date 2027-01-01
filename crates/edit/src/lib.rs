@@ -981,6 +981,13 @@ pub trait Judge {
         None
     }
 
+    /// Whether `bracket`, the id of a `[f]` in `text`, the text of `file`, is an array of a function, and not a unit or an
+    /// array of a value (R-5): what tells the `[f]` that `function.rename` updates.
+    fn array_of_function(&self, file: &str, text: &str, bracket: labcraft_graph::Id) -> bool {
+        let _ = (file, text, bracket);
+        false
+    }
+
     /// The file of the project that declares the type that `path` names, seen from `file` (`Step`, `stations.Step`), as
     /// the project shows its path: what tells the uses that `type.rename` updates. None for a type of the language, of a
     /// library outside the project, or a name that it does not know.
