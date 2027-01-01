@@ -45,7 +45,10 @@ pub fn show(ui: &mut egui::Ui, salt: impl Hash + Debug, title: &str, place: egui
             let system = WindowHost::of(ui.ctx());
             // Where the system draws the title, the dialog has no second one.
             let titled = system.shell().window.chrome != WindowChrome::Native;
-            let margin = egui::Margin { top: egui::Margin::from(if titled { TITLE_MARGIN } else { MARGIN }).top, ..egui::Margin::from(MARGIN) };
+            let mut margin = egui::Margin::from(MARGIN);
+            if titled {
+                margin.top = egui::Margin::from(TITLE_MARGIN).top;
+            }
             let ground = egui::Frame::new().fill(ui.ctx().global_style().visuals.window_fill()).inner_margin(margin);
             egui::CentralPanel::default().frame(ground).show(ui, |ui| {
                 ui.set_style(ui.ctx().global_style());

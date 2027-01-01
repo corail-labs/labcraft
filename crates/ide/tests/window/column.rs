@@ -305,12 +305,16 @@ fn the_column_stays_with_no_window_left() {
     assert_eq!((windows(&harness).len(), place_of(&mut harness).width()), (1, 340.0));
 }
 
+/// A screen of the desktop, with a taskbar 40 high at its bottom.
+pub(super) fn screen(name: &str, x: i32, [width, height]: [u32; 2]) -> Monitor {
+    Monitor::new(MonitorKey::new(name, [width, height]), [x, 0], [width, height], 1.0).with_work_px([x, 0], [width, height - 40])
+}
+
 /// Maximized, the window becomes a column at the left edge of its screen, over the height that the taskbar leaves, and is
 /// maximized again once the mode is off. The corner of a maximized window is out of its screen, on another one here.
 #[test]
 fn a_maximized_window_becomes_a_column_at_the_edge_of_its_screen() {
-    let screen = |name: &str, x: i32| Monitor::new(MonitorKey::new(name, [1920, 1080]), [x, 0], [1920, 1080], 1.0).with_work_px([x, 0], [1920, 1040]);
-    SCREENS.set(vec![screen("left", -1920), screen("right", 0)]);
+    SCREENS.set(vec![screen("left", -1920, [1920, 1080]), screen("right", 0, [1920, 1080])]);
     let (mut harness, mut desktop) = three_tabs(Prefs::default());
     desktop.maximized = true;
     put(&mut harness, &desktop, Rect::from_min_max(pos2(-7.0, -7.0), pos2(1927.0, 1047.0)));

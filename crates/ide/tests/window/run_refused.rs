@@ -36,7 +36,7 @@ fn show(harness: &mut Harness<'_, State>, function: &str) {
     steps(harness, 4);
 }
 
-fn runs(harness: &Harness<'_, State>) -> usize {
+pub(super) fn runs(harness: &Harness<'_, State>) -> usize {
     harness.state().host.sent.borrow().iter().filter(|(id, _)| id == "run.start").count()
 }
 

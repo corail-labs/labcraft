@@ -137,11 +137,10 @@ impl Dialog {
             close = dialog::title(ui, TITLE, &mut self.place);
             close |= self.content(ui, bottom, given, &mut asked);
         });
-        self.give_back_from_question(ctx);
-        if close || modal.should_close() {
+        close |= modal.should_close();
+        self.question(ctx, given.stores, close, &mut asked);
+        if close {
             self.close(ctx);
-        } else {
-            self.question(ctx, given.stores, &mut asked);
         }
         asked
     }
@@ -151,26 +150,19 @@ impl Dialog {
         let ctx = ui.ctx().clone();
         // As a modal does: Escape closes what is in front alone, a list or the question.
         let behind = egui::Popup::is_any_open(&ctx) || ctx.memory(egui::Memory::top_modal_layer).is_some();
-        let close = self.content(ui, ui.max_rect().bottom(), given, asked);
-        self.give_back_from_question(&ctx);
-        if close || (!behind && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))) {
-            return true;
-        }
-        self.question(&ctx, given.stores, asked);
-        false
+        let mut close = self.content(ui, ui.max_rect().bottom(), given, asked);
+        close |= !behind && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        self.question(&ctx, given.stores, close, asked);
+        close
     }
 
-    /// Once the button of the question is drawn: at the first frame without the question, egui still takes the keyboard from what was
-    /// behind it.
-    fn give_back_from_question(&mut self, ctx: &egui::Context) {
+    /// The question of `Reset all…`, while it is asked and the dialog does not close, and what its answer sets.
+    fn question(&mut self, ctx: &egui::Context, stores: &Stores, close: bool, asked: &mut Vec<Set>) {
+        // Once its button is drawn: at the first frame without the question, egui still takes the keyboard from what was behind it.
         if !self.asking {
             self.asking_keyboard.give_back(ctx);
         }
-    }
-
-    /// The question of `Reset all…`, while it is asked, and what its answer sets.
-    fn question(&mut self, ctx: &egui::Context, stores: &Stores, asked: &mut Vec<Set>) {
-        if self.asking && self.ask_reset(ctx, stores) {
+        if self.asking && !close && self.ask_reset(ctx, stores) {
             let project = self.project;
             asked.extend(resets(stores, project).into_iter().map(|key| Set { key: key.id, value: Value::Null, project }));
             self.picking = None;

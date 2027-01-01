@@ -213,7 +213,7 @@ pub(super) fn click_in(harness: &mut Harness<'_, State>, function: &str, at: Pos
 }
 
 /// Where the first element shown that `wanted` takes is in the window of `function`.
-fn element_in(function: &str, wanted: impl Fn(&Element) -> bool) -> Rect {
+pub(super) fn element_in(function: &str, wanted: impl Fn(&Element) -> bool) -> Rect {
     in_window(function, |elements| {
         let found = elements.iter().find(|element| element.rect.width() > 0.0 && wanted(element));
         found.unwrap_or_else(|| panic!("no such element in the window of {function}")).rect

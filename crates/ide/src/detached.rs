@@ -14,7 +14,7 @@ use labcraft_engine::view::{Opened, Published, Shown};
 use serde::{Deserialize, Serialize};
 
 use crate::messages::Kind;
-use crate::{Content, Host, Ide, Outward, Pane, pane, panels, project};
+use crate::{Content, Host, Ide, Outward, Pane, column, pane, panels, project};
 
 /// Whether LabCraft can open each function in a window of the system (ide.md 9): the desktop, where it says where windows are;
 /// not a web page.
@@ -198,7 +198,7 @@ pub(crate) fn centred(ctx: &egui::Context, size: impl FnOnce(egui::Vec2) -> egui
     let system = WindowHost::of(ctx);
     let screen = |viewport| {
         let facts = system.facts(viewport).filter(|facts| facts.state != WindowState::Minimized)?;
-        Some(system.monitor_of(viewport)?.work_points_at(facts.scale?))
+        column::work_area(&system, &facts)
     };
     // A system that does not list its screens: over the window of the project.
     let project = || system.facts(egui::ViewportId::ROOT).map_or_else(|| ctx.content_rect(), |facts| facts.inner);

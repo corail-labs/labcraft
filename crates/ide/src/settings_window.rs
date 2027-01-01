@@ -19,8 +19,6 @@ const HEIGHT: f32 = 688.0;
 pub(crate) struct Window {
     /// Where it opened, and its size.
     place: egui::Rect,
-    /// It was drawn at the frame before.
-    open: bool,
     /// The window that had the keyboard as it opened, which has it again.
     from: egui::ViewportId,
     /// It comes to the front, with the keyboard, once the windows that open with it are there.
@@ -35,7 +33,7 @@ impl Window {
             let most = dialog_window::size(egui::vec2(WIDTH, HEIGHT.min(screen.y * SHARE)));
             egui::vec2(most.x.min(screen.x), most.y)
         };
-        Window { place: detached::centred(ctx, size), open: false, from: WindowHost::of(ctx).key_window(), front: true, waits: false }
+        Window { place: detached::centred(ctx, size), from: WindowHost::of(ctx).key_window(), front: true, waits: false }
     }
 }
 
@@ -80,6 +78,7 @@ impl Ide {
     fn settings_in_window(&mut self, ui: &mut egui::Ui, given: &Given<'_>) -> (Vec<Set>, bool) {
         let ctx = ui.ctx().clone();
         self.settings_dialog.before(&ctx);
+        let is_open = self.settings_window.is_some();
         let mut window = self.settings_window.take().unwrap_or_else(|| {
             self.settings_dialog.moves();
             Window::new(&ctx)
@@ -91,7 +90,7 @@ impl Ide {
         let (mut asked, mut close, mut stops) = (Vec::new(), false, false);
         // Out of the window while it is drawn, which has its keys and its messages.
         let mut settings = std::mem::take(&mut self.settings_dialog);
-        let shown = dialog_window::show(ui, "settings", TITLE, window.place, window.open, |ui| {
+        let shown = dialog_window::show(ui, "settings", TITLE, window.place, is_open, |ui| {
             self.messages.follow_input(ui.ctx(), None);
             stops |= self.stop_pressed(ui.ctx());
             // After a click, nothing in the dialog has the keyboard: the runtime keeps Escape for itself.
@@ -99,7 +98,6 @@ impl Ide {
             close |= settings.show_in(ui, given, &mut asked);
         });
         self.settings_dialog = settings;
-        window.open = true;
         if close || shown.close {
             self.settings_dialog.close(&ctx);
             let there = ctx.input(|input| input.raw.viewports.contains_key(&window.from));

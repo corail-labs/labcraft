@@ -3,14 +3,14 @@
 //!
 //! The windows of the system are those of `detached.rs`, and the desktop is that of `column.rs`.
 
-use craft_behavior::{Monitor, MonitorKey};
 use egui::accesskit::Role;
 use egui::{Event, Pos2, Rect, ViewportId, pos2, vec2};
 use labcraft_engine::settings::FUNCTIONS_IN_WINDOWS;
 
 use super::bars::windows_frame;
-use super::column::{Desktop, WHOLE, click_at, click_in, click_line, frames, place_of, put, three_tabs_framed, turn, viewport_of, windows};
-use super::detached::{CHILDREN, CLOSES, INSPECTOR, focus, in_window, open_windows, place_in};
+use super::column::{Desktop, WHOLE, click_at, click_in, click_line, frames, place_of, put, screen, three_tabs_framed, turn, viewport_of, windows};
+use super::detached::{CHILDREN, CLOSES, INSPECTOR, element_in, focus, in_window, open_windows, place_in};
+use super::run_refused::runs;
 use super::*;
 
 const SETTINGS: &str = "Settings";
@@ -68,10 +68,14 @@ fn keyed() -> Option<String> {
     in_window(SETTINGS, |elements| elements.iter().find(|element| element.keyed).and_then(|element| element.text.clone()))
 }
 
+/// An event in the window of `Settings`, for its next frame.
+fn send(event: Event) {
+    CHILDREN.with_borrow_mut(|children| children.get_mut(SETTINGS).unwrap().events.push(event));
+}
+
 fn key(harness: &mut Harness<'_, State>, desktop: &mut Desktop, key: Key, modifiers: Modifiers) {
     for pressed in [true, false] {
-        let event = Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
-        CHILDREN.with_borrow_mut(|children| children.get_mut(SETTINGS).unwrap().events.push(event));
+        send(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
         frames(harness, desktop, 2);
     }
     frames(harness, desktop, 2);
@@ -86,11 +90,6 @@ fn mode(harness: &Harness<'_, State>) -> bool {
     harness.state().ide.prefs().settings.get(FUNCTIONS_IN_WINDOWS) == Some(&json!(true))
 }
 
-fn screen(name: &str, x: i32, [width, height]: [u32; 2], scale: f32) -> Monitor {
-    let bar = (40.0 * scale) as u32;
-    Monitor::new(MonitorKey::new(name, [width, height]), [x, 0], [width, height], scale).with_work_px([x, 0], [width, height - bar])
-}
-
 /// The content of the dialog is 720 x 688 as in a whole window, with 16 around it and 8 above its title; the window is at the centre of
 /// what the taskbar leaves of the screen of the window of the project, and 80 % of a low screen.
 #[test]
@@ -101,7 +100,7 @@ fn it_opens_at_the_centre_of_the_screen_of_the_project() {
         // 760 high without the taskbar: 608 of content.
         (pos2(2000.0, 100.0), [1280, 800], pos2(2560.0, 380.0), vec2(752.0, 632.0)),
     ] {
-        SCREENS.set(vec![screen("left", 0, [1920, 1080], 1.0), screen("right", 1920, second, 1.0)]);
+        SCREENS.set(vec![screen("left", 0, [1920, 1080]), screen("right", 1920, second)]);
         let (mut harness, mut desktop) = in_windows();
         let column = place_of(&mut harness);
         put(&mut harness, &desktop, Rect::from_min_size(at, column.size()));
@@ -109,7 +108,7 @@ fn it_opens_at_the_centre_of_the_screen_of_the_project() {
         ask(&mut harness, &mut desktop);
         assert!(!is_over_the_project(&harness) && has_window(&mut harness, &mut desktop));
         assert_eq!((place().center(), place().size()), (centre, size), "{at:?}");
-        let field = in_window(SETTINGS, |elements| elements.iter().find(|element| element.role == Role::TextInput).unwrap().rect);
+        let field = element_in(SETTINGS, |element| element.role == Role::TextInput);
         assert!((field.width() - 720.0).abs() < 1.0, "{field:?}");
     }
     SCREENS.take();
@@ -138,7 +137,6 @@ fn the_window_of_the_project_waits_and_those_of_the_functions_do_not() {
     turn(&mut harness, &mut desktop);
     assert!(mode(&harness), "its buttons take no click");
     assert_eq!(desktop.focused, [viewport_of(SETTINGS)], "and the click brings the dialog");
-    let started = |harness: &Harness<'_, State>| harness.state().host.sent.borrow().iter().filter(|(id, _)| id == "run.start").count();
     let run = |harness: &mut Harness<'_, State>, desktop: &mut Desktop| {
         for pressed in [true, false] {
             let event = Event::Key { key: Key::F5, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
@@ -147,7 +145,7 @@ fn the_window_of_the_project_waits_and_those_of_the_functions_do_not() {
         }
     };
     run(&mut harness, &mut desktop);
-    assert_eq!(started(&harness), 0, "its keys do nothing");
+    assert_eq!(runs(&harness), 0, "its keys do nothing");
     assert!(has_window(&mut harness, &mut desktop));
 
     let sides = || in_window("helper", |elements| elements.len());
@@ -159,7 +157,7 @@ fn the_window_of_the_project_waits_and_those_of_the_functions_do_not() {
     key(&mut harness, &mut desktop, Key::Escape, Modifiers::NONE);
     focus(&mut harness, None);
     run(&mut harness, &mut desktop);
-    assert_eq!(started(&harness), 1, "CONTROL: once it is closed, the same key runs");
+    assert_eq!(runs(&harness), 1, "CONTROL: once it is closed, the same key runs");
 }
 
 /// `Close`, Escape, the cross and the closing of the window do the same: the dialog goes, the window of the project comes back to the front,
@@ -309,10 +307,7 @@ fn the_key_of_abort_works_from_it() {
 #[test]
 fn a_drag_of_its_title_moves_the_window() {
     let (mut harness, mut desktop) = opened();
-    let title = in_window(SETTINGS, |elements| {
-        elements.iter().find(|element| element.role == Role::Label && element.text.as_deref() == Some(SETTINGS)).unwrap().rect.center()
-    });
-    let send = |event| CHILDREN.with_borrow_mut(|children| children.get_mut(SETTINGS).unwrap().events.push(event));
+    let title = element_in(SETTINGS, |element| element.role == Role::Label && element.text.as_deref() == Some(SETTINGS)).center();
     let button = |pressed| Event::PointerButton { pos: title, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
     send(Event::PointerMoved(title));
     frames(&mut harness, &mut desktop, 1);
@@ -324,7 +319,7 @@ fn a_drag_of_its_title_moves_the_window() {
 fn search(harness: &mut Harness<'_, State>, desktop: &mut Desktop, text: &str) {
     let at: Pos2 = place_in(SETTINGS, "Search settings");
     assert!(at.x > 0.0);
-    CHILDREN.with_borrow_mut(|children| children.get_mut(SETTINGS).unwrap().events.push(Event::Text(text.to_owned())));
+    send(Event::Text(text.to_owned()));
     frames(harness, desktop, 4);
 }
 

@@ -72,7 +72,7 @@ fn outer_of(facts: &WindowFacts) -> Rect {
 
 /// The part of the desktop that windows may use, on the screen that shows most of the window. Its corner would not do: that of
 /// a maximized window is off the screen.
-fn work_area(system: &WindowHost, facts: &WindowFacts) -> Option<Rect> {
+pub(crate) fn work_area(system: &WindowHost, facts: &WindowFacts) -> Option<Rect> {
     let scale = facts.scale?;
     let outer = outer_of(facts);
     let monitors = system.monitors();
