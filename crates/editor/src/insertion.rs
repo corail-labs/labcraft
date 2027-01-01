@@ -572,13 +572,18 @@ fn score(query: &str, text: &str) -> Option<i64> {
     if query.is_empty() {
         return Some(0);
     }
+    let letters = kit_i18n::searched_letters(text);
     let text: Vec<char> = text.chars().collect();
     let mut total: i64 = 0;
     let mut at = 0;
     let mut previous: Option<usize> = None;
     for wanted in &query {
-        let found = (at..text.len()).find(|&index| text.get(index).is_some_and(|c| kit_i18n::is_searched(*c, *wanted)))?;
-        let starts_word = found == 0 || text.get(found - 1).is_some_and(|before| !before.is_alphanumeric());
+        let found = (at..letters.len()).find(|&index| letters.get(index).is_some_and(|(_, letter)| letter == wanted))?;
+        // The letter of the text, and whether what is found is the first that it gives.
+        let (place, first) = letters
+            .get(found)
+            .map_or((0, true), |(place, _)| (*place, found == 0 || letters.get(found - 1).is_none_or(|(before, _)| before != place)));
+        let starts_word = first && (place == 0 || text.get(place - 1).is_some_and(|before| !before.is_alphanumeric()));
         total += if starts_word { 8 } else { 1 };
         if previous.is_some_and(|previous| previous + 1 == found) {
             total += 4;

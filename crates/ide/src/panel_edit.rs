@@ -223,11 +223,11 @@ fn asked_of(
             Some(Asked::Command("signature.set_default".to_owned(), with_file(json!({ "terminal": terminal, "default": default }), file)))
         }
         inspector::Answer::Choice { key, chosen } if key == "kind" => {
-            placing("panel.set_kind", json!({ "element": element.name, "kind": kinds.get(chosen)? }), "Change kind")
+            placing("panel.set_kind", json!({ "element": element.name, "kind": kinds.get(chosen)? }), en!("Change kind"))
         }
         inspector::Answer::Choice { key, chosen } if key == "direction" => {
             let direction = direction_word(*directions.get(chosen)?);
-            placing("panel.set_kind", json!({ "element": element.name, "kind": element.kind, "direction": direction }), "Change kind")
+            placing("panel.set_kind", json!({ "element": element.name, "kind": element.kind, "direction": direction }), en!("Change kind"))
         }
         inspector::Answer::Text { key, value } => {
             let name = key.strip_prefix("argument ")?;
@@ -280,10 +280,10 @@ pub fn quoted(text: &str) -> String {
 /// of the owner, 2026-12-05). `None` for a selection, which is no edit.
 pub fn command_of(intent: &Intent, file: &str, elements: &[Element]) -> Option<(String, Value)> {
     let (id, params, label) = match intent {
-        Intent::Move { elements: moving, by } => ("panel.move", json!({ "elements": moving, "by": [by.0, by.1] }), "Move elements"),
-        Intent::Resize { element, size } => ("panel.resize", json!({ "element": element, "size": [size.0, size.1] }), "Resize element"),
+        Intent::Move { elements: moving, by } => ("panel.move", json!({ "elements": moving, "by": [by.0, by.1] }), en!("Move elements")),
+        Intent::Resize { element, size } => ("panel.resize", json!({ "element": element, "size": [size.0, size.1] }), en!("Resize element")),
         Intent::Drop { kind, control, at } => {
-            ("panel.add", json!({ "kind": kind, "direction": direction_word(*control), "at": [at.0, at.1] }), "Add element")
+            ("panel.add", json!({ "kind": kind, "direction": direction_word(*control), "at": [at.0, at.1] }), en!("Add element"))
         }
         // A name places nothing.
         Intent::Rename { element, name } => {
@@ -309,7 +309,7 @@ pub fn delete(selected: &[String], file: &str, elements: &[Element]) -> (String,
 
 /// `panel.free` of `names`, which are then placed automatically, after the free ones are fixed.
 pub fn free(names: &[String], file: &str, elements: &[Element]) -> (String, Value) {
-    fixing("panel.free", json!({ "elements": names }), "Remove fixed position", file, elements)
+    fixing("panel.free", json!({ "elements": names }), en!("Remove fixed position"), file, elements)
 }
 
 /// The terminal of the function that shows in `element` once it is made one, as the commands name it.
@@ -345,7 +345,7 @@ pub fn make(element: &Element, file: &str) -> Option<(String, Value, Said)> {
         }
     }
     commands.push(json!({ "id": "signature.add", "params": with_file(add, file) }));
-    let label = if element.control { "Make input" } else { "Make output" };
+    let label = if element.control { en!("Make input") } else { en!("Make output") };
     Some(("commands.batch".to_owned(), json!({ "commands": commands, "label": label }), said_made(element.control, &written)))
 }
 

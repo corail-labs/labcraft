@@ -405,7 +405,7 @@ impl TypeList {
             let unit = Some(ty).filter(|unit| *unit != NO_UNIT);
             return match labcraft_edit::with_unit(of, unit, &labcraft_types::Limits::default()) {
                 Ok(typed) => Closed::Picked("type.set_member", json!({ "file": self.file, "member": member, "type": typed })),
-                Err(error) => Closed::Refused(Said::message(error.message)),
+                Err(error) => Closed::Refused(Said::as_it_is(error.message)),
             };
         }
         if let Purpose::Types { variables, chosen, .. } = &mut self.purpose

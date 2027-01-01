@@ -250,7 +250,7 @@ impl BlockView {
                     })
                 });
                 if let Some(hint) = hint {
-                    response.clone().on_hover_text_at_pointer(kit_i18n::message(&hint.text));
+                    response.clone().on_hover_text_at_pointer(crate::lit::hint_says(&hint.text));
                 }
             } else if let Some(edges) = edges_under(at) {
                 ui.ctx().set_cursor_icon(match (edges.right, edges.bottom) {

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use kit_i18n::{Lang, from_code};
 use labcraft_engine::bug_report::Kind;
 use labcraft_engine::consent::ConsentAnswer;
+use labcraft_engine::view::jumps::Way;
 use labcraft_engine::{registry, settings};
 use labcraft_types::Bound;
 
@@ -31,8 +32,48 @@ const WINDOW: [&str; 8] = [
 /// Where a message that the window shows by [`kit_i18n::message`] is written, apart from those.
 const MESSAGES: [&str; 4] = ["crates/diagram/src", "crates/check/src", "crates/edit/src", "crates/engine/src"];
 
-/// Contexts that no macro writes: the keys of the keyboard, and the words that the widgets of `craft-ui` look up by themselves.
-const ELSEWHERE: [&str; 1] = ["key"];
+/// The context that no macro writes: the keys of the keyboard.
+const KEY: &str = "key";
+
+/// The words that the widgets of `craft-ui` and the menus of `craft-menu` look up by themselves and that the window shows: the last
+/// entry of `File`, the buttons of the window, the dock and its tabs. The others that they have are not for a window of LabCraft.
+const WIDGETS: &[&str] = &[
+    "Exit",
+    "Quit",
+    "Quit {app}",
+    "Minimize",
+    "Maximize",
+    "Restore",
+    "Close {tab}",
+    "Close {name}",
+    "{tab}, modified",
+    "Move tab group",
+    "Move panel window",
+    "Resize panel window",
+    "Close panel window",
+    "Move panel column",
+    "Resize panels",
+    "Close Panel",
+    "Close Panel Group",
+    "Close Tab Group",
+    "Panel Menu",
+    "Tab Group",
+    "Document Tabs",
+    "Panels",
+    "Title Bar",
+    "Menu bar",
+    "Main menu",
+    "Expand column",
+    "Collapse column to icons",
+    "Collapse panel to icon",
+    "Show {pane}",
+    "Hide {pane}",
+    "Move bar",
+    "Undock Panel",
+    "Undock Panel Group",
+    "Float",
+    "Pane options",
+];
 
 /// A piece of a source: a literal text, or a letter of the code outside the comments.
 #[derive(Debug, PartialEq)]
@@ -124,7 +165,10 @@ fn pieces(source: &str) -> Vec<Piece> {
 
 /// The code of `source` before the module of its tests, which the crates of the window write last.
 fn without_tests(source: &str) -> &str {
-    source.find("\n#[cfg(test)]\nmod ").filter(|at| source[*at..].contains(" {\n")).map_or(source, |at| &source[..at])
+    const TESTS: &str = "\n#[cfg(test)]\nmod ";
+    // `mod tests;`, a file of its own, may stand anywhere.
+    let inline = |at: &usize| source[at + TESTS.len()..].lines().next().is_some_and(|line| line.ends_with('{'));
+    source.match_indices(TESTS).map(|(at, _)| at).find(inline).map_or(source, |at| &source[..at])
 }
 
 /// The rows that the macros of `source` look up.
@@ -191,13 +235,16 @@ fn sources(folder: &str) -> Vec<String> {
     found.into_iter().map(|path| std::fs::read_to_string(path).unwrap().replace("\r\n", "\n")).collect()
 }
 
-/// Every row that the window looks up, but for those of [`ELSEWHERE`] and the messages.
+/// Every row that the window looks up, but for those of [`KEY`] and the messages.
 fn wanted() -> BTreeSet<Row> {
     let plain = |text: &str| (String::new(), text.to_owned());
     let mut rows: BTreeSet<Row> = WINDOW.iter().flat_map(|folder| sources(folder)).flat_map(|source| looked_up(without_tests(&source))).collect();
     rows.extend(registry::commands().iter().flat_map(|command| [plain(command.label), plain(command.summary)]));
     rows.extend(settings::KEYS.iter().flat_map(|key| [plain(key.title), plain(key.help)]));
     rows.extend(settings::GROUPS.iter().map(|(_, title)| plain(title)));
+    rows.extend(WIDGETS.iter().map(|text| plain(text)));
+    rows.extend([Way::Back, Way::Forward].map(|way| plain(way.nowhere())));
+    rows.insert(plain(labcraft_engine::history::EXTERNAL_LABEL));
     rows.extend(Kind::ALL.iter().map(|kind| plain(kind.title())));
     rows.extend(ConsentAnswer::ALL.iter().map(|answer| plain(answer.label())));
     rows.extend(["Number", "Integer", "Bits"].iter().filter_map(|name| Bound::from_name(name)).map(|bound| plain(bound.described())));
@@ -209,15 +256,17 @@ fn wanted() -> BTreeSet<Row> {
 fn french() -> BTreeMap<Row, String> {
     let lines = FRENCH.lines().filter(|line| !line.is_empty() && !line.starts_with('#'));
     let row = |line: &str| {
-        let row = craft_columns(line);
+        let row = columns_of(line);
         ((row[0].clone(), row[1].clone()), row[2].clone())
     };
     lines.map(row).collect()
 }
 
 /// The three columns of a line, as a catalog escapes them.
-fn craft_columns(line: &str) -> Vec<String> {
-    let columns: Vec<String> = line.split('\t').map(|text| text.replace("\\n", "\n").replace("\\t", "\t").replace("\\\\", "\\")).collect();
+fn columns_of(line: &str) -> Vec<String> {
+    let columns: Vec<String> = line.split('\t').map(|text| text.replace("\\n", "\n").replace("\\t", "\t")).collect();
+    // The catalog has no backslash of its own, whose escape would be another rule to read here.
+    assert!(!columns.iter().any(|text| text.contains('\\')), "{line}");
     assert_eq!(columns.len(), 3, "{line}");
     columns
 }
@@ -229,7 +278,11 @@ fn said(rows: impl IntoIterator<Item = Row>) -> String {
 #[test]
 fn every_row_reads() {
     labcraft_ide::give_languages();
-    assert_ne!(from_code("fr"), None, "French is offered");
+    let language = settings::find(settings::LANGUAGE).unwrap();
+    let settings::Kind::Choice(codes, _) = language.kind else { panic!("`{}` is a choice", language.id) };
+    for code in codes.iter().filter(|code| **code != "auto") {
+        assert_ne!(from_code(code), None, "`{}` offers `{code}`, which has a catalog", language.id);
+    }
     assert_eq!(kit_i18n::catalogs().check_all(), Vec::<String>::new());
     kit_i18n::set_language(from_code("fr").unwrap());
     assert_eq!(kit_i18n::text("Cancel"), "Annuler");
@@ -266,7 +319,7 @@ fn every_row_is_still_looked_up() {
             "@msg" => !written(text),
             "@msgplural" => !text.split('|').all(&written),
             "@id" => text != "language.name" && !texts.contains(text),
-            context => !ELSEWHERE.contains(&context) && !wanted.contains(row),
+            context => context != KEY && !wanted.contains(row),
         }
     });
     let stale: Vec<Row> = stale.collect();

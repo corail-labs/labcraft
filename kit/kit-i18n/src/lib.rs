@@ -127,15 +127,23 @@ pub fn key(english: &str) -> &str {
     i18n().get(language(), "key", english).unwrap_or(english)
 }
 
-/// `text` as a search compares it: no capital and no accent, so that `reglages` finds `Réglages`.
+/// `text` as a search compares it: no capital, no accent, and the apostrophe of the keyboard, so that `reglages` finds `Réglages`.
 pub fn searched(text: &str) -> String {
     static FOLDER: LazyLock<craft_i18n::Folder> = LazyLock::new(|| craft_i18n::Folder::new("en"));
-    FOLDER.key(text)
+    FOLDER.key(text).replace(['\u{2018}', '\u{2019}'], "'")
 }
 
-/// Whether `letter` is `wanted`, a letter of [`searched`], in the same comparison.
-pub fn is_searched(letter: char, wanted: char) -> bool {
-    if letter.is_ascii() { letter.to_ascii_lowercase() == wanted } else { searched(letter.encode_utf8(&mut [0; 4])).chars().eq([wanted]) }
+/// The letters of [`searched`], each with the letter of `text` that it comes from, by its place: `œ` gives an `o` and an `e`.
+pub fn searched_letters(text: &str) -> Vec<(usize, char)> {
+    let mut letters = Vec::with_capacity(text.len());
+    for (at, letter) in text.chars().enumerate() {
+        if letter.is_ascii() {
+            letters.push((at, letter.to_ascii_lowercase()));
+        } else {
+            letters.extend(searched(letter.encode_utf8(&mut [0; 4])).chars().map(|folded| (at, folded)));
+        }
+    }
+    letters
 }
 
 /// `a`, `a and b`, `a, b and c`.
@@ -434,7 +442,12 @@ mod tests {
     #[test]
     fn a_search_leaves_capitals_and_accents_aside() {
         assert_eq!(searched("Réglages ÉCRITS"), "reglages ecrits");
-        assert!(is_searched('É', 'e') && is_searched('E', 'e') && !is_searched('É', 'a'));
+        assert_eq!(searched("d\u{2019}aperçu"), "d'apercu");
+        assert_eq!(searched_letters("\u{152}É"), [(0, 'o'), (0, 'e'), (1, 'e')]);
+        // A letter folded alone gives what it gives in its word.
+        for name in ["전압", "mise_en_œuvre", "ガス", "Straße"] {
+            assert_eq!(searched_letters(name).into_iter().map(|(_, letter)| letter).collect::<String>(), searched(name), "{name}");
+        }
     }
 
     #[test]

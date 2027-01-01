@@ -15,6 +15,7 @@ use std::hash::{Hash as _, Hasher as _};
 
 use craft_menu::{MenuBar, MenuBarUi};
 use craft_ui_contract::contract::{ShowContainer as _, Tracked};
+use craft_ui_shell::layout_components::Stack;
 use craft_ui_shell::shell::TitleBar;
 use egui::{RichText, Vec2};
 
@@ -344,7 +345,10 @@ pub fn column(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
     // Undo and redo go down to the next row where the menus leave them no room.
     let mut under = false;
     row(ui, &mut |ui| {
-        let _ = MenuBarUi::new(bar.menus).show(ui);
+        // In a `Stack`, the menus that the row has no room for, in a language of longer names, go under their `…`.
+        Stack::new().show(ui, |ui, _| {
+            let _ = MenuBarUi::new(bar.menus).show(ui);
+        });
         under = ui.available_width() < 2.0 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.x);
         if !under {
             history(ui, bar, &mut answers);

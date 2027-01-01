@@ -362,7 +362,7 @@ impl Running {
             self.asked = None;
             let report = match result {
                 Ok(report) => report,
-                Err(error) => return Heard::Failed(Said::message(error.message)),
+                Err(error) => return Heard::Failed(Said::as_it_is(error.message)),
             };
             // A report with no room left for the field `console` keeps the lines heard before: they only grow in a run.
             if report.get("console").is_some() {

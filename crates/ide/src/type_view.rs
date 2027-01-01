@@ -300,7 +300,7 @@ impl TypeView {
                     (Sent::Left { .. }, "path.not_found") => {
                         says!("the documentation typed is not written, since the file is no longer in the project")
                     }
-                    _ => Said::message(error.message),
+                    _ => Said::as_it_is(error.message),
                 }));
                 false
             }

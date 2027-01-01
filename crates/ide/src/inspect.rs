@@ -310,7 +310,7 @@ fn fixed_where_drawn(file: &str, nodes: &[String], drawing: &Drawing) -> Option<
         return places.pop().map(|place| Asked::Command("node.place".to_owned(), place));
     }
     let commands: Vec<Value> = places.into_iter().map(|place| json!({ "id": "node.place", "params": place })).collect();
-    Some(Asked::Command("commands.batch".to_owned(), json!({ "commands": commands, "label": "Fix nodes" })))
+    Some(Asked::Command("commands.batch".to_owned(), json!({ "commands": commands, "label": en!("Fix nodes") })))
 }
 
 /// The parameters of a `node.place` where it is drawn, for each free node of `file` that `wanted` takes.
@@ -455,7 +455,7 @@ fn terminal_asked(
             }
             let clear = json!({ "file": file, "terminal": terminal, "default": null });
             let commands = json!([{ "id": "signature.set_default", "params": clear }, { "id": "signature.set_type", "params": set_type }]);
-            Some(Asked::Command("commands.batch".to_owned(), json!({ "commands": commands, "label": "Make an element parameter" })))
+            Some(Asked::Command("commands.batch".to_owned(), json!({ "commands": commands, "label": en!("Make an element parameter") })))
         }
         inspector::Answer::Pressed { key } if key == "pick type" => {
             Some(Asked::PickType { file: file.to_owned(), terminal: terminal.to_owned(), default: None, add: false })

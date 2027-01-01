@@ -1331,7 +1331,7 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
     window are kept, each as the user left it. The rule of a narrow window (section 2) does not hold for the column, whatever
     its width.
   - **Its top** has rows: the name of the project, whose hover gives the whole path, the button `Report a bug` and the buttons of the window; the menus,
-    with undo and redo; the field of the command palette, Back and Forward before it, and the buttons of the
+    those that have no room under a `…`, with undo and redo; the field of the command palette, Back and Forward before it, and the buttons of the
     interface. The button of a newer version, as long as the row allows, and an agent attached, when there are, have a row under them. The house and the
     three toggles of the areas are not there. Its status bar says how many windows are open, then, where it has the room and no message needs
     it, the file of the function where the user works, and where a run of it would go.

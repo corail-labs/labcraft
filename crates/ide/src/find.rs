@@ -133,7 +133,7 @@ impl Find {
                         self.failure = unread.then(|| says!("{file} does not read", file = &self.file));
                         self.cut = ["truncated", "timed_out"].iter().any(|key| answer.get(key).and_then(serde_json::Value::as_bool) == Some(true));
                     }
-                    Err(error) => self.failure = Some(Said::message(error.message)),
+                    Err(error) => self.failure = Some(Said::as_it_is(error.message)),
                 }
                 self.at = was.and_then(|was| self.stops.iter().position(|stop| stop.select == was.select));
                 if std::mem::take(&mut self.goes) {

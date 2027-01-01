@@ -2510,8 +2510,9 @@ and the two apps:
 - A text kept from one frame to the next (a message, a hint, a notice) is a `Said` (`says!`, `counts!`, `Said::kept_english` for a constant), which
   follows the language when it is shown; so is a text that goes in another, such as the name of a command. A `String` does not become a
   `Said` by itself, so that a text that nobody translated does not compile.
-- What the session returns (the refusal of a command, a step of the history) goes through `message`, which finds the sentence by its template, and
-  shows the English when it has none. The refusals have none: they stay in English.
+- What the session returns and the window says as its own (a step of the history, the note of a drawing, why the canvas refuses a gesture) goes
+  through `message`, which finds the sentence by its template, and shows the English when it has none. The refusal of a command stays in English:
+  it is kept by `Said::as_it_is`. The label that the window gives to a batch is marked with `en!`, since the history shows it.
 - The names of the project, the text of a file, the id of a command, a type, a key of the settings and a diagnostic stay as they are.
 - No code compares a shown text, and the id of a widget never comes from one: both would change with the language.
 

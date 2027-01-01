@@ -3,7 +3,7 @@
 //! paste puts the text of the clipboard into the frame (`fragment.paste`) under the pointer, or in the middle of what the
 //! view shows of the frame (decision of the owner, 2026-11-17).
 
-use kit_i18n::{Said, says};
+use kit_i18n::{Said, en, says};
 use labcraft_engine::view::Published;
 use serde_json::{Value, json};
 
@@ -100,7 +100,7 @@ impl Ide {
                     continue;
                 }
                 Err(error) => {
-                    self.say_about(&function, says!("{function}: {why}", function = &function, why = Said::message(error.message)));
+                    self.say_about(&function, says!("{function}: {why}", function = &function, why = Said::as_it_is(error.message)));
                     continue;
                 }
             };
@@ -116,14 +116,14 @@ impl Ide {
                 Clip::Cut => {
                     ctx.copy_text(text);
                     let commands = json!([{ "id": "node.delete", "params": { "file": file, "nodes": nodes } }]);
-                    let reply = host.send("commands.batch", json!({ "commands": commands, "label": "Cut" }));
+                    let reply = host.send("commands.batch", json!({ "commands": commands, "label": en!("Cut") }));
                     self.edits.push((function, reply, None));
                 }
                 Clip::Duplicate => {
                     let at = [x.saturating_add(DUPLICATE_OFFSET), y.saturating_add(DUPLICATE_OFFSET)];
                     let params = crate::insert::within(json!({ "file": file, "text": text, "at": at }), &within);
                     let commands = json!([{ "id": "fragment.paste", "params": params }]);
-                    let reply = host.send("commands.batch", json!({ "commands": commands, "label": "Duplicate" }));
+                    let reply = host.send("commands.batch", json!({ "commands": commands, "label": en!("Duplicate") }));
                     self.pasting.push((function, reply));
                 }
             }
@@ -131,7 +131,7 @@ impl Ide {
         for (function, reply) in std::mem::take(&mut self.pasting) {
             match reply.take() {
                 None => self.pasting.push((function, reply)),
-                Some(Err(error)) => self.say_about(&function, says!("{function}: {why}", function = &function, why = Said::message(error.message))),
+                Some(Err(error)) => self.say_about(&function, says!("{function}: {why}", function = &function, why = Said::as_it_is(error.message))),
                 // What was pasted is the selection, as the nodes moved by a drag are (notation 2.6).
                 Some(Ok(result)) => {
                     let nodes = pasted_nodes(&result);

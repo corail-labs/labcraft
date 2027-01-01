@@ -5,7 +5,6 @@
 use egui::{Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use kit_i18n::{tf, tl};
 use labcraft_diagram::{Drawing, Sample, Series, Shape, Token};
-use labcraft_types::text::grouped as group;
 
 use crate::Theme;
 
@@ -21,6 +20,11 @@ pub fn show(ui: &mut Ui, title: &str, series: &Series, theme: Theme, wire_token:
     let picked = if series.curve { curve(ui, series, theme, wire_token, pick) } else { list(ui, series, pick) };
     ui.label(egui::RichText::new(note(series)).small().weak());
     picked
+}
+
+/// A number of iterations: in groups of three in English, its digits alone in another language, where the comma is that of a decimal.
+fn group(number: u64) -> String {
+    if kit_i18n::language() == kit_i18n::Lang::EN { labcraft_types::text::grouped(number) } else { number.to_string() }
 }
 
 /// What the note under a series says: the iterations, and which of them were read when not all.

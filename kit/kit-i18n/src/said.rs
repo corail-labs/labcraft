@@ -51,7 +51,7 @@ impl Said {
         Said(Kept::Command { id, label })
     }
 
-    /// What is the same in every language: what the user wrote, a name, a value of a program.
+    /// What is the same in every language: what the user wrote, a name, a value of a program, what a command refused.
     pub fn as_it_is(text: String) -> Said {
         Said(Kept::AsItIs(text))
     }

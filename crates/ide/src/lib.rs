@@ -2420,7 +2420,7 @@ impl Ide {
                     true
                 }
                 Some(Err(error)) => {
-                    messages.say_in(None, Kind::Refusal, says!("Delete {file}: {why}", file, why = Said::message(error.message)));
+                    messages.say_in(None, Kind::Refusal, says!("Delete {file}: {why}", file, why = Said::as_it_is(error.message)));
                     false
                 }
             }
@@ -2443,7 +2443,7 @@ impl Ide {
                         .map(str::to_owned);
                     self.new_function.close();
                 }
-                Err(error) => self.new_function.refused(Said::message(error.message)),
+                Err(error) => self.new_function.refused(Said::as_it_is(error.message)),
             }
         }
         // "Rename": the field closes when it is written; the tab and the window of a function follow its name.
@@ -2451,7 +2451,7 @@ impl Ide {
             self.renamed = None;
             match answer {
                 Ok(_) => self.renaming.close(),
-                Err(error) => self.renaming.refused(Said::message(error.message)),
+                Err(error) => self.renaming.refused(Said::as_it_is(error.message)),
             }
         }
         // The function or the type is gone, renamed by an agent for instance: the field of its name goes with its line.
@@ -2550,7 +2550,7 @@ impl Ide {
                 false
             }
             Some(Err(error)) => {
-                failures.push((reply.said_in(function), says!("{function}: {why}", function, why = Said::message(error.message))));
+                failures.push((reply.said_in(function), says!("{function}: {why}", function, why = Said::as_it_is(error.message))));
                 moved_back.push(function.clone());
                 false
             }
@@ -2578,7 +2578,7 @@ impl Ide {
                 false
             }
             Some(Err(error)) => {
-                failures.push((reply.said_in(function), says!("{function}: {why}", function, why = Said::message(error.message))));
+                failures.push((reply.said_in(function), says!("{function}: {why}", function, why = Said::as_it_is(error.message))));
                 false
             }
         });
@@ -2655,10 +2655,10 @@ impl Ide {
                 }
                 match (drawn.get_mut(function), answer) {
                     (Some(drawn), Ok(_)) => drawn.canvas.close_field(),
-                    (Some(drawn), Err(error)) => drawn.canvas.field_refused(Said::message(error.message)),
+                    (Some(drawn), Err(error)) => drawn.canvas.field_refused(Said::as_it_is(error.message)),
                     (None, Ok(_)) => {}
                     // Its tab is closed, and the field with it.
-                    (None, Err(error)) => failures.push((None, says!("{function}: {why}", function, why = Said::message(error.message)))),
+                    (None, Err(error)) => failures.push((None, says!("{function}: {why}", function, why = Said::as_it_is(error.message)))),
                 }
                 false
             }
@@ -2684,7 +2684,7 @@ impl Ide {
                 false
             }
             Some(Err(error)) => {
-                failures.push((reply.said_in(function), says!("{function}: {why}", function, why = Said::message(error.message))));
+                failures.push((reply.said_in(function), says!("{function}: {why}", function, why = Said::as_it_is(error.message))));
                 placed_back.push(function.clone());
                 if let PanelAsked::Renamed { element, text } = asked {
                     renamed_back.push((function.clone(), element.clone(), text.clone()));
@@ -3004,7 +3004,7 @@ impl Ide {
             // The run ended before the value came: nothing to say.
             Some(Err(error)) if matches!(error.code, "run.not_running" | "run.unknown") => false,
             Some(Err(error)) => {
-                said.push((operator.clone(), reply.window(), says!("{element}: {why}", element, why = Said::message(error.message))));
+                said.push((operator.clone(), reply.window(), says!("{element}: {why}", element, why = Said::as_it_is(error.message))));
                 false
             }
         });
@@ -4748,7 +4748,7 @@ impl Ide {
         }
         let Some(file) = file_of(view, function) else { return };
         let moving = json!({ "file": file, "nodes": nodes, "by": [by.0, by.1] });
-        self.send_fixing(host, view, function, &file, "node.move", moving, "Move nodes");
+        self.send_fixing(host, view, function, &file, "node.move", moving, en!("Move nodes"));
     }
 
     /// Nodes dropped over another frame (notation 2.4): `node.reframe`, with the setting "fix every node at the first
@@ -4763,7 +4763,7 @@ impl Ide {
         if let Some(object) = params.as_object_mut() {
             object.insert("file".to_owned(), json!(file));
         }
-        self.send_fixing(host, view, function, &file, "node.reframe", params, "Move nodes into another frame");
+        self.send_fixing(host, view, function, &file, "node.reframe", params, en!("Move nodes into another frame"));
     }
 
     /// A move `id` of nodes on the canvas of `function`; with the setting "fix every node at the first move", in one batch
@@ -5310,7 +5310,7 @@ impl Ide {
         let value = self.value_named(function, &from).filter(|_| !through.contains(&"collect"));
         let arms = self.first_arms(function, &file, (&to, arm.as_deref()), value.as_ref(), None);
         let params = insert::with_arm(params, arm.as_deref());
-        let label = if branch { "Branch wire" } else { "Connect wire" };
+        let label = if branch { en!("Branch wire") } else { en!("Connect wire") };
         let mut after: Vec<Value> =
             routes.into_iter().map(|(wire, via)| json!({ "id": "wire.route", "params": { "file": file, "wire": wire, "via": via } })).collect();
         after.extend(arms);
@@ -5721,7 +5721,7 @@ impl Ide {
             self.say(says!("Delete removes the nodes and the wires selected, or the wires of the terminal in focus"));
             return;
         }
-        let reply = host.send("commands.batch", json!({ "commands": commands, "label": "Delete" }));
+        let reply = host.send("commands.batch", json!({ "commands": commands, "label": en!("Delete") }));
         self.edits.push((function.to_owned(), reply, None));
     }
 
@@ -6716,9 +6716,9 @@ fn named_constant_batch(
     commands.extend(second.map(|second| wire(second, replace, accept_mismatch)));
     commands.extend(size.map(|(width, height)| json!({ "id": "node.resize", "params": { "file": file, "node": name, "size": [width, height] } })));
     let label = match (second, size) {
-        (Some(_), _) => "Make constant",
-        (None, Some(_)) => "Enlarge constant",
-        (None, None) => "Move constant",
+        (Some(_), _) => en!("Make constant"),
+        (None, Some(_)) => en!("Enlarge constant"),
+        (None, None) => en!("Move constant"),
     };
     json!({ "commands": commands, "label": label })
 }
@@ -6730,7 +6730,7 @@ fn widen_batch(file: &str, constant: &str, at: (i64, i64), size: (i64, i64)) -> 
         { "id": "node.place", "params": { "file": file, "node": constant, "at": [at.0, at.1] } },
         { "id": "node.resize", "params": { "file": file, "node": constant, "size": [size.0, size.1] } },
     ]);
-    json!({ "commands": commands, "label": "Resize constant" })
+    json!({ "commands": commands, "label": en!("Resize constant") })
 }
 
 /// The `commands.batch` of a named constant brought back onto its terminal (notation 2.7, "Moving"), one step: its value
@@ -6742,7 +6742,7 @@ fn put_back_batch(file: &str, constant: &str, to: &str, arm: Option<&str>, value
         { "id": "input.set_constant", "params": set },
         { "id": "node.delete", "params": { "file": file, "nodes": [constant] } },
     ]);
-    json!({ "commands": commands, "label": "Put constant back" })
+    json!({ "commands": commands, "label": en!("Put constant back") })
 }
 
 /// The parameters of `input.clear_constant` on `to`, of the arm `arm` for a `yield`.
@@ -6772,7 +6772,7 @@ fn field_command(file: &str, kind: labcraft_editor::FieldKind, text: &str, accep
                 { "id": "input.add_value", "params": { "file": file, "to": array } },
                 { "id": "input.set_constant", "params": set },
             ]);
-            ("commands.batch", json!({ "commands": commands, "label": "Add element" }))
+            ("commands.batch", json!({ "commands": commands, "label": en!("Add element") }))
         }
         // The value of a named constant: its type is not judged (#380).
         FieldKind::NamedConstant { constant } => ("constant.set", json!({ "file": file, "constant": constant, "value": text })),
@@ -8608,7 +8608,7 @@ impl Content<'_> {
                             .into_iter()
                             .map(|(wire, via)| json!({ "id": "wire.route", "params": { "file": file, "wire": wire, "via": via } }))
                             .collect();
-                        let reply = self.host.send("commands.batch", json!({ "commands": commands, "label": "Route wire" }));
+                        let reply = self.host.send("commands.batch", json!({ "commands": commands, "label": en!("Route wire") }));
                         self.ide.edits.push((function.to_owned(), reply, None));
                     }
                 }
@@ -8631,7 +8631,7 @@ impl Content<'_> {
                             }))
                             .chain(arms)
                             .collect();
-                        let reply = self.host.send("commands.batch", json!({ "commands": commands, "label": "Move wire" }));
+                        let reply = self.host.send("commands.batch", json!({ "commands": commands, "label": en!("Move wire") }));
                         self.ide.edits.push((function.to_owned(), reply, None));
                     }
                 }
@@ -8791,7 +8791,7 @@ impl Content<'_> {
                 // (notation 2.6, #831).
                 Intent::MakeTerminal { terminal, ty, from, to, arm, default } => {
                     if let Some(file) = file_of(view, function) {
-                        let label = if terminal.starts_with("input ") { "Make input" } else { "Make output" };
+                        let label = if terminal.starts_with("input ") { en!("Make input") } else { en!("Make output") };
                         let mut add = json!({ "file": file, "terminal": terminal, "type": ty });
                         if let (Some(default), Some(params)) = (&default, add.as_object_mut()) {
                             params.insert("default".to_owned(), json!(default));

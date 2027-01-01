@@ -586,7 +586,7 @@ pub fn command(file: &str, quick: &Quick, picked: &Picked, catalog: &Catalog, af
             commands.extend([json!({ "id": id, "params": Value::Object(add) }), json!({ "id": "wire.connect", "params": wire })]);
             commands.extend(routes);
             commands.extend(after);
-            ("commands.batch".to_owned(), json!({ "commands": commands, "label": "Insert node" }))
+            ("commands.batch".to_owned(), json!({ "commands": commands, "label": en!("Insert node") }))
         }
     })
 }
@@ -619,7 +619,7 @@ pub(crate) fn leave(file: &str, leave: &labcraft_editor::Leave) -> (String, Valu
         None => ("wire.leave".to_owned(), params),
         Some(moved) => {
             let commands = vec![remove_open(file, moved), json!({ "id": "wire.leave", "params": params })];
-            ("commands.batch".to_owned(), json!({ "commands": commands, "label": "Move wire end" }))
+            ("commands.batch".to_owned(), json!({ "commands": commands, "label": en!("Move wire end") }))
         }
     }
 }

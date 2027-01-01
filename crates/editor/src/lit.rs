@@ -281,15 +281,25 @@ pub(crate) fn paint(painter: &egui::Painter, drawing: &Drawing, taken: &Clicked,
     }
 }
 
+/// The text of a hint of the drawing, in the language shown. Its first line is the name and the type of a terminal, which stay as they
+/// are, but for a sentence, which starts with a name between backticks.
+pub(crate) fn hint_says(text: &str) -> String {
+    match text.split_once('\n') {
+        _ if text.starts_with('`') => kit_i18n::message(text),
+        Some((name, notes)) => format!("{name}\n{}", kit_i18n::message(notes)),
+        None => text.to_owned(),
+    }
+}
+
 /// What the tooltip of the terminal lit says, or of the one whose constant is: its name, its exact type, the default of an
 /// input that no argument wires (notation 3.2, 4.1). None for anything else.
 pub(crate) fn terminal_hint(drawing: &Drawing, taken: &Clicked, visible: &dyn Fn(Option<usize>) -> bool) -> Option<String> {
     let port = match taken {
-        Clicked::Selects(Hit::Terminal(hint), _) => return drawing.hints.get(*hint).map(|hint| kit_i18n::message(&hint.text)),
+        Clicked::Selects(Hit::Terminal(hint), _) => return drawing.hints.get(*hint).map(|hint| hint_says(&hint.text)),
         Clicked::Square(port) => return crate::parts::square_says(drawing, *port),
         Clicked::Terminal(port) | Clicked::Notch(port) | Clicked::Constant(port, _) => drawing.ports.get(*port)?,
         Clicked::Open(open, true) => {
-            return hints_at(drawing, open::end_on_canvas(drawing, open), visible).next_back().map(|hint| kit_i18n::message(&hint.text));
+            return hints_at(drawing, open::end_on_canvas(drawing, open), visible).next_back().map(|hint| hint_says(&hint.text));
         }
         _ => return None,
     };
@@ -298,7 +308,7 @@ pub(crate) fn terminal_hint(drawing: &Drawing, taken: &Clicked, visible: &dyn Fn
         !port.caption.is_empty() && hint.text.strip_prefix(&port.caption).is_some_and(|rest| rest.starts_with([':', ' ']))
     };
     let at = wiring::centre(port);
-    hints_at(drawing, at, visible).rfind(of_its_name).or_else(|| hints_at(drawing, at, visible).next_back()).map(|hint| kit_i18n::message(&hint.text))
+    hints_at(drawing, at, visible).rfind(of_its_name).or_else(|| hints_at(drawing, at, visible).next_back()).map(|hint| hint_says(&hint.text))
 }
 
 /// The tooltips of the terminals shown at `at`, in units, in the order of the drawing: the arms in tabs share their place.

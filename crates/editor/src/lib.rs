@@ -4092,7 +4092,7 @@ impl Canvas {
             Some(Clicked::Notch(_)) => (None, None, frame.wire_under),
             Some(_) => (None, None, None),
         };
-        let over_a_terminal = over_a_terminal.map(|text| kit_i18n::message(&text));
+        let over_a_terminal = over_a_terminal.map(|text| lit::hint_says(&text));
         let text = bubble.or(over_a_terminal).or_else(|| input.note.clone()).or_else(|| title(node));
         let pinned = self.pinned.filter(|_| readable.is_some()).map(|(group, _)| group);
         match (text, wire) {
