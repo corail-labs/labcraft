@@ -12,17 +12,26 @@ const READING: &str = "labcraft 1\n\ntype Reading = enum { Value(f64), Missing }
 const APPLY: &str =
     "labcraft 1\n\nuse core\n\nfn apply(x: f64, m: fn(f64) -> (f64)) -> (y: f64) {\n    chosen = read_volts\n    y = core.call(chosen, x)\n}\n";
 
+const MANY: &str =
+    "labcraft 1\n\nuse core\n\nfn many(n: i32) -> (k2: i32) {\n    k2 = for i in 0..n, carry k = 0 {\n        next k = core.add(k, 1)\n    }\n}\n";
+const PICK: &str =
+    "labcraft 1\n\nfn pick(on: bool, raw: f64) -> (y: f64) {\n    y = match on {\n        true => yield raw\n        false => yield 0.0\n    }\n}\n";
+
 /// The same files in the library `meas` and in its sub-library `meas.fine`.
 fn bench() -> (Session, Arc<Memory>) {
     project(&[
         ("meas/to_volts.lcf", TO_VOLTS),
         ("meas/read_volts.lcf", READ_VOLTS),
         ("meas/apply.lcf", APPLY),
+        ("meas/many.lcf", MANY),
+        ("meas/pick.lcf", PICK),
         ("meas/Limits.lct", LIMITS),
         ("meas/Reading.lct", READING),
         ("meas/fine/to_volts.lcf", TO_VOLTS),
         ("meas/fine/read_volts.lcf", READ_VOLTS),
         ("meas/fine/apply.lcf", APPLY),
+        ("meas/fine/many.lcf", MANY),
+        ("meas/fine/pick.lcf", PICK),
         ("meas/fine/Limits.lct", LIMITS),
         ("meas/fine/Reading.lct", READING),
     ])
@@ -87,6 +96,57 @@ fn a_function_reference_to_the_library_of_the_file_is_its_short_name() {
     writes("signature.add", "apply.lcf", "default", "to_volts", &input, &both, 0);
 }
 
+/// The errors are the `next` of the carry and the `yield` of the other arm, not given yet
+/// (commands.md 6.7).
+#[test]
+fn a_constant_of_a_structure_has_its_short_name() {
+    for name in ["to_volts", "Reading.Missing"] {
+        let collected = MANY.replace("    }\n", &format!("        collect {name}\n    }}\n"));
+        let last = MANY.replace("    }\n", &format!("        last {name}\n    }}\n"));
+        let cases = [
+            (
+                "structure.add_carry",
+                json!({ "file": "many.lcf", "structure": "k2", "name": "f", "initial": name }),
+                MANY.replace("k2 = for", "k2, f = for").replace("k = 0 {", &format!("k = 0, carry f = {name} {{")),
+                1,
+            ),
+            (
+                "structure.add_collect",
+                json!({ "file": "many.lcf", "structure": "k2", "name": "f", "value": name }),
+                collected.replace("k2 = for", "k2, f = for"),
+                0,
+            ),
+            (
+                "structure.add_last",
+                json!({ "file": "many.lcf", "structure": "k2", "name": "f", "value": name }),
+                last.replace("k2 = for", "k2, f = for"),
+                0,
+            ),
+            (
+                "structure.add_yield",
+                json!({ "file": "pick.lcf", "structure": "y", "arm": "true", "name": "f", "value": name }),
+                PICK.replace("y = match", "y, f = match")
+                    .replace("yield raw", &format!("yield (raw, {name})"))
+                    .replace("yield 0.0", "yield (0.0, ?)"),
+                1,
+            ),
+        ];
+        for (command, given, expected, errors) in cases {
+            for (library, folder) in [("meas", "meas"), ("meas.fine", "meas/fine")] {
+                let (mut session, memory) = bench();
+                let mut params = given.clone();
+                let path = format!("{folder}/{}", given["file"].as_str().unwrap());
+                params["file"] = json!(path);
+                let key = if command == "structure.add_carry" { "initial" } else { "value" };
+                params[key] = json!(format!("{library}.{name}"));
+                let result = ok(&mut session, command, params);
+                assert_eq!(text(&memory, &format!("/p/{path}")), expected, "{command} {name}");
+                assert_eq!(result["summary"]["errors"], errors, "{command} {name}: {result}");
+            }
+        }
+    }
+}
+
 /// A sub-library is another library (spec 4): its names stay whole, and so do those of its parent.
 #[test]
 fn a_name_of_another_library_stays_whole_and_is_imported() {
@@ -110,4 +170,26 @@ fn a_reference_that_a_value_of_the_function_hides_is_refused() {
         assert_eq!(refused(&mut session, &Author::User, "constant.add", add).code, "params.invalid", "{value}");
     }
     assert_eq!(text(&memory, "/p/meas/read_volts.lcf"), hides);
+}
+
+#[test]
+fn a_constant_of_a_structure_that_a_value_hides_is_refused() {
+    let (many, pick) = (MANY.replace("n: i32", "n: i32, to_volts: f64"), PICK.replace("raw", "to_volts"));
+    let files = [("meas/to_volts.lcf", TO_VOLTS), ("meas/many.lcf", &many), ("meas/pick.lcf", &pick)];
+    let (mut session, memory) = project(&files);
+    for (command, key, file, structure) in [
+        ("structure.add_carry", "initial", "meas/many.lcf", "k2"),
+        ("structure.add_collect", "value", "meas/many.lcf", "k2"),
+        ("structure.add_last", "value", "meas/many.lcf", "k2"),
+        ("structure.add_yield", "value", "meas/pick.lcf", "y"),
+    ] {
+        let mut params = json!({ "file": file, "structure": structure, "name": "f" });
+        params[key] = json!("meas.to_volts");
+        if command == "structure.add_yield" {
+            params["arm"] = json!("true");
+        }
+        assert_eq!(refused(&mut session, &Author::User, command, params).code, "params.invalid", "{command}");
+    }
+    assert_eq!(text(&memory, "/p/meas/many.lcf"), many);
+    assert_eq!(text(&memory, "/p/meas/pick.lcf"), pick);
 }

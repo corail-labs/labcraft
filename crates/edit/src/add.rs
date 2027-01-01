@@ -375,22 +375,23 @@ pub(crate) fn read_constant(edit: &mut Edit, value: &str) -> Result<Operand, Edi
     Ok(operand.clone())
 }
 
+/// A constant that `read_constant` reads, a name of the library of the file written short
+/// (spec 4). Refused when a value of the function bears the short name, which it would read.
+pub(crate) fn read_short_constant(edit: &mut Edit, judge: &dyn Judge, value: &str) -> Result<Operand, EditError> {
+    let mut operand = read_constant(edit, value)?;
+    if crate::imports::shorten_operand(edit, judge, &mut operand) && crate::constant::reads_a_value(edit.body_function()?, &operand) {
+        return Err(EditError::invalid("value", format!("`{}` names something that a value of the function hides", crate::cut(value.trim()))));
+    }
+    Ok(operand)
+}
+
 /// A constant as `constant.add` and `constant.set` read it: one that `read_constant` reads, or the name of a function of
 /// the library of the file, a function reference (commands.md 9.11, spec 4: `measure = one`). One of another library is a
 /// path, which `read_constant` reads. A value of the function comes first, as `check` reads a name (a value can bear the
 /// name of a function), and keeps the refusal of `read_constant`, as does any other bare name.
 pub(crate) fn read_named_constant(edit: &mut Edit, judge: &dyn Judge, value: &str) -> Result<Operand, EditError> {
-    let refusal = match read_constant(edit, value) {
-        Ok(mut operand) => {
-            // Written short, a name of the library of the file is one that a value may bear.
-            if crate::imports::shorten_operand(edit, judge, &mut operand) && crate::constant::reads_a_value(edit.body_function()?, &operand) {
-                return Err(EditError::invalid(
-                    "value",
-                    format!("`{}` names something that a value of the function hides", crate::cut(value.trim())),
-                ));
-            }
-            return Ok(operand);
-        }
+    let refusal = match read_short_constant(edit, judge, value) {
+        Ok(operand) => return Ok(operand),
         Err(refusal) => refusal,
     };
     let text = value.trim();

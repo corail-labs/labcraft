@@ -615,7 +615,7 @@ pub(crate) fn add_yield(
         if text == labcraft_graph::HOLE {
             return Err(EditError::invalid("value", "a `yield` gives a value or a constant, never `?`: the other arms get the holes"));
         }
-        let constant = crate::add::read_constant(edit, text)?;
+        let constant = crate::add::read_short_constant(edit, judge, text)?;
         // A path that reads a value of the function (`w.v`, `x.volts`) is no constant: as `constant.set`, refused.
         if crate::constant::reads_a_value(edit.body_function()?, &constant) {
             return Err(EditError::invalid(

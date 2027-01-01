@@ -166,7 +166,7 @@ pub(crate) fn add_arm(edit: &mut Edit, judge: &dyn Judge, structure: &str, patte
     let (loc, mut statement) = structure_at(edit, structure)?;
     let kind = armed_of(&statement, structure)?;
     let mut arm = read_arm(edit, kind, patterns, "patterns")?;
-    check_duration(edit, &arm, &loc)?;
+    check_duration(edit, judge, &arm, &loc)?;
     let written = patterns_text_of(&edit.names, &arm);
     let outputs = arms_of(&mut statement, structure)?.first().map_or(0, |first| first.yields.values.len());
     let mut holes = Vec::with_capacity(outputs);
@@ -195,10 +195,10 @@ pub(crate) fn add_arm(edit: &mut Edit, judge: &dyn Judge, structure: &str, patte
 
 /// The duration of a `timeout` arm that names a value: one that the frame of the structure sees and that the structure does
 /// not make, as a wire to its `h.timeout` is judged (9.2).
-fn check_duration(edit: &mut Edit, arm: &Arm, structure: &Loc) -> Result<(), EditError> {
+fn check_duration(edit: &mut Edit, judge: &dyn Judge, arm: &Arm, structure: &Loc) -> Result<(), EditError> {
     let labcraft_graph::Pattern::Timeout { duration: Operand::Path(path), .. } = &arm.pattern else { return Ok(()) };
     let text = edit.text(path.first).to_owned();
-    operand_of(edit, &text, &structure.body, structure, "patterns").map(|_| ())
+    operand_of(edit, judge, &text, &structure.body, structure, "patterns").map(|_| ())
 }
 
 fn patterns_text_of(names: &labcraft_types::Interner, arm: &Arm) -> String {
@@ -252,7 +252,7 @@ pub(crate) fn set_patterns(
     let kind = armed_of(&statement, structure)?;
     let index = arm_named(edit, arms_of(&mut statement, structure)?, structure, arm)?;
     let new = read_arm(edit, kind, patterns, "patterns")?;
-    check_duration(edit, &new, &loc)?;
+    check_duration(edit, judge, &new, &loc)?;
     let written = patterns_text_of(&edit.names, &new);
     refuse_twice(&edit.names, arms_of(&mut statement, structure)?, &new, Some(index), structure)?;
     // What the patterns bind: a new name that a line of the arm reads from outside would be taken by the pattern (R-3); a
@@ -383,7 +383,14 @@ pub(crate) fn read_param_type(edit: &mut Edit, text: &str) -> Result<(TypeExpr, 
 /// An operand that a part reads: a value that `frame` sees, by its name, or a constant. A value that the structure at
 /// `structure` makes, or that depends on what it makes, would close a cycle (spec 5.2): `wire.cycle`, as `wire.connect`
 /// says it.
-fn operand_of(edit: &mut Edit, text: &str, frame: &[scope::Step], structure: &Loc, parameter: &'static str) -> Result<Operand, EditError> {
+fn operand_of(
+    edit: &mut Edit,
+    judge: &dyn Judge,
+    text: &str,
+    frame: &[scope::Step],
+    structure: &Loc,
+    parameter: &'static str,
+) -> Result<Operand, EditError> {
     let text = text.trim();
     if is_name(text) {
         let function = edit.body_function()?.clone();
@@ -391,7 +398,7 @@ fn operand_of(edit: &mut Edit, text: &str, frame: &[scope::Step], structure: &Lo
         refuse_cycle(edit, &function, &value, structure, parameter)?;
         return Ok(Operand::Path(Path { id: edit.id(), first: value.name, rest: Box::new([]) }));
     }
-    crate::add::read_constant(edit, text).map_err(|error| error.of(parameter))
+    crate::add::read_short_constant(edit, judge, text).map_err(|error| error.of(parameter))
 }
 
 /// `wire.cycle` for a value read by the structure at `structure` (its head, or a line of its body) that is made outside
@@ -496,7 +503,7 @@ pub(crate) fn add_carry(
     };
     let value = match initial {
         Some(text) => {
-            let value = operand_of(edit, text, &loc.body, &loc, "initial")?;
+            let value = operand_of(edit, judge, text, &loc.body, &loc, "initial")?;
             // A constant that names a library brings its `use` (commands.md 9.2); a value read, a bare name, names none.
             crate::imports::import_operand(edit, judge, &value, Some(&name), edited)?;
             value
@@ -643,7 +650,7 @@ pub(crate) fn add_gather(
     let (loc, mut statement) = structure_at(edit, structure)?;
     clauses_of(&mut statement, structure)?;
     let value = crate::wire::output_or_text(edit, judge, value, edited).map_err(|error| error.of("value"))?;
-    let collected = operand_of(edit, &value, &loc.sub(0), &loc, "value")?;
+    let collected = operand_of(edit, judge, &value, &loc.sub(0), &loc, "value")?;
     // A constant that names a library brings its `use` (commands.md 9.2); a value read, a bare name, names none.
     crate::imports::import_operand(edit, judge, &collected, name.map(str::trim), edited)?;
     let name = match name {
@@ -683,7 +690,7 @@ pub(crate) fn add_until(edit: &mut Edit, judge: &dyn Judge, structure: &str, val
         _ => return Err(EditError::invalid("structure", format!("`{}` is not a `for`", shown(structure)))),
     }
     let condition = match named {
-        Some(text) => operand_of(edit, &text, &loc.sub(0), &loc, "value")?,
+        Some(text) => operand_of(edit, judge, &text, &loc.sub(0), &loc, "value")?,
         None => Operand::Hole(edit.id()),
     };
     let line_id = edit.id();
