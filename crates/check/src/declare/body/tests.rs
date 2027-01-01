@@ -901,6 +901,60 @@ fn a_hole_is_an_input_not_wired() {
     assert_eq!(in_file("fn f(a: i32 = ?) -> (r: i32) {\n    r = a\n}"), ["LC2101", "LC3017"]);
 }
 
+/// The messages for `f.lcf`, beside a function `g` with a required input `a` and an optional input `b`.
+fn messages(text: &str) -> Vec<String> {
+    let g = "fn g(a: i32, b: i32 = 0) -> (r: i32) {\n    r = a\n}";
+    let found = diagnostics(&[("f.lcf", text), ("g.lcf", g)]);
+    assert!(found.iter().all(|diagnostic| diagnostic.code().as_str() == "LC2101"), "{found:?}");
+    found.into_iter().map(|diagnostic| diagnostic.message).collect()
+}
+
+/// Spec 5.1: the message of a hole says which place is not wired.
+#[test]
+fn a_hole_says_which_place_is_not_wired() {
+    let until = "the `until` of this loop is not wired: it takes a `bool` that says when to stop";
+    let cases: [(&str, &[&str]); 12] = [
+        ("x = loop carry n = 1 {\nnext n = n\nuntil ?\n}", &[until]),
+        ("x = for i in 0..3, carry n = 1 {\nnext n = i\nuntil ?\n}", &[until]),
+        ("x = match p {\n1, 3..=5 => yield ?\n_ => yield 1\n}", &["the arm `1, 3..=5` gives no value to the output `x`"]),
+        ("x, y = match p {\n1 => yield (1, ?)\n_ => yield (1, 2)\n}", &["the arm `1` gives no value to the output `y`"]),
+        ("_ = match p {\n1 => yield ?\n_ => yield 1\n}", &["a value of the arm `1` is not wired"]),
+        ("x = match ? {\n_ => yield 1\n}", &["the selector of this `match` is not wired"]),
+        ("x = handle ? {\n_ => yield 1\n}", &["the selector of this `handle` is not wired"]),
+        ("x = loop carry n: i32 = ? {\nnext n = n\nuntil true\n}", &["the carry `n` has no initial value"]),
+        ("x = loop carry n = 1 {\nnext n = ?\nuntil true\n}", &["the `next` of the carry `n` is not wired"]),
+        (
+            "x = loop carry n = 1 {\nnext n = match p {\n1 => yield ?\n_ => yield 1\n}\nuntil true\n}",
+            &["the arm `1` gives no value to the `next` of the carry `n`"],
+        ),
+        // `b` has a default: it is not a required input.
+        ("x = g(?, b: ?)", &["the required input `a` is not wired", "the input `b` is not wired"]),
+        ("x = [?, 1]\ny = ?", &["`?` is a hole: nothing feeds this place yet", "`?` is a hole: nothing feeds this place yet"]),
+    ];
+    for (lines, expected) in cases {
+        assert_eq!(messages(&format!("fn f(p: i32) -> () {{\n{lines}\n}}")), expected, "{lines}");
+    }
+}
+
+/// Spec 6.5: the two places of an `events` that a hole can leave empty.
+#[test]
+fn a_hole_in_an_events_says_which_place_is_not_wired() {
+    let text = "fn f(stop: element bool) -> (halt: bool) {\n    halt = events {\n        stop => yield ?\n        \
+                timeout ? => yield true\n    }\n}";
+    let expected = ["the arm `stop` gives no value to the output `halt`", "the `timeout` of this `events` has no duration"];
+    assert_eq!(messages(text), expected);
+}
+
+/// The text of a long arm is cut, so that the message still names the output.
+#[test]
+fn a_hole_in_a_long_arm_still_names_the_output() {
+    let patterns = (100..200).map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
+    let found = messages(&format!("fn f(p: i32) -> () {{\nx = match p {{\n{patterns} => yield ?\n_ => yield 1\n}}\n}}"));
+    let [message] = found.as_slice() else { panic!("{found:?}") };
+    assert!(message.starts_with("the arm `100, 101, "), "{message}");
+    assert!(message.ends_with("\u{2026}` gives no value to the output `x`"), "{message}");
+}
+
 /// Spec 5.1: a hole belongs in a body; in an argument of `extern` or of an element of the panel it is `LC2101` too.
 #[test]
 fn a_hole_outside_a_body_is_an_error() {

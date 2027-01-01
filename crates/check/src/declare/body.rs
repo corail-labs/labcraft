@@ -10,7 +10,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use labcraft_format::write_line;
+use labcraft_format::{write_line, write_pattern};
 use labcraft_graph::{
     Arg, Arm, Binding, Body, Call, Clause, ClauseKind, Constant, Decl, Events, For, ForIn, Function, Id, IntBound, Loop, Numeral, NumeralKind,
     Operand, OrderRef, PanelDirection, Path, Pattern, Rhs, Signature, Statement, StatementKind, StructLit, Target as Line, TypeExpr, UnitExpr,
@@ -916,7 +916,10 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
         match &statement.kind {
             StatementKind::Binding { targets, value } => self.walk_rhs(targets.len(), value, statement.id),
             StatementKind::Call(call) => self.walk_call(call, None),
-            StatementKind::Gather(_, value) | StatementKind::Until(value) => self.value_operand(value),
+            StatementKind::Gather(_, value) => self.value_operand(value),
+            StatementKind::Until(value) => {
+                self.value_in_place(value, |_| "the `until` of this loop is not wired: it takes a `bool` that says when to stop".to_owned())
+            }
         }
         for value in self.writing_stack.drain(writing_mark..) {
             self.writing.remove(&value);
@@ -946,7 +949,8 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
         match rhs {
             Rhs::Call(call) => self.walk_call(call, Some((targets, id))),
             Rhs::Match(branching) | Rhs::Handle(branching) => {
-                self.value_operand(&branching.selector);
+                let keyword = if matches!(rhs, Rhs::Match(_)) { "match" } else { "handle" };
+                self.value_in_place(&branching.selector, |_| format!("the selector of this `{keyword}` is not wired"));
                 self.walk_arms(&branching.arms, targets, id);
             }
             Rhs::Events(events) => {
@@ -960,7 +964,11 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                 self.judge_targets(id, targets, 1, "a struct construction");
             }
             Rhs::Operand(operand) => {
-                self.value_operand(operand);
+                if let Some([Line::Next(_, name)]) = self.statement.map(targets_of) {
+                    self.value_in_place(operand, |walk| format!("the `next` of the carry `{}` is not wired", cut_text(walk.text(*name))));
+                } else {
+                    self.value_operand(operand);
+                }
                 self.judge_targets(id, targets, 1, "one value");
             }
         }
@@ -1035,8 +1043,8 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
             if !arm.body.statements.is_empty() {
                 self.line = Some((arm.yields.id, arm.yields.comments.before.len()));
             }
-            for value in &arm.yields.values {
-                self.value_operand(value);
+            for (index, value) in arm.yields.values.iter().enumerate() {
+                self.value_in_place(value, |walk| walk.yield_hole(arm, index));
             }
             self.line = around;
             self.leave(mark);
@@ -1051,6 +1059,37 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
         {
             self.judge_targets(id, targets, first, "this structure");
         }
+    }
+
+    /// What a hole in the `yield` of an arm says: the arm, and the target that the value goes to.
+    fn yield_hole(&self, arm: &Arm, index: usize) -> String {
+        let arm = self.arm_text(arm);
+        match self.statement.and_then(|statement| targets_of(statement).get(index)) {
+            Some(Line::Name(_, name)) => {
+                format!("the arm `{arm}` gives no value to the output `{}`", cut_text(self.text(*name)))
+            }
+            Some(Line::Next(_, name)) => {
+                format!("the arm `{arm}` gives no value to the `next` of the carry `{}`", cut_text(self.text(*name)))
+            }
+            Some(Line::Skip(_)) | None => format!("a value of the arm `{arm}` is not wired"),
+        }
+    }
+
+    /// The patterns of an arm as the text writes them, stopped early: the message still has to name the output.
+    fn arm_text(&self, arm: &Arm) -> String {
+        const LIMIT: usize = 60;
+        let mut text = String::new();
+        for pattern in arm.patterns() {
+            if !text.is_empty() {
+                text.push_str(", ");
+            }
+            if text.len() >= LIMIT {
+                text.push('\u{2026}');
+                break;
+            }
+            text.push_str(&write_pattern(pattern, self.names(), LIMIT - text.len()));
+        }
+        text
     }
 
     fn walk_pattern(&mut self, pattern: &'a Pattern) {
@@ -1080,7 +1119,9 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                 self.source(source);
                 self.bind_optional(binding.as_ref());
             }
-            Pattern::Timeout { duration, .. } => self.value_operand(duration),
+            Pattern::Timeout { duration, .. } => {
+                self.value_in_place(duration, |_| "the `timeout` of this `events` has no duration".to_owned());
+            }
         }
     }
 
@@ -1139,7 +1180,7 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                     }
                 }
                 ClauseKind::Carry(carry) => {
-                    self.value_operand(&carry.value);
+                    self.value_in_place(&carry.value, |walk| format!("the carry `{}` has no initial value", cut_text(walk.text(carry.name))));
                     if let Some(ty) = &carry.ty {
                         let ty = self.written_type(ty, carry.id);
                         self.resolved.set(carry.id, Meaning::Type(ty));
@@ -1594,7 +1635,18 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
         }
     }
 
-    /// `?`: a place that nothing feeds yet (spec 5.1), an error as an input not wired is.
+    /// The value of a place that the message of a hole can name.
+    fn value_in_place(&mut self, operand: &'a Operand, message: impl FnOnce(&Self) -> String) {
+        if let Operand::Hole(id) = operand {
+            let message = message(self);
+            self.say(Code::Lc2101, message, *id);
+        } else {
+            self.value_operand(operand);
+        }
+    }
+
+    /// `?`: a place that nothing feeds yet (spec 5.1), an error as an input not wired is. A place with a name
+    /// says it with [`Self::value_in_place`].
     fn hole(&mut self, id: Id) {
         self.say(Code::Lc2101, "`?` is a hole: nothing feeds this place yet".to_owned(), id);
     }
@@ -2081,10 +2133,17 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
         }
     }
 
+    /// What a hole in an argument says: for a required parameter, the message of [`Self::judge_missing`].
+    fn argument_hole(&self, position: u32, callable: &Callable) -> String {
+        let name = callable.params.get(position as usize).map_or("", |(name, _)| self.text(*name));
+        let required = if callable.required.binary_search(&position).is_ok() { "required " } else { "" };
+        format!("the {required}input `{}` is not wired", cut_text(name))
+    }
+
     fn argument(&mut self, position: u32, callable: &Callable, value: &'a Operand) {
         let kind = callable.params.get(position as usize).map_or(ParamKind::Value, |(_, kind)| *kind);
         match kind {
-            ParamKind::Value => self.value_operand(value),
+            ParamKind::Value => self.value_in_place(value, |walk| walk.argument_hole(position, callable)),
             ParamKind::Unit => match value {
                 Operand::Bracket(id, unit) => {
                     self.resolved.set(*id, Meaning::Unit);
@@ -2096,7 +2155,10 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                 Operand::Path(path) => self.resolved.set(path.id, Meaning::Category),
                 other => self.say(Code::Lc3001, "this parameter takes an error category, such as `io.timeout`".to_owned(), other.id()),
             },
-            ParamKind::Element if callable.written => self.element_argument(value),
+            ParamKind::Element if callable.written => match value {
+                Operand::Hole(_) => self.value_in_place(value, |walk| walk.argument_hole(position, callable)),
+                _ => self.element_argument(value),
+            },
             ParamKind::Element => match value {
                 Operand::Path(path) => self.panel_element(path),
                 other => self.say(Code::Lc3001, "this parameter takes the name of a panel element".to_owned(), other.id()),
@@ -2117,7 +2179,6 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                     self.resolved.set(path.id, meaning);
                 }
             }
-            Operand::Hole(id) => self.hole(*id),
             // A literal: what it holds is read as anywhere else.
             other => self.value_operand(other),
         }
