@@ -128,6 +128,11 @@ fn opened(folder: Folder, function: Option<&str>) -> (Supervisor, Worker) {
     (supervisor, worker)
 }
 
+/// What the page must say, in English.
+fn english(supervisor: &Supervisor) -> Vec<String> {
+    supervisor.notices().iter().map(|notice| notice.english()).collect()
+}
+
 /// #1009: the settings go to the page and come back whole, why those of the project do not read too.
 #[test]
 fn the_settings_of_the_session_cross_whole() {
@@ -198,15 +203,15 @@ fn a_folder_opens_on_the_function_asked_for_when_it_has_it() {
         let (mut supervisor, mut worker) = (Supervisor::new(String::new()), Worker::default());
         let actions = supervisor.open(folder(), asked.map(str::to_owned));
         // Nothing is drawn before the worker answers, whatever was asked, and nothing is said yet.
-        assert!(shown(&supervisor).main.drawing.is_none() && supervisor.busy() && supervisor.notices().is_empty());
+        assert!(shown(&supervisor).main.drawing.is_none() && supervisor.busy() && english(&supervisor).is_empty());
         drive(&mut supervisor, &mut worker, actions);
         assert_eq!((shown_function(&supervisor).as_deref(), drawn_function(&supervisor).as_deref()), (Some(expected), Some(expected)), "{asked:?}");
         let said: &[&str] = if asked == Some("gamma") { &["`bench` has no function `gamma`: here is `alpha`"] } else { &[] };
-        assert_eq!(supervisor.notices(), said, "{asked:?}");
+        assert_eq!(english(&supervisor), said, "{asked:?}");
         command(&mut supervisor, &mut worker, "view.show_function", json!({ "function": "beta" })).unwrap();
-        assert!(supervisor.notices().is_empty(), "{asked:?}: said until another function is shown");
+        assert!(english(&supervisor).is_empty(), "{asked:?}: said until another function is shown");
         command(&mut supervisor, &mut worker, "view.show_function", json!({ "function": "alpha" })).unwrap();
-        assert!(supervisor.notices().is_empty(), "{asked:?}: and not again");
+        assert!(english(&supervisor).is_empty(), "{asked:?}: and not again");
     }
 }
 
@@ -217,7 +222,7 @@ fn a_function_asked_for_that_traps_is_its_own_fault() {
     poison(&["beta"]);
     let (supervisor, worker) = opened(folder(), Some("beta"));
     assert_eq!((shown_function(&supervisor).as_deref(), shown(&supervisor).main.drawing.is_none(), worker.started), (Some("beta"), true, 2));
-    let notices = supervisor.notices();
+    let notices = english(&supervisor);
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert!(notices.iter().all(|notice| notice.starts_with("LC0099: drawing `beta`")), "{notices:?}");
 }
@@ -228,7 +233,7 @@ fn a_function_missing_and_the_first_that_traps_are_both_said() {
     poison(&["alpha"]);
     let (supervisor, _) = opened(folder(), Some("gamma"));
     assert_eq!(shown_function(&supervisor).as_deref(), Some("alpha"));
-    let notices = supervisor.notices();
+    let notices = english(&supervisor);
     assert_eq!(notices.len(), 2, "{notices:?}");
     assert!(notices.iter().any(|notice| notice.starts_with("LC0099: drawing `alpha`")), "{notices:?}");
     assert!(notices.iter().any(|notice| notice == "`bench` has no function `gamma`: here is `alpha`"), "{notices:?}");
@@ -248,11 +253,11 @@ fn a_drawing_that_traps_keeps_its_last_drawing_and_is_not_drawn_again() {
     assert_eq!(view.main.function.as_deref(), Some("beta"));
     assert_eq!(drawn_function(&supervisor).as_deref(), Some("beta"), "its last drawing");
     assert!(view.main.kept);
-    assert!(supervisor.notices().iter().any(|notice| notice.starts_with("LC0099: drawing `beta`")), "{:?}", supervisor.notices());
+    assert!(english(&supervisor).iter().any(|notice| notice.starts_with("LC0099: drawing `beta`")), "{:?}", english(&supervisor));
     // The new worker never draws it: shown again, it does not trap.
     command(&mut supervisor, &mut worker, "view.show_function", json!({ "function": "alpha" })).unwrap();
     assert_eq!(shown_function(&supervisor).as_deref(), Some("alpha"));
-    assert!(supervisor.notices().is_empty());
+    assert!(english(&supervisor).is_empty());
     command(&mut supervisor, &mut worker, "view.show_function", json!({ "function": "beta" })).unwrap();
     assert_eq!((worker.started, drawn_function(&supervisor).as_deref()), (2, Some("beta")));
     // New files: forgotten.
@@ -260,7 +265,7 @@ fn a_drawing_that_traps_keeps_its_last_drawing_and_is_not_drawn_again() {
     let actions = supervisor.open(folder(), None);
     drive(&mut supervisor, &mut worker, actions);
     command(&mut supervisor, &mut worker, "view.show_function", json!({ "function": "beta" })).unwrap();
-    assert!(supervisor.notices().is_empty());
+    assert!(english(&supervisor).is_empty());
 }
 
 #[test]
@@ -271,7 +276,7 @@ fn a_first_function_that_traps_is_its_own_fault_not_the_folders() {
     assert_eq!(worker.started, 2);
     assert_eq!(shown_function(&supervisor).as_deref(), Some("alpha"));
     assert!(shown(&supervisor).main.drawing.is_none() && !supervisor.busy());
-    assert!(supervisor.notices().iter().any(|notice| notice.starts_with("LC0099: drawing `alpha`")), "{:?}", supervisor.notices());
+    assert!(english(&supervisor).iter().any(|notice| notice.starts_with("LC0099: drawing `alpha`")), "{:?}", english(&supervisor));
     command(&mut supervisor, &mut worker, "view.show_function", json!({ "function": "beta" })).unwrap();
     assert_eq!(drawn_function(&supervisor).as_deref(), Some("beta"));
 }
@@ -284,18 +289,18 @@ fn a_folder_that_traps_twice_shows_lc0099_until_another_is_opened() {
     let actions = supervisor.trap();
     drive(&mut supervisor, &mut worker, actions);
     assert_eq!(worker.started, 2);
-    assert!(supervisor.notices().is_empty());
+    assert!(english(&supervisor).is_empty());
     let actions = supervisor.trap();
     drive(&mut supervisor, &mut worker, actions);
     assert_eq!(worker.started, 2, "no third worker");
-    assert!(supervisor.notices().iter().any(|notice| notice.starts_with("LC0099: this project")), "{:?}", supervisor.notices());
+    assert!(english(&supervisor).iter().any(|notice| notice.starts_with("LC0099: this project")), "{:?}", english(&supervisor));
     let refused = command(&mut supervisor, &mut worker, "view.show_function", json!({ "function": "beta" })).unwrap_err();
     assert_eq!(refused.code, "command.not_enabled");
     assert!(!supervisor.busy());
     let actions = supervisor.open(folder(), None);
     drive(&mut supervisor, &mut worker, actions);
     assert_eq!(worker.started, 3);
-    assert!(supervisor.notices().is_empty() && shown(&supervisor).main.drawing.is_some());
+    assert!(english(&supervisor).is_empty() && shown(&supervisor).main.drawing.is_some());
 }
 
 #[test]
@@ -314,7 +319,7 @@ fn a_trap_restarts_the_worker_on_the_same_files_and_the_function_shown() {
     assert_eq!(view.main.function.as_deref(), Some("beta"), "the function shown before");
     assert!(view.standard_everywhere, "the preference");
     assert_eq!(view.settings.user.get("appearance.block_fill"), Some(&json!("neutral")), "set before the trap");
-    assert!(supervisor.notices().is_empty() && view.main.drawing.is_some());
+    assert!(english(&supervisor).is_empty() && view.main.drawing.is_some());
 }
 
 /// A file written in the session is in the copy of the page: a worker that traps after it opens the file as it was
@@ -358,10 +363,10 @@ fn a_worker_that_does_not_load_is_said_and_not_blamed_on_the_folder() {
     assert!(supervisor.command("view.show_function", json!({ "function": "beta" }), sender).is_empty(), "it waits for the worker");
     assert!(supervisor.trapped().is_empty(), "not started again");
     assert!(!supervisor.busy());
-    assert_eq!(supervisor.notices(), ["the worker of the session could not start: it stopped before it listened"]);
+    assert_eq!(english(&supervisor), ["the worker of the session could not start: it stopped before it listened"]);
     assert_eq!(reply.take().unwrap().unwrap_err().code, "command.not_enabled", "what waited fails");
     assert_eq!(supervisor.open(folder(), None), [Action::Start], "another folder tries again");
-    assert!(supervisor.notices().is_empty());
+    assert!(english(&supervisor).is_empty());
 }
 
 #[test]
@@ -370,7 +375,7 @@ fn a_failure_goes_to_its_reply_with_its_code() {
     let (mut supervisor, mut worker) = opened(folder(), None);
     let failed = command(&mut supervisor, &mut worker, "view.show_function", json!({ "function": "nowhere" })).unwrap_err();
     assert_eq!(failed.code, "params.invalid", "{failed:?}");
-    assert!(supervisor.notices().is_empty(), "the window says it, not the page");
+    assert!(english(&supervisor).is_empty(), "the window says it, not the page");
     assert_eq!(shown(&supervisor).functions.len(), 2, "the listing stays when an answer has none");
 }
 
@@ -443,7 +448,7 @@ fn a_trap_after_edits_is_not_the_second_of_the_files_opened() {
     let actions = supervisor.trap();
     drive(&mut supervisor, &mut worker, actions);
     assert_eq!(worker.started, 3, "started again");
-    assert!(supervisor.notices().is_empty(), "{:?}", supervisor.notices());
+    assert!(english(&supervisor).is_empty(), "{:?}", english(&supervisor));
     assert!(command(&mut supervisor, &mut worker, "view.show_function", json!({ "function": "gamma" })).is_ok());
 }
 
@@ -505,7 +510,7 @@ fn a_write_whose_drawing_traps_is_kept() {
     let beta = supervisor.folder().unwrap().files.iter().find(|file| file.path == "beta.lcf").cloned().unwrap();
     assert_eq!(beta.bytes, text.as_bytes());
     assert!(supervisor.edited());
-    assert!(supervisor.notices().iter().any(|notice| notice.starts_with("LC0099: drawing `beta`")), "{:?}", supervisor.notices());
+    assert!(english(&supervisor).iter().any(|notice| notice.starts_with("LC0099: drawing `beta`")), "{:?}", english(&supervisor));
 }
 
 /// A failure of the page is said until a message succeeds.
@@ -515,9 +520,9 @@ fn a_failure_of_the_page_is_said_until_a_message_succeeds() {
     let (mut supervisor, mut worker) = opened(folder(), None);
     let unread = FromWorker::Answer(Box::new(crate::protocol::Answer::failed("params.invalid", "unreadable".to_owned())));
     supervisor.received(&encode(&unread).unwrap());
-    assert_eq!(supervisor.notices(), ["params.invalid: unreadable"]);
+    assert_eq!(english(&supervisor), ["params.invalid: unreadable"]);
     command(&mut supervisor, &mut worker, "view.show_function", json!({ "function": "beta" })).unwrap();
-    assert!(supervisor.notices().is_empty());
+    assert!(english(&supervisor).is_empty());
 }
 
 /// A trap restarts the worker with the detached windows (ide.md 9): each comes back with its function, and one whose
@@ -544,7 +549,7 @@ fn a_trap_restarts_the_worker_with_the_detached_windows() {
     command(&mut supervisor, &mut worker, "view.set_standard_view", json!({ "on": true })).ok();
     let view = shown(&supervisor);
     assert!(view.is_detached("beta"), "{:?}", view.opened);
-    let notices = supervisor.notices();
+    let notices = english(&supervisor);
     assert!(notices.iter().any(|notice| notice.starts_with("LC0099: drawing `beta`")), "{notices:?}");
 }
 
@@ -569,12 +574,12 @@ fn a_download_gives_its_zip_and_a_trap_while_zipping_keeps_the_files() {
     assert!(matches!(actions.as_slice(), [Action::Send(_)]));
     let actions = supervisor.trapped();
     let why = supervisor.take_download().unwrap().unwrap_err();
-    assert!(why.contains("LC0099"), "{why}");
+    assert!(why.english().contains("LC0099"), "{why}");
     drive(&mut supervisor, &mut worker, actions);
     assert_eq!(worker.started, 2);
     let alpha = supervisor.folder().and_then(|folder| folder.files.iter().find(|file| file.path == "alpha.lcf")).unwrap();
     assert_eq!(alpha.bytes, text.as_bytes(), "the files stay");
-    assert!(supervisor.notices().is_empty(), "{:?}", supervisor.notices());
+    assert!(english(&supervisor).is_empty(), "{:?}", english(&supervisor));
     let actions = supervisor.download(Stamp::default());
     drive(&mut supervisor, &mut worker, actions);
     assert!(supervisor.take_download().is_some_and(|zip| zip.is_ok()));
@@ -600,7 +605,7 @@ fn a_download_after_two_traps_gives_the_files_the_page_holds() {
         let actions = supervisor.trap();
         drive(&mut supervisor, &mut worker, actions);
     }
-    assert!(supervisor.notices().iter().any(|notice| notice.contains("LC0099") && notice.contains("`Download` still saves")));
+    assert!(english(&supervisor).iter().any(|notice| notice.contains("LC0099") && notice.contains("`Download` still saves")));
     assert!(supervisor.download(Stamp::default()).is_empty(), "no worker is asked");
     assert_eq!(supervisor.take_download(), Some(Ok(of_the_worker)));
     let held: Vec<&str> = supervisor.folder().unwrap().files.iter().map(|file| file.path.as_str()).collect();
@@ -632,7 +637,7 @@ fn a_download_that_meets_the_last_trap_is_written_or_said() {
     assert!(matches!(supervisor.download(Stamp::default()).as_slice(), [Action::Send(_)]));
     assert!(supervisor.trapped().is_empty(), "no third worker");
     let why = supervisor.take_download().unwrap().unwrap_err();
-    assert!(why.contains("LC0099") && why.contains("ask again"), "{why}");
+    assert!(why.english().contains("LC0099") && why.english().contains("ask again"), "{why}");
     supervisor.download(Stamp::default());
     assert!(supervisor.take_download().is_some_and(|zip| zip.is_ok()));
 
@@ -640,8 +645,8 @@ fn a_download_that_meets_the_last_trap_is_written_or_said() {
     command(&mut supervisor, &mut worker, "file.delete", json!({ "path": "beta.lcf" })).unwrap();
     assert!(matches!(supervisor.trap().as_slice(), [Action::Send(_)]));
     assert_eq!(supervisor.trapped(), [Action::Start]);
-    supervisor.not_started("no WASM");
-    assert_eq!(supervisor.notices(), ["the worker of the session could not start: no WASM; `Download` still saves its files"]);
+    supervisor.not_started(Said::as_it_is("no WASM".to_owned()));
+    assert_eq!(english(&supervisor), ["the worker of the session could not start: no WASM; `Download` still saves its files"]);
     supervisor.download(Stamp::default());
     assert!(supervisor.take_download().is_some_and(|zip| zip.is_ok()));
 }
@@ -684,7 +689,7 @@ fn a_second_download_meanwhile_is_said() {
     assert!(matches!(first.as_slice(), [Action::Send(_)]));
     assert!(supervisor.download(Stamp::default()).is_empty(), "nothing more is sent");
     let why = supervisor.take_download().unwrap().unwrap_err();
-    assert!(why.starts_with("Download: ") && why.contains("being written"), "{why}");
+    assert!(why.english().starts_with("Download: ") && why.english().contains("being written"), "{why}");
     drive(&mut supervisor, &mut worker, first);
     assert!(supervisor.take_download().is_some_and(|zip| zip.is_ok()));
     assert_eq!(supervisor.take_download(), None);
@@ -700,11 +705,11 @@ fn a_download_lost_to_another_folder_or_to_an_unread_answer_is_said() {
     let actions = supervisor.open(folder(), None);
     assert_eq!(actions, [Action::Start]);
     let why = supervisor.take_download().unwrap().unwrap_err();
-    assert!(why.starts_with("Download: ") && why.contains("another folder"), "{why}");
+    assert!(why.english().starts_with("Download: ") && why.english().contains("another folder"), "{why}");
     let (mut supervisor, _worker) = opened(folder(), None);
     assert!(matches!(supervisor.download(Stamp::default()).as_slice(), [Action::Send(_)]));
     supervisor.received(b"\xff not postcard");
     let why = supervisor.take_download().unwrap().unwrap_err();
-    assert!(why.starts_with("Download: "), "{why}");
+    assert!(why.english().starts_with("Download: "), "{why}");
     assert!(!supervisor.busy());
 }

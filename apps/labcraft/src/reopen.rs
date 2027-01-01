@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+use kit_i18n::says;
+
 use crate::args::{self, Asked, Options};
 use crate::install;
 
@@ -59,17 +61,17 @@ impl Finish {
 /// it, waits for its end, then opens LabCraft again with `options`; but for a window that runs as an administrator, whose
 /// rights that copy would have: it starts `msiexec` itself, and nothing opens again. So it does where the copy cannot be
 /// written or started, as under a policy that refuses the programs of the temporary folder: the update counts more. It blocks: off the thread of the window.
-pub fn hand_over(msi: &Path, options: Options) -> Result<(), String> {
+pub fn hand_over(msi: &Path, options: Options) -> Result<(), kit_i18n::Said> {
     if is_administrator() {
         return installer(msi).map(drop);
     }
-    let exe = std::env::current_exe().map_err(|error| format!("this program is not found ({error})"))?;
-    let folder = msi.parent().ok_or("the installer is in no folder")?;
-    let copy = folder.join(exe.file_name().ok_or("this program has no name")?);
+    let exe = std::env::current_exe().map_err(|error| says!("this program is not found ({error})", error = error.to_string()))?;
+    let folder = msi.parent().ok_or_else(|| says!("the installer is in no folder"))?;
+    let copy = folder.join(exe.file_name().ok_or_else(|| says!("this program has no name"))?);
     match std::fs::copy(&exe, &copy) {
         Ok(_) => {}
         Err(error) if error.raw_os_error() == Some(SHARING_VIOLATION) => {
-            return Err("another window of LabCraft is installing this update".to_owned());
+            return Err(says!("another window of LabCraft is installing this update"));
         }
         Err(_) => return installer(msi).map(drop),
     }
@@ -84,23 +86,23 @@ pub fn hand_over(msi: &Path, options: Options) -> Result<(), String> {
 }
 
 /// Reads the line that the copy says.
-fn started(mut copy: Child) -> Result<(), String> {
+fn started(mut copy: Child) -> Result<(), kit_i18n::Said> {
     let mut line = String::new();
     if let Some(output) = copy.stdout.take() {
         let _ = std::io::BufReader::new(output).read_line(&mut line);
     }
     match line.trim() {
         STARTED => Ok(()),
-        "" => Err("the program that waits for the installer stopped".to_owned()),
-        why => Err(why.to_owned()),
+        "" => Err(says!("the program that waits for the installer stopped")),
+        why => Err(kit_i18n::Said::message(why.to_owned())),
     }
 }
 
 /// Starts `msiexec` on `msi`.
-fn installer(msi: &Path) -> Result<Child, String> {
+fn installer(msi: &Path) -> Result<Child, kit_i18n::Said> {
     let mut command = install::msiexec(msi);
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    command.spawn().map_err(|error| format!("the Windows Installer cannot start ({error})"))
+    command.spawn().map_err(|error| says!("the Windows Installer cannot start ({error})", error = error.to_string()))
 }
 
 /// The work of the copy: whether it did all of it.
@@ -109,7 +111,7 @@ pub fn finish(finish: &Finish) -> bool {
     let mut installer = match installer(&finish.msi) {
         Ok(installer) => installer,
         Err(why) => {
-            let _ = writeln!(out, "{why}");
+            let _ = writeln!(out, "{}", why.english());
             return false;
         }
     };
@@ -168,9 +170,9 @@ fn exited(_: u32, _: Duration) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Said {
     /// A line of the window: nothing went wrong.
-    Line(String),
+    Line(kit_i18n::Said),
     /// Why the update stopped, for its dialog.
-    Stopped(String),
+    Stopped(kit_i18n::Said),
 }
 
 /// What the exit `code` of Windows Installer says to the user of `version`, the one that opened again; `logs`: the folder
@@ -178,13 +180,15 @@ pub enum Said {
 pub fn said(code: i32, version: &str, logs: &Path) -> Option<Said> {
     match code {
         0 => None,
-        1602 => Some(Said::Line(format!("The update was cancelled: this is still LabCraft {version}"))),
+        1602 => Some(Said::Line(says!("The update was cancelled: this is still LabCraft {version}", version))),
         // Installed, but a file in use is replaced when the computer restarts.
-        1641 | 3010 => Some(Said::Line("Restart the computer to finish the update of LabCraft".to_owned())),
-        1618 => Some(Said::Stopped("Windows is installing another program: wait for its end, then try again".to_owned())),
-        code => Some(Said::Stopped(format!(
-            "the Windows Installer ended with the error {code}, and this is still LabCraft {version}; its log is under {}",
-            logs.display()
+        1641 | 3010 => Some(Said::Line(says!("Restart the computer to finish the update of LabCraft"))),
+        1618 => Some(Said::Stopped(says!("Windows is installing another program: wait for its end, then try again"))),
+        code => Some(Said::Stopped(says!(
+            "the Windows Installer ended with the error {code}, and this is still LabCraft {version}; its log is under {logs}",
+            code,
+            version,
+            logs = logs.display(),
         ))),
     }
 }
@@ -276,18 +280,26 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
+    /// Which of the two is said, and its English.
+    fn english(said: Option<Said>) -> Option<(&'static str, String)> {
+        said.map(|said| match said {
+            Said::Line(line) => ("line", line.english()),
+            Said::Stopped(why) => ("stopped", why.english()),
+        })
+    }
+
     /// The codes are those of Windows Installer (learn.microsoft.com, "MsiExec.exe and InstMsi.exe error messages").
     #[test]
     fn the_end_of_the_installer_is_said_unless_it_installed() {
         let logs = Path::new("LOGS");
         assert_eq!(said(0, "0.9.0", logs), None);
-        assert_eq!(said(1602, "0.9.0", logs), Some(Said::Line("The update was cancelled: this is still LabCraft 0.9.0".to_owned())));
-        let restart = Some(Said::Line("Restart the computer to finish the update of LabCraft".to_owned()));
-        assert_eq!((said(3010, "0.9.0", logs), said(1641, "0.9.0", logs)), (restart.clone(), restart));
+        assert_eq!(english(said(1602, "0.9.0", logs)), Some(("line", "The update was cancelled: this is still LabCraft 0.9.0".to_owned())));
+        let restart = Some(("line", "Restart the computer to finish the update of LabCraft".to_owned()));
+        assert_eq!((english(said(3010, "0.9.0", logs)), english(said(1641, "0.9.0", logs))), (restart.clone(), restart));
         let busy = "Windows is installing another program: wait for its end, then try again";
-        assert_eq!(said(1618, "0.9.0", logs), Some(Said::Stopped(busy.to_owned())));
+        assert_eq!(english(said(1618, "0.9.0", logs)), Some(("stopped", busy.to_owned())));
         let failed = "the Windows Installer ended with the error 1603, and this is still LabCraft 0.9.0; its log is under LOGS";
-        assert_eq!(said(1603, "0.9.0", logs), Some(Said::Stopped(failed.to_owned())));
+        assert_eq!(english(said(1603, "0.9.0", logs)), Some(("stopped", failed.to_owned())));
     }
 
     #[cfg(windows)]
@@ -315,8 +327,9 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_window_closes_only_when_the_copy_says_that_the_installer_runs() {
-        assert_eq!(started(shell("echo started").spawn().unwrap()), Ok(()));
-        assert_eq!(started(shell("echo the Windows Installer cannot start").spawn().unwrap()), Err("the Windows Installer cannot start".to_owned()));
-        assert_eq!(started(shell("exit 1").spawn().unwrap()), Err("the program that waits for the installer stopped".to_owned()));
+        let started = |script: &str| super::started(shell(script).spawn().unwrap()).map_err(|why| why.english());
+        assert_eq!(started("echo started"), Ok(()));
+        assert_eq!(started("echo the Windows Installer cannot start"), Err("the Windows Installer cannot start".to_owned()));
+        assert_eq!(started("exit 1"), Err("the program that waits for the installer stopped".to_owned()));
     }
 }

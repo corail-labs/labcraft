@@ -4,6 +4,8 @@
 //! with a function alone, [`DEFAULT_FOLDER`]; with a folder alone, [`DEFAULT_FUNCTION`] in [`DEFAULT_FOLDER`]. What the address says reaches the window only as a bundled folder or a function name of
 //! [`MAX_FUNCTION`] bytes at most: an address is anyone's to write.
 
+use kit_i18n::{Said, says};
+
 /// The folder that the page opens without `?folder=`.
 pub const DEFAULT_FOLDER: &str = "examples";
 /// The function that the page shows in [`DEFAULT_FOLDER`] without `?fn=`: a measure checked against its limits.
@@ -42,7 +44,7 @@ pub struct Link {
 pub struct Opening<'a> {
     pub folder: &'a str,
     pub function: Option<String>,
-    pub notice: Option<String>,
+    pub notice: Option<Said>,
 }
 
 impl Link {
@@ -77,7 +79,7 @@ impl Link {
         let named = self.folder.as_deref();
         let found = bundled.iter().find(|name| **name == named.unwrap_or(DEFAULT_FOLDER));
         let folder = found.or_else(|| bundled.iter().find(|name| **name == DEFAULT_FOLDER)).or(bundled.first())?;
-        let notice = (named.is_some() && found.is_none()).then(|| format!("the page bundles no folder of that name: here is `{folder}`"));
+        let notice = (named.is_some() && found.is_none()).then(|| says!("the page bundles no folder of that name: here is `{folder}`", folder));
         let function = self.function.clone().or_else(|| default_function(folder));
         Some(Opening { folder, function, notice })
     }
@@ -201,10 +203,10 @@ mod tests {
         assert_eq!(opening("?folder=docs/rfc"), Some(Opening { folder: "docs/rfc", function: None, notice: None }));
         assert_eq!(opening("?folder=docs/rfc&fn=count_to"), Some(Opening { folder: "docs/rfc", function: some("count_to"), notice: None }));
         // A folder that is not bundled: the examples, said without repeating what the address wrote.
-        let notice = some("the page bundles no folder of that name: here is `examples`");
+        let notice = Some(says!("the page bundles no folder of that name: here is `{folder}`", folder = "examples"));
         assert_eq!(opening("?folder=nowhere&fn=x"), Some(Opening { folder: "examples", function: some("x"), notice: notice.clone() }));
         assert_eq!(opening("?folder=nowhere"), Some(Opening { folder: "examples", function: some(DEFAULT_FUNCTION), notice }));
-        let notice = some("the page bundles no folder of that name: here is `docs/rfc`");
+        let notice = Some(says!("the page bundles no folder of that name: here is `{folder}`", folder = "docs/rfc"));
         assert_eq!(Link::parse("?folder=nowhere").resolve(&["docs/rfc"]), Some(Opening { folder: "docs/rfc", function: None, notice }));
         assert_eq!(Link::parse("").resolve(&[]), None);
     }

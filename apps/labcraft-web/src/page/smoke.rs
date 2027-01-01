@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use js_sys::Uint8Array;
+use kit_i18n::Said;
 use labcraft_diagram::Drawing;
 use labcraft_ide::keys::DOWNLOAD;
 use labcraft_ide::{Host as _, Prefs, Reply};
@@ -116,7 +117,7 @@ pub(super) struct Editing {
     undone: usize,
     redone: usize,
     /// The zip and the name the page saves it under.
-    zip: Option<(Result<Vec<u8>, String>, String)>,
+    zip: Option<(Result<Vec<u8>, Said>, String)>,
     /// What to press at the next frame: Z for undo and Y for redo, with Ctrl; a letter of a name, then Escape.
     press: Option<Press>,
     /// The letter of [`Step::Typed`] was typed.
@@ -211,7 +212,7 @@ impl Page {
 
     /// The zip of a download and the name the page saves it under, when the test waits for it; else it goes back to the
     /// page.
-    pub(super) fn smoke_takes(&mut self, zip: Result<Vec<u8>, String>, name: &str) -> Option<Result<Vec<u8>, String>> {
+    pub(super) fn smoke_takes(&mut self, zip: Result<Vec<u8>, Said>, name: &str) -> Option<Result<Vec<u8>, Said>> {
         match &mut self.smoke {
             Some(Smoke::Editing(editing)) if editing.step == Step::Download => {
                 editing.zip = Some((zip, name.to_owned()));
@@ -374,7 +375,7 @@ impl Page {
             }
             Step::Download => match editing.zip.take() {
                 None => {}
-                Some((Err(why), _)) => return fail(&format!("{}; then {why}", editing.said)),
+                Some((Err(why), _)) => return fail(&format!("{}; then {}", editing.said, why.english())),
                 Some((Ok(zip), name)) => {
                     if !LEAVING_LOSES.with(std::cell::Cell::get) {
                         return fail(&format!("{}; then leaving the page lost nothing before the zip", editing.said));

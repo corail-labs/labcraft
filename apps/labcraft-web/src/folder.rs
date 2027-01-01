@@ -8,6 +8,7 @@
 
 use std::path::Path;
 
+use kit_i18n::{Said, says};
 use labcraft_engine::walk::{BOUNDS, MANIFEST, has_program_extension};
 use labcraft_types::Limits;
 
@@ -86,17 +87,18 @@ pub fn plan(files: &[String], folders: &[String]) -> Plan {
 
 /// Why the page refuses what was dropped or chosen, when it holds no program file to read and a zip: the page opens a
 /// folder, not a zip, which the user unzips first.
-pub fn only_a_zip(files: &[String], plan: &Plan) -> Option<String> {
+pub fn only_a_zip(files: &[String], plan: &Plan) -> Option<Said> {
     if !plan.read.is_empty() {
         return None;
     }
     let zip = files.iter().find(|path| Path::new(path).extension().is_some_and(|extension| extension.eq_ignore_ascii_case("zip")))?;
-    Some(format!("`{zip}` is a zip, and the web page opens a folder only: unzip it, then drop the folder or choose it with Open folder"))
+    Some(says!("`{zip}` is a zip, and the web page opens a folder only: unzip it, then drop the folder or choose it with Open folder", zip))
 }
 
 /// Why the page leaves out [`CONFIG`] of `size` bytes, if it does: over [`MAX_CONFIG`].
-pub fn config_too_large(size: u64) -> Option<String> {
-    (size > MAX_CONFIG).then(|| format!("`{CONFIG}` holds {size} bytes, over {} MiB: its settings are left out", MAX_CONFIG >> 20))
+pub fn config_too_large(size: u64) -> Option<Said> {
+    (size > MAX_CONFIG)
+        .then(|| says!("`{file}` holds {size} bytes, over {limit} MiB: its settings are left out", file = CONFIG, size, limit = MAX_CONFIG >> 20))
 }
 
 /// The entries of the zip of what the page holds, as [`archive`](crate::archive) counts them: the files, and the folders
@@ -118,12 +120,13 @@ pub fn entries(files: &[String], folders: &[String]) -> usize {
 
 /// Why the page refuses a folder that a zip without zip64 could not hold, which `Download` could then not save: what
 /// the desktop app opens in place.
-pub fn too_many(files: &[String], folders: &[String]) -> Option<String> {
+pub fn too_many(files: &[String], folders: &[String]) -> Option<Said> {
     let count = entries(files, folders);
     (count > crate::archive::MAX_ENTRIES).then(|| {
-        format!(
-            "This folder has {count} entries; the web page holds at most {}, which a zip can hold. Open it in the desktop app.",
-            crate::archive::MAX_ENTRIES
+        says!(
+            "This folder has {count} entries; the web page holds at most {most}, which a zip can hold. Open it in the desktop app.",
+            count,
+            most = crate::archive::MAX_ENTRIES,
         )
     })
 }
@@ -149,8 +152,8 @@ impl Budget {
     }
 
     /// What the page must say, if it stopped reading.
-    pub fn notice(&self) -> Option<String> {
-        self.spent.then(|| format!("the program files of the folder pass {} MiB: the viewer read the first ones only", MAX_READ >> 20))
+    pub fn notice(&self) -> Option<Said> {
+        self.spent.then(|| says!("the program files of the folder pass {limit} MiB: the viewer read the first ones only", limit = MAX_READ >> 20))
     }
 }
 
@@ -209,14 +212,14 @@ mod tests {
         assert_eq!(super::plan(&paths(&["a.lcf"]), &[]).config, None);
         assert!(lists(".labcraft") && !lists(".labcraft/journal") && !lists(".git"));
         assert_eq!(config_too_large(MAX_CONFIG), None);
-        assert!(config_too_large(MAX_CONFIG + 1).is_some_and(|why| why.contains("1 MiB") && why.contains(CONFIG)));
+        assert!(config_too_large(MAX_CONFIG + 1).map(|why| why.english()).is_some_and(|why| why.contains("1 MiB") && why.contains(CONFIG)));
     }
 
     /// A zip alone is refused with what to do; a zip beside program files is not the matter of the page.
     #[test]
     fn a_zip_dropped_alone_is_refused_with_what_to_do() {
         let zip = paths(&["examples.ZIP"]);
-        let refused = only_a_zip(&zip, &plan(&zip, &[])).unwrap();
+        let refused = only_a_zip(&zip, &plan(&zip, &[])).unwrap().english();
         assert!(refused.contains("`examples.ZIP`") && refused.contains("unzip it"), "{refused}");
         let beside = paths(&["a.lcf", "old.zip"]);
         assert_eq!(only_a_zip(&beside, &plan(&beside, &[])), None);
@@ -231,7 +234,7 @@ mod tests {
         let at_most = crate::archive::MAX_ENTRIES;
         let files: Vec<String> = (0..at_most - 1).map(|index| format!("f{index}.lcf")).collect();
         assert_eq!(too_many(&files, &paths(&["empty"])), None, "at the limit");
-        let refused = too_many(&files, &paths(&["empty", "other"])).unwrap();
+        let refused = too_many(&files, &paths(&["empty", "other"])).unwrap().english();
         assert!(refused.contains(&format!("{} entries", at_most + 1)) && refused.contains("desktop app"), "{refused}");
     }
 
@@ -264,7 +267,7 @@ mod tests {
             count += 1;
         }
         assert_eq!(count, MAX_READ / max);
-        assert!(budget.notice().is_some_and(|why| why.contains("64 MiB")));
+        assert!(budget.notice().is_some_and(|why| why.english().contains("64 MiB")));
         assert_eq!(budget.take(1), None, "nothing more once spent");
     }
 }

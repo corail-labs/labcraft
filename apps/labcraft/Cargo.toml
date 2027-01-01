@@ -23,6 +23,7 @@ eframe = { workspace = true }
 egui = { workspace = true }
 labcraft-cli = { workspace = true }
 labcraft-diagram = { workspace = true }
+kit-i18n = { workspace = true }
 kit-shell = { workspace = true }
 labcraft-editor = { workspace = true }
 labcraft-engine = { workspace = true }

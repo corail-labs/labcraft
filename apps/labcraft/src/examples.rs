@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use craft_atomic::RenameRetry;
+use kit_i18n::{Said, says};
 use labcraft_cli::disk::Disk;
 use labcraft_engine::CommandError;
 use labcraft_ide::catalog::{EXAMPLES_FOLDER, EXAMPLES_MARK, Folder};
@@ -69,10 +70,10 @@ pub struct OwnCopy {
 /// What fails is said to the user, who then chooses a folder.
 ///
 /// It is copied beside its place, then renamed, so that a copy cut in the middle is never taken for a whole one.
-pub fn own_copy(example: &Folder, documents: Option<&Path>) -> Result<OwnCopy, String> {
-    let name = example.name;
+pub fn own_copy(example: &Folder, documents: Option<&Path>) -> Result<OwnCopy, Said> {
+    let name = Said::kept_english(example.name);
     let Some(documents) = documents else {
-        return Err(format!("{name}: no folder of documents was found, so choose an empty folder for the copy"));
+        return Err(says!("{name}: no folder of documents was found, so choose an empty folder for the copy", name));
     };
     let last = example.folder.rsplit('/').next().unwrap_or(example.folder);
     let place = format!("{last} {}", labcraft_ide::VERSION);
@@ -81,16 +82,18 @@ pub fn own_copy(example: &Folder, documents: Option<&Path>) -> Result<OwnCopy, S
     if is_copy_of(example, &folder) {
         return Ok(OwnCopy { folder, made: false });
     }
-    let failed = |why: String| format!("{name}: {why}. Choose an empty folder for the copy");
+    let failed = |why: Said| says!("{name}: {why}. Choose an empty folder for the copy", name = &name, why);
     if !is_free(&folder) {
-        return Err(failed(format!("{} is there, and is no copy that LabCraft made", folder.display())));
+        return Err(failed(says!("{folder} is there, and is no copy that LabCraft made", folder = folder.display())));
     }
     // What an earlier copy left is not taken away: another window can be writing it.
     let names = (1..=99).map(|at| parent.join(format!("{place}.unfinished-{}-{at}", std::process::id())));
     let Some(unfinished) = names.into_iter().find(|name| std::fs::symlink_metadata(name).is_err()) else {
-        return Err(failed(format!("{} holds too many unfinished copies", parent.display())));
+        return Err(failed(says!("{folder} holds too many unfinished copies", folder = parent.display())));
     };
-    let made = copy(example, &unfinished).map_err(|error| error.message).and_then(|()| put(example, &unfinished, &folder));
+    let made = copy(example, &unfinished)
+        .map_err(|error| Said::message(error.message))
+        .and_then(|()| put(example, &unfinished, &folder).map_err(Said::as_it_is));
     // Gone already when it took its place.
     let _ = std::fs::remove_dir_all(&unfinished);
     made.map(|made| OwnCopy { folder, made }).map_err(failed)
@@ -266,7 +269,7 @@ mod tests {
         std::fs::create_dir_all(&place).unwrap();
         std::fs::write(place.join("notes.txt"), "mine").unwrap();
         let why = own_copy(&FOLDERS[0], Some(&documents.0)).unwrap_err();
-        assert!(why.contains("Choose an empty folder"), "{why}");
+        assert!(why.english().contains("Choose an empty folder"), "{why}");
         assert_eq!(std::fs::read_dir(&place).unwrap().count(), 1);
         assert_eq!(documents.held().len(), 1, "no copy is left beside it");
         std::fs::remove_file(place.join("notes.txt")).unwrap();
@@ -281,7 +284,7 @@ mod tests {
         std::fs::write(&closed, "").unwrap();
         for documents in [None, Some(closed.as_path())] {
             let why = own_copy(&FOLDERS[0], documents).unwrap_err();
-            assert!(why.contains("hoose an empty folder"), "{why}");
+            assert!(why.english().contains("hoose an empty folder"), "{why}");
         }
     }
 }

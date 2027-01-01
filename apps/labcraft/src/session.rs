@@ -9,6 +9,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use kit_i18n::{Said, says};
 use labcraft_cli::disk::Disk;
 use labcraft_diagram::style::Style;
 use labcraft_engine::view::OpenTabs;
@@ -34,7 +35,7 @@ pub const TRACE_POLL: Duration = Duration::from_secs(1);
 pub struct Session {
     engine: labcraft_engine::Session,
     folder: PathBuf,
-    notices: Vec<String>,
+    notices: Vec<Said>,
     /// Where the watcher sends the changes it sees: the thread of the session.
     changes: Option<Sender<Message>>,
     watching: Option<Watching>,
@@ -44,7 +45,7 @@ pub struct Session {
     style: Arc<Style>,
     style_path: Option<PathBuf>,
     style_watching: Option<notify::RecommendedWatcher>,
-    style_notice: Option<String>,
+    style_notice: Option<Said>,
     /// The agent whose editing command waits the longest for the end of a gesture, which the status bar names.
     waiting: Option<String>,
 }
@@ -116,13 +117,13 @@ impl Session {
         if let Some(changes) = &self.changes {
             match crate::style_file::watch(&path, changes.clone()) {
                 Ok(watcher) => self.style_watching = Some(watcher),
-                Err(problem) => notices.push(format!("{problem}: the values are read only once")),
+                Err(problem) => notices.push(says!("{problem}: the values are read only once", problem)),
             }
         }
         self.style_path = Some(path);
         self.style_changed();
         notices.extend(self.style_notice.take());
-        self.style_notice = (!notices.is_empty()).then(|| notices.join("; "));
+        self.style_notice = notices.into_iter().reduce(|first, next| says!("{first}; {next}", first, next));
     }
 
     /// The file of `--style` changed: reads it again, and draws again with its values when they are taken and differ.
@@ -155,7 +156,7 @@ impl Session {
     /// The problems that last (ide.md 2): a folder that is not watched, and what is wrong with the file of `--style`.
     fn notices(&self) -> Vec<Notice> {
         let folder = self.notices.iter().cloned().chain(self.linked.notices()).map(Notice::from);
-        let style = self.style_path.iter().zip(&self.style_notice).map(|(path, notice)| Notice::open_file(notice, path.clone()));
+        let style = self.style_path.iter().zip(&self.style_notice).map(|(path, notice)| Notice::open_file(notice.clone(), path.clone()));
         folder.chain(style).collect()
     }
 
@@ -564,7 +565,10 @@ pub fn write_first_function(folder: &Path, lib_paths: Vec<PathBuf>) -> Result<()
 /// there and watch all of it.
 pub fn not_too_wide(folder: &Path) -> Result<(), CommandError> {
     match labcraft_cli::mcp::too_wide_folder(folder) {
-        Some(why) => Err(CommandError::of("path.invalid", "folder", format!("{} {why}: open the folder of a project", folder.display()))),
+        Some(why) => {
+            let said = says!("{folder} {why}: open the folder of a project", folder = folder.display(), why);
+            Err(CommandError::of("path.invalid", "folder", said.english()))
+        }
         None => Ok(()),
     }
 }
@@ -574,7 +578,8 @@ pub fn make_new_folder(folder: &Path) -> Result<(), CommandError> {
     if let Ok(mut entries) = std::fs::read_dir(folder)
         && entries.next().is_some()
     {
-        return Err(CommandError::of("path.exists", "folder", format!("{} is not empty: a new project needs an empty folder", folder.display())));
+        let said = says!("{folder} is not empty: a new project needs an empty folder", folder = folder.display());
+        return Err(CommandError::of("path.exists", "folder", said.english()));
     }
     std::fs::create_dir_all(folder).map_err(|error| CommandError::of("path.invalid", "folder", format!("{}: {error}", folder.display())))
 }

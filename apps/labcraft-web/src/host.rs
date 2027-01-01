@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+use kit_i18n::says;
 use labcraft_diagram::Drawing;
 use labcraft_engine::view::{self, Published, Shown};
 use labcraft_engine::{CommandError, Config, Memory, Session, Still};
@@ -98,7 +99,7 @@ impl Host {
 
     /// The zip of the files of the session, as the session holds them, not as the page last heard.
     fn download(&self, stamp: Stamp) -> Result<Vec<u8>, CommandError> {
-        let Some(memory) = &self.memory else { return Err(CommandError::new("command.not_enabled", "open a project first")) };
+        let Some(memory) = &self.memory else { return Err(CommandError::new("command.not_enabled", says!("open a project first").english())) };
         zip_of(memory, stamp).map_err(|refused| CommandError::new(refused.code, refused.message))
     }
 
@@ -155,7 +156,7 @@ impl Host {
     fn execute(&mut self, id: &str, params: &Value) -> Result<Value, CommandError> {
         match &mut self.session {
             Some(session) => session.execute(id, params),
-            None => Err(CommandError::new("command.not_enabled", format!("`{id}` waits for a folder: open one first"))),
+            None => Err(CommandError::new("command.not_enabled", says!("`{id}` waits for a folder: open one first", id).english())),
         }
     }
 

@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, SystemTime};
 
+use kit_i18n::{Said, says};
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use labcraft_engine::walk::MANIFEST;
@@ -88,7 +89,7 @@ pub fn changes_a_drawing(kind: &EventKind, path: &Path) -> bool {
 
 /// Watches each of `paths`, sending [`Message::Changed`] for each change of a program file; the notice says which
 /// paths are looked at every second instead, and why.
-pub fn watch(paths: &[PathBuf], changes: Sender<Message>) -> (Watching, Option<String>) {
+pub fn watch(paths: &[PathBuf], changes: Sender<Message>) -> (Watching, Option<Said>) {
     let mut watchers = Vec::new();
     let mut refused: Vec<(PathBuf, String)> = Vec::new();
     for path in paths {
@@ -122,8 +123,8 @@ pub fn watch(paths: &[PathBuf], changes: Sender<Message>) -> (Watching, Option<S
         changed
     });
     let notice = match &look {
-        Ok(_) => format!("cannot watch {}: looking at its files every second", said.join(", ")),
-        Err(error) => format!("cannot watch {}, nor look at its files: {error}", said.join(", ")),
+        Ok(_) => says!("cannot watch {folders}: looking at its files every second", folders = said.join(", ")),
+        Err(error) => says!("cannot watch {folders}, nor look at its files: {error}", folders = said.join(", "), error = error.to_string()),
     };
     (Watching { _watchers: watchers, _look: look.ok() }, Some(notice))
 }

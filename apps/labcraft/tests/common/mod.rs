@@ -34,7 +34,7 @@ impl Drop for Folder {
 
 /// The problems that last, one after the other.
 pub fn said(snapshot: &labcraft_ide::Snapshot) -> String {
-    snapshot.notices.iter().map(|notice| notice.text.as_str()).collect::<Vec<_>>().join("; ")
+    snapshot.notices.iter().map(|notice| notice.text.english()).collect::<Vec<_>>().join("; ")
 }
 
 /// The session of a project on its thread, opened on `function`, or on its first one.
@@ -61,9 +61,9 @@ pub fn follow(session: &Handle, running: &mut Running, mut each: impl FnMut(&Run
     let start = Instant::now();
     loop {
         match running.follow(session, start.elapsed().as_secs_f64()) {
-            Heard::Ended(outcome) => return Ok(outcome.said),
+            Heard::Ended(outcome) => return Ok(outcome.said.english()),
             Heard::Going => std::thread::sleep(Duration::from_millis(5)),
-            Heard::Failed(message) => return Err(message),
+            Heard::Failed(message) => return Err(message.english()),
         }
         each(running, start.elapsed());
         assert!(start.elapsed() < Duration::from_secs(60), "the run never ended");

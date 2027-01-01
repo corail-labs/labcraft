@@ -42,6 +42,7 @@ use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use kit_i18n::{Said, counts, says};
 use labcraft_cli::attach;
 use labcraft_engine::consent::Desk;
 use labcraft_engine::registry::{self, Effect};
@@ -667,7 +668,7 @@ fn command_label(id: &str, params: &Value) -> String {
         "commands.execute" => params.get("id").and_then(Value::as_str).unwrap_or(id),
         "commands.batch" => {
             let count = params.get("commands").and_then(Value::as_array).map_or(0, Vec::len);
-            return format!("Make {count} edits at once");
+            return counts!(count, "Make {n} edits at once", "Make {n} edits at once").english();
         }
         other => other,
     };
@@ -832,16 +833,17 @@ struct Serving {
 impl Channel {
     /// Opens the channel of the project at `root` (canonical), whose session `session` runs: none when there is no
     /// folder for the channel ([`attach::folder`]); why it cannot open otherwise. `served`: what the session serves.
-    pub fn open(root: &Path, session: Sender<Message>, served: Served, agents: Arc<Agents>) -> Result<Option<Channel>, String> {
+    pub fn open(root: &Path, session: Sender<Message>, served: Served, agents: Arc<Agents>) -> Result<Option<Channel>, Said> {
         let Some(folder) = attach::folder() else { return Ok(None) };
         Channel::open_in(&folder, root, session, served, agents).map(Some)
     }
 
     /// As [`Channel::open`], its file in `folder`: for the tests.
-    pub fn open_in(folder: &Path, root: &Path, session: Sender<Message>, served: Served, agents: Arc<Agents>) -> Result<Channel, String> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|error| format!("the channel of the agents: {error}"))?;
-        let port = listener.local_addr().map_err(|error| error.to_string())?.port();
-        let published = attach::publish(folder, root, port)?;
+    pub fn open_in(folder: &Path, root: &Path, session: Sender<Message>, served: Served, agents: Arc<Agents>) -> Result<Channel, Said> {
+        let listener =
+            TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|error| says!("the channel of the agents: {error}", error = error.to_string()))?;
+        let port = listener.local_addr().map_err(|error| Said::as_it_is(error.to_string()))?.port();
+        let published = attach::publish(folder, root, port).map_err(Said::message)?;
         // The runs of the agents ask the window (io.md 4): the session is given the desk as its consent.
         let _ = session.send(Message::Consent(agents.desk.clone()));
         let serving =
@@ -852,7 +854,7 @@ impl Channel {
         let accepting = std::thread::Builder::new()
             .name("labcraft-agents".to_owned())
             .spawn(move || accept(&listener, &closed, &held, &serving))
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| Said::as_it_is(error.to_string()))?;
         Ok(Channel { agents, published, port, closing, streams, accepting: Some(accepting) })
     }
 

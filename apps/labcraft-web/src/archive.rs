@@ -10,6 +10,7 @@ use std::io::Write as _;
 
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
+use kit_i18n::says;
 
 /// Bit 11 of the flags: the name is UTF-8.
 const UTF8: u16 = 1 << 11;
@@ -97,7 +98,7 @@ fn small(value: usize, what: &str) -> Result<u32, Refused> {
 }
 
 fn too_large(what: &str) -> Refused {
-    Refused::too_large(format!("{what} passes the 4 GiB of a zip without zip64, which LabCraft does not write"))
+    Refused::too_large(says!("{what} passes the 4 GiB of a zip without zip64, which LabCraft does not write", what).english())
 }
 
 /// What the central directory keeps of an entry.
@@ -115,7 +116,12 @@ struct Written {
 /// The zip of `entries`, in their order, each changed at `stamp`; or why it cannot be written.
 pub fn write(entries: &[Entry], stamp: Stamp) -> Result<Vec<u8>, Refused> {
     if entries.len() > MAX_ENTRIES {
-        let message = format!("the project holds {} files and folders, more than the {MAX_ENTRIES} of a zip without zip64", entries.len());
+        let said = says!(
+            "the project holds {count} files and folders, more than the {most} of a zip without zip64",
+            count = entries.len(),
+            most = MAX_ENTRIES,
+        );
+        let message = said.english();
         return Err(Refused::too_large(message));
     }
     let (time, date) = stamp.dos();
@@ -127,11 +133,14 @@ pub fn write(entries: &[Entry], stamp: Stamp) -> Result<Vec<u8>, Refused> {
             Entry::Folder(path) => (path.as_str(), [].as_slice(), FOLDER_ATTRIBUTES),
         };
         if !plain(shown) {
-            return Err(Refused::path(format!("`{shown}` cannot name an entry of a zip: a path from the project, with `/`")));
+            let said = says!("`{path}` cannot name an entry of a zip: a path from the project, with `/`", path = shown);
+            return Err(Refused::path(said.english()));
         }
         // A folder is named with a `/` at its end.
         let name = if matches!(entry, Entry::Folder(_)) { format!("{shown}/") } else { shown.to_owned() }.into_bytes();
-        let Ok(name_length) = u16::try_from(name.len()) else { return Err(Refused::path(format!("the path `{shown}` is too long for a zip"))) };
+        let Ok(name_length) = u16::try_from(name.len()) else {
+            return Err(Refused::path(says!("the path `{path}` is too long for a zip", path = shown).english()));
+        };
         let size = small(bytes.len(), &format!("`{shown}`"))?;
         let deflated = if bytes.is_empty() { None } else { Some(deflate(bytes)?).filter(|deflated| deflated.len() < bytes.len()) };
         let (method, data) = match &deflated {

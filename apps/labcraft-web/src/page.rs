@@ -15,6 +15,7 @@ mod smoke;
 use craft_ui_contract::fonts::{Family, FontRef, I18nScripts, UiFonts};
 use egui::FontData;
 use js_sys::Uint8Array;
+use kit_i18n::{Said, says, tf, tl};
 use labcraft_engine::settings;
 use labcraft_ide::{Host, Ide, Outward, Prefs, StartList};
 use serde_json::{Map, Value, json};
@@ -84,9 +85,10 @@ pub fn start() {
             // `index.html` says it in `#loading`, which stops waiting.
             (Err(error), Some(loading)) => {
                 let _ = loading.set_attribute("data-failed", "");
-                loading.set_text_content(Some(&format!(
-                    "LabCraft could not start: {}. It needs a browser with WebGPU or WebGL2. LabCraft on GitHub: {REPOSITORY}",
-                    js(error)
+                loading.set_text_content(Some(&tf!(
+                    "LabCraft could not start: {why}. It needs a browser with WebGPU or WebGL2. LabCraft on GitHub: {address}",
+                    why = js(error),
+                    address = REPOSITORY
                 )));
             }
             _ => {}
@@ -109,8 +111,8 @@ enum Incoming {
     /// From the worker of this number.
     Worker(u64, FromWorker),
     /// A folder read, and why its walk stopped, if it did.
-    Folder(Folder, Option<String>),
-    Failed(String),
+    Folder(Folder, Option<Said>),
+    Failed(Said),
 }
 
 enum FromWorker {
@@ -134,8 +136,8 @@ impl Inbox {
         std::mem::take(&mut *self.queue.borrow_mut())
     }
 
-    fn unreadable(&self, path: &str, why: String) {
-        self.push(Incoming::Failed(format!("`{path}` could not be read: {why}")));
+    fn unreadable(&self, path: &str, why: Said) {
+        self.push(Incoming::Failed(says!("`{path}` could not be read: {why}", path, why)));
     }
 }
 
@@ -181,7 +183,7 @@ fn guard_leaving() {
     let listener = Closure::<dyn FnMut(web_sys::BeforeUnloadEvent)>::new(|event: web_sys::BeforeUnloadEvent| {
         if LEAVING_LOSES.with(std::cell::Cell::get) {
             event.prevent_default();
-            event.set_return_value("The changes to this project are lost: the page holds it in memory.");
+            event.set_return_value(tl!("The changes to this project are lost: the page holds it in memory."));
         }
     });
     let _ = window.add_event_listener_with_callback("beforeunload", listener.as_ref().unchecked_ref());
@@ -205,7 +207,7 @@ impl Page {
             inbox,
             running: None,
             started: 0,
-            start: StartList { recent: Vec::new(), examples: labcraft_ide::catalog::folders(true), problem: None, in_memory: true },
+            start: StartList { recent: Vec::new(), examples: true, problem: None, in_memory: true },
             bundled: None,
             written: None,
             backend,
@@ -246,12 +248,12 @@ impl Page {
             return true;
         }
         let name = self.shared.supervisor.borrow().folder_name().unwrap_or_default().to_owned();
-        let question = format!("Open another project? The changes to `{name}` are lost: the page holds one project, in memory.");
+        let question = tf!("Open another project? The changes to `{name}` are lost: the page holds one project, in memory.", name);
         web_sys::window().and_then(|window| window.confirm_with_message(&question).ok()).unwrap_or(false)
     }
 
     /// A project of the developer's (`bundled`: `None`) or a bundled folder, on `function` when it has it.
-    fn open(&mut self, folder: Folder, bundled: Option<&'static str>, notice: Option<String>, function: Option<String>) {
+    fn open(&mut self, folder: Folder, bundled: Option<&'static str>, notice: Option<Said>, function: Option<String>) {
         self.bundled = bundled;
         self.start.problem = None;
         if let Some(notice) = notice {
@@ -275,15 +277,15 @@ impl Page {
                         self.started += 1;
                         match spawn(self.started, &self.inbox) {
                             Ok(running) => self.running = Some(running),
-                            Err(error) => self.shared.with(|supervisor| supervisor.not_started(&error)),
+                            Err(error) => self.shared.with(|supervisor| supervisor.not_started(Said::as_it_is(error))),
                         }
                     }
                     Action::Send(bytes) => {
                         if let Some(running) = &self.running {
                             let array = Uint8Array::from(bytes.as_slice());
                             if let Err(error) = running.worker.post_message_with_transfer(&array, &js_sys::Array::of1(&array.buffer())) {
-                                let why = format!("it could not be reached: {}", js(error));
-                                self.shared.with(|supervisor| supervisor.not_started(&why));
+                                let why = says!("it could not be reached: {error}", error = js(error));
+                                self.shared.with(|supervisor| supervisor.not_started(why));
                             }
                         }
                     }
@@ -314,7 +316,7 @@ impl Page {
     }
 
     /// A problem, on the start page when no project is open.
-    fn say(&mut self, problem: String) {
+    fn say(&mut self, problem: Said) {
         if self.has_project() {
             self.ide.say(problem);
         } else {
@@ -354,9 +356,7 @@ impl Page {
             Outward::OpenLink(link) => ctx.open_url(egui::OpenUrl::new_tab(link)),
             // No problem of the page has a file of the disk.
             Outward::OpenFile(_) => {}
-            Outward::OpenTrace(_) => {
-                self.say("A trace comes from a run, which the web page cannot make: runs need the desktop app (D-22)".to_owned())
-            }
+            Outward::OpenTrace(_) => self.say(says!("A trace comes from a run, which the web page cannot make: runs need the desktop app (D-22)")),
             // Greyed on the page (`catalog::EXPORT_IN_MEMORY`).
             Outward::ExportDiagram(..) => {}
             // The page shows nothing of AI (ide.md 8), and never offers it.
@@ -374,10 +374,10 @@ impl Page {
     }
 
     /// The zip of a download, or why there is none: saved as `NAME.zip`, else said.
-    fn downloaded(&mut self, zip: Result<Vec<u8>, String>) {
+    fn downloaded(&mut self, zip: Result<Vec<u8>, Said>) {
         let name = archive::file_name(self.shared.supervisor.borrow().folder_name().unwrap_or_default());
         let Some(zip) = self.smoke_takes(zip, &name) else { return };
-        let saved = zip.and_then(|bytes| save(&name, &bytes).map_err(|why| format!("Download: `{name}` could not be saved: {why}")));
+        let saved = zip.and_then(|bytes| save(&name, &bytes).map_err(|why| says!("Download: `{name}` could not be saved: {why}", name = &name, why)));
         if saved.is_ok() {
             // Leaving the page loses nothing now, until the files change.
             self.shared.supervisor.borrow_mut().mark_saved();
@@ -552,19 +552,20 @@ fn now() -> archive::Stamp {
 }
 
 /// Saves `bytes` as the file `name`, as the browser saves what a link downloads.
-fn save(name: &str, bytes: &[u8]) -> Result<(), String> {
-    let window = web_sys::window().ok_or_else(|| "the page has no window".to_owned())?;
-    let document = window.document().ok_or_else(|| "the page has no document".to_owned())?;
+fn save(name: &str, bytes: &[u8]) -> Result<(), Said> {
+    let failed = |error| Said::as_it_is(js(error));
+    let window = web_sys::window().ok_or_else(|| says!("the page has no window"))?;
+    let document = window.document().ok_or_else(|| says!("the page has no document"))?;
     let options = web_sys::BlobPropertyBag::new();
     options.set_type("application/zip");
     let parts = js_sys::Array::of1(&Uint8Array::from(bytes));
-    let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options).map_err(js)?;
-    let url = web_sys::Url::create_object_url_with_blob(&blob).map_err(js)?;
-    let link = document.create_element("a").map_err(js)?.dyn_into::<web_sys::HtmlAnchorElement>().map_err(|_| "no link".to_owned())?;
+    let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options).map_err(failed)?;
+    let url = web_sys::Url::create_object_url_with_blob(&blob).map_err(failed)?;
+    let link = document.create_element("a").map_err(failed)?.dyn_into::<web_sys::HtmlAnchorElement>().map_err(|_| says!("no link"))?;
     link.set_href(&url);
     link.set_download(name);
-    let body = document.body().ok_or_else(|| "the page has no body".to_owned())?;
-    body.append_child(&link).map_err(js)?;
+    let body = document.body().ok_or_else(|| says!("the page has no body"))?;
+    body.append_child(&link).map_err(failed)?;
     link.click();
     link.remove();
     // The download took the address when it started; it goes a minute later.
@@ -582,14 +583,15 @@ enum Found {
 }
 
 impl Found {
-    async fn file(self) -> Result<web_sys::File, String> {
+    async fn file(self) -> Result<web_sys::File, Said> {
         match self {
             Found::File(file) => Ok(file),
             Found::Entry(entry) => {
                 let promise = js_sys::Promise::new(&mut |resolve: js_sys::Function, reject: js_sys::Function| {
                     entry.file_with_callback_and_callback(&resolve, &reject);
                 });
-                JsFuture::from(promise).await.map_err(js)?.dyn_into::<web_sys::File>().map_err(|_| "not a file".to_owned())
+                let found = JsFuture::from(promise).await.map_err(|error| Said::as_it_is(js(error)))?;
+                found.dyn_into::<web_sys::File>().map_err(|_| says!("not a file"))
             }
         }
     }
@@ -601,7 +603,7 @@ struct Listed {
     name: String,
     files: Vec<(String, Found)>,
     folders: Vec<String>,
-    stopped: Option<String>,
+    stopped: Option<Said>,
 }
 
 /// Reads the files of a folder that [`folder::plan`] keeps, and opens it.
@@ -637,19 +639,20 @@ async fn read_folder(listed: Listed, inbox: Inbox) {
                         files.push(File { path, bytes });
                         None
                     }
-                    Err(why) => Some(format!("`{path}` could not be read ({why}): its settings are left out")),
+                    Err(why) => Some(says!("`{path}` could not be read ({why}): its settings are left out", path = &path, why)),
                 },
             },
-            Err(why) => Some(format!("`{path}` could not be read ({why}): its settings are left out")),
+            Err(why) => Some(says!("`{path}` could not be read ({why}): its settings are left out", path = &path, why)),
         };
     }
     let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
     if let Some(why) = folder::too_many(&paths, &plan.folders) {
         return inbox.push(Incoming::Failed(why));
     }
-    let notice = [listed.stopped, budget.notice(), config].into_iter().flatten().collect::<Vec<_>>().join("; ");
+    let notices = [listed.stopped, budget.notice(), config].into_iter().flatten();
+    let notice = notices.reduce(|first, next| says!("{first}; {next}", first, next));
     let folder = Folder { name: listed.name, files, folders: plan.folders };
-    inbox.push(Incoming::Folder(folder, (!notice.is_empty()).then_some(notice)));
+    inbox.push(Incoming::Folder(folder, notice));
 }
 
 /// The dialog of the browser that chooses a folder: its files come with their paths, the name of the folder first.
@@ -663,7 +666,7 @@ fn pick_folder(inbox: &Inbox) {
     let to = inbox.clone();
     let on_change = Closure::once_into_js(move || match chosen.files() {
         Some(files) => spawn_local(read_folder(chosen_files(&files), to)),
-        None => to.push(Incoming::Failed("no folder was chosen".to_owned())),
+        None => to.push(Incoming::Failed(says!("no folder was chosen"))),
     });
     input.set_onchange(Some(on_change.unchecked_ref()));
     input.click();
@@ -716,7 +719,7 @@ fn listen_to_drops(inbox: &Inbox) {
 
 /// What was dropped, as a walk of the browser lists it: hidden folders left out, a folder deeper than a walk of `engine`
 /// goes listed without what it holds, and [`folder::MAX_LISTED`] files and folders at most.
-async fn dropped_files(roots: Vec<FileSystemEntry>) -> Result<Listed, (String, String)> {
+async fn dropped_files(roots: Vec<FileSystemEntry>) -> Result<Listed, (String, Said)> {
     let mut listed = Listed { name: "dropped".to_owned(), files: Vec::new(), folders: Vec::new(), stopped: None };
     let mut pending: Vec<(FileSystemDirectoryEntry, String)> = Vec::new();
     match roots.as_slice() {
@@ -740,7 +743,8 @@ async fn dropped_files(roots: Vec<FileSystemEntry>) -> Result<Listed, (String, S
             }
             for value in batch.iter() {
                 if listed.files.len() + listed.folders.len() >= folder::MAX_LISTED {
-                    listed.stopped = Some(format!("the folder holds more than {} files and folders: the page reads no further", folder::MAX_LISTED));
+                    let limit = folder::MAX_LISTED;
+                    listed.stopped = Some(says!("the folder holds more than {limit} files and folders: the page reads no further", limit));
                     return Ok(listed);
                 }
                 take(value.unchecked_into(), &prefix, &mut pending, &mut listed);
@@ -763,18 +767,20 @@ fn take(entry: FileSystemEntry, prefix: &str, pending: &mut Vec<(FileSystemDirec
     }
 }
 
-async fn read_entries(reader: &FileSystemDirectoryReader) -> Result<js_sys::Array, String> {
+async fn read_entries(reader: &FileSystemDirectoryReader) -> Result<js_sys::Array, Said> {
     let promise = js_sys::Promise::new(&mut |resolve: js_sys::Function, reject: js_sys::Function| {
         if let Err(error) = reader.read_entries_with_callback_and_callback(&resolve, &reject) {
             let _ = reject.call1(&JsValue::NULL, &error);
         }
     });
-    JsFuture::from(promise).await.map_err(js)?.dyn_into::<js_sys::Array>().map_err(|_| "not a list of entries".to_owned())
+    let entries = JsFuture::from(promise).await.map_err(|error| Said::as_it_is(js(error)))?;
+    entries.dyn_into::<js_sys::Array>().map_err(|_| says!("not a list of entries"))
 }
 
 /// The first `most` bytes of a file.
-async fn bytes_of(file: &web_sys::File, most: u64) -> Result<Vec<u8>, String> {
-    let blob = file.slice_with_f64_and_f64(0.0, most as f64).map_err(js)?;
-    let buffer = JsFuture::from(blob.array_buffer()).await.map_err(js)?;
+async fn bytes_of(file: &web_sys::File, most: u64) -> Result<Vec<u8>, Said> {
+    let failed = |error| Said::as_it_is(js(error));
+    let blob = file.slice_with_f64_and_f64(0.0, most as f64).map_err(failed)?;
+    let buffer = JsFuture::from(blob.array_buffer()).await.map_err(failed)?;
     Ok(Uint8Array::new(&buffer).to_vec())
 }

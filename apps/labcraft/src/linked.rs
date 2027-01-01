@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use kit_i18n::{Said, says};
 use labcraft_cli::setup::plain;
 use labcraft_engine::linked::Follow;
 use notify::event::ModifyKind;
@@ -34,7 +35,7 @@ struct Folder {
     /// It came, went or gave its place to another since it was watched: watched anew before it is read again.
     moved: bool,
     /// Why its files are not watched, as the window says it.
-    refused: Option<String>,
+    refused: Option<Said>,
     /// Its files as last looked at, when they cannot be watched.
     prints: Option<Vec<Print>>,
 }
@@ -59,8 +60,8 @@ fn place(_: &std::fs::Metadata) -> Id {
 }
 
 /// What the window says of a folder whose files are not watched.
-fn unwatched(folder: &Path, error: &notify::Error) -> String {
-    format!("cannot watch `{}` ({error}): looking at its files every second", plain(folder))
+fn unwatched(folder: &Path, error: &notify::Error) -> Said {
+    says!("cannot watch `{folder}` ({error}): looking at its files every second", folder = plain(folder), error = error.to_string())
 }
 
 impl Folder {
@@ -77,7 +78,7 @@ impl Followed {
     }
 
     /// What the window says of the folders whose files are not watched.
-    pub fn notices(&self) -> Vec<String> {
+    pub fn notices(&self) -> Vec<Said> {
         self.lock().values().filter_map(|folder| folder.refused.clone()).collect()
     }
 
@@ -271,7 +272,7 @@ impl Follow for Following {
         };
         // The home folder or a whole disk is no library: neither watched nor looked at.
         let too_wide = if there { labcraft_cli::mcp::too_wide_folder(folder) } else { None };
-        let refused = too_wide.map(|why| format!("not watching `{}`, {why}", plain(folder)));
+        let refused = too_wide.map(|why| says!("not watching `{folder}`, {why}", folder = plain(folder), why = Said::message(why.to_string())));
         // Named before it is watched, so that the first event finds it.
         let known = folders.insert(folder.to_path_buf(), Folder { there, seen, refused, ..Folder::default() }).is_some();
         drop(folders);
@@ -406,7 +407,7 @@ mod tests {
         assert!(!followed.holds_a_change(&Err(notify::Error::generic("another"))));
         assert!(followed.notices().is_empty());
         followed.holds_a_change(&Err(notify::Error::new(notify::ErrorKind::MaxFilesWatch)));
-        assert!(followed.notices()[0].contains("looking at its files every second"), "{:?}", followed.notices());
+        assert!(followed.notices()[0].english().contains("looking at its files every second"), "{:?}", followed.notices());
         assert!(followed.look(), "what was missed is read");
         assert!(!followed.look());
     }

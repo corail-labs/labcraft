@@ -27,6 +27,7 @@ use craft_dialogs::{Answer, Dialogs, FileDialog};
 use craft_settings::{LoadReport, Location, MergeRule, OpenOptions, Settings, SettingsStore};
 use craft_ui_contract::fonts::{Family, FontRef, I18nScripts, SystemFonts, UiFonts};
 use egui::FontData;
+use kit_i18n::{Said, says, tl};
 use kit_shell::start::Recent;
 use labcraft::agents::{Agents, Channel};
 use labcraft::args::{self, Asked, Options};
@@ -140,23 +141,25 @@ impl Prefs {
 
 /// What the window lost with the `config.toml` of [`Prefs`] when it opened, said once (ide.md 2). The folder comes last: the
 /// status bar cuts the end of a long line.
-fn lost_at_opening(report: &LoadReport) -> Option<String> {
+fn lost_at_opening(report: &LoadReport) -> Option<Said> {
     if let Some((name, folder)) = report.broken_moved_to.as_deref().and_then(|moved| moved.file_name().zip(moved.parent())) {
-        return Some(format!(
-            "`{}` holds your old layout and recent projects: the file did not read as TOML, and was moved aside in `{}`",
-            name.display(),
-            folder.display()
+        return Some(says!(
+            "`{name}` holds your old layout and recent projects: the file did not read as TOML, and was moved aside in `{folder}`",
+            name = name.display().to_string(),
+            folder = folder.display(),
         ));
     }
     let keys: Vec<String> = report.section_errors.iter().map(|error| format!("`{}`", error.section)).collect();
     let folder = report.dir.as_deref().filter(|_| !keys.is_empty())?;
-    Some(format!("Not read, so back to the default: {}, in `{}`", keys.join(", "), folder.join(craft_settings::store::CONFIG_FILE).display()))
+    let file = folder.join(craft_settings::store::CONFIG_FILE);
+    Some(says!("Not read, so back to the default: {keys}, in `{file}`", keys = keys.join(", "), file = file.display()))
 }
 
 /// Why this window will not write its `config.toml`, as long as it is open (ide.md 2).
 fn not_kept(report: &LoadReport) -> Option<Notice> {
     let (why, folder) = (report.read_only.as_ref()?, report.dir.as_deref()?);
-    Some(format!("The layout of the window and the recent projects are not kept in `{}`: {why}", folder.display()).into())
+    let why = why.to_string();
+    Some(says!("The layout of the window and the recent projects are not kept in `{folder}`: {why}", folder = folder.display(), why).into())
 }
 
 /// Takes from the settings file what it says now that the project of `folder` had open: another LabCraft may have written
@@ -197,7 +200,7 @@ mod tests {
             let text = moved.as_ref().map_or(text.clone(), |moved| text.replace(moved, "MOVED"));
             text.replace(&folder.join("config.toml").display().to_string(), "FILE").replace(&folder.display().to_string(), "DIR")
         };
-        (lost_at_opening(&report).map(plain), not_kept(&report).map(|notice| plain(notice.text)))
+        (lost_at_opening(&report).map(|said| plain(said.english())), not_kept(&report).map(|notice| plain(notice.text.english())))
     }
 
     /// #1010: a `config.toml` that does not read is moved aside, and the window says where.
@@ -606,7 +609,7 @@ struct Pending {
     handle: Handle,
     reply: Reply,
     /// Where the copy of the examples is, said once it is open.
-    said: Option<String>,
+    said: Option<Said>,
     /// What the project had open when it was last shown.
     left: Option<LeftOpen>,
     /// Held until the channel is open, so that `labcraft FILE` finds it (cli.md 8).
@@ -625,7 +628,7 @@ struct Copied {
 /// A copy of the examples looked for, or made, off the thread of the window: the documents can be on a slow disk.
 struct Copying {
     example: &'static Folder,
-    copy: Receiver<Result<Copied, String>>,
+    copy: Receiver<Result<Copied, Said>>,
 }
 
 struct App {
@@ -635,7 +638,7 @@ struct App {
     /// dropped first.
     channel: Option<Channel>,
     /// The channel being opened, off the thread of the window: what it gives once open.
-    channel_opening: Option<Receiver<Result<Option<Channel>, String>>>,
+    channel_opening: Option<Receiver<Result<Option<Channel>, Said>>>,
     /// The window shows a question about an agent, whose seconds go down.
     agent_asking: bool,
     /// The session of the project the window shows.
@@ -645,7 +648,7 @@ struct App {
     opening: Option<Pending>,
     prefs: SettingsStore<Prefs>,
     /// What the window lost with its `config.toml`, until it is said.
-    lost: Option<String>,
+    lost: Option<Said>,
     /// The keys of the user as `settings.toml` held them when read, then as this window last wrote them: a write
     /// changes only those that differ, and keeps those another process wrote.
     kept: Map<String, Value>,
@@ -661,7 +664,7 @@ struct App {
     /// The copy of the examples being looked for or made.
     copying: Option<Copying>,
     /// `Connect an AI agent` (ide.md 8), writing off the thread of the window: its lines, once written.
-    connecting: Option<Receiver<Vec<String>>>,
+    connecting: Option<Receiver<Vec<Said>>>,
     /// `LABCRAFT_FRAMES`: the time of each frame, and the motion it is measured over.
     timing: Option<Timing>,
     /// The files that `labcraft FILE` asked to show, taken from the channel, shown by the next `ui` (cli.md 8).
@@ -677,7 +680,7 @@ struct App {
     /// A download cancelled, until its thread ends: a new one waits for it.
     cancelled: Option<Installer>,
     /// `msiexec` being started, off the thread of the window: whether it runs, and the window closes.
-    handing: Option<Receiver<Result<(), String>>>,
+    handing: Option<Receiver<Result<(), Said>>>,
 }
 
 impl App {
@@ -715,7 +718,7 @@ impl App {
             focused: true,
             back: false,
             dialogs,
-            start: StartList { recent: Vec::new(), examples: labcraft_ide::catalog::folders(false), problem: None, in_memory: false },
+            start: StartList { recent: Vec::new(), examples: true, problem: None, in_memory: false },
             found: None,
             copying: None,
             connecting: None,
@@ -752,7 +755,7 @@ impl App {
 
     /// The Windows Installer after which this window opens again did not end with 0 (ide.md 2): why, in the dialog of the
     /// update, or the line to say once the project is open.
-    fn updated(&mut self) -> Option<String> {
+    fn updated(&mut self) -> Option<Said> {
         let code = self.options.after_update.take()?;
         match reopen::said(code, env!("CARGO_PKG_VERSION"), &std::env::temp_dir().join(install::FOLDER))? {
             reopen::Said::Line(line) => Some(line),
@@ -780,10 +783,10 @@ impl App {
 
     /// Opens a project, on `file` when it is given: in this window when it shows the start page, in a window of its own
     /// otherwise (ide.md 9). `said` is what the status bar says once it is open.
-    fn open(&mut self, ctx: &egui::Context, folder: &Path, new: bool, file: Option<String>, said: Option<String>) {
+    fn open(&mut self, ctx: &egui::Context, folder: &Path, new: bool, file: Option<String>, said: Option<Said>) {
         if self.project.is_some() || self.opening.is_some() {
             if new && let Err(error) = session::write_first_function(folder, self.options.lib_paths.clone()) {
-                self.ide.say(error.message);
+                self.ide.say(Said::message(error.message));
                 return;
             }
             if let Some(said) = said {
@@ -813,7 +816,7 @@ impl App {
                 self.start.problem = None;
                 self.opening = Some(Pending { folder: folder.to_path_buf(), file, handle, reply, said, left, turn });
             }
-            Err(error) => self.not_opened(folder, &error.to_string()),
+            Err(error) => self.not_opened(folder, Said::as_it_is(error.to_string())),
         }
     }
 
@@ -836,9 +839,12 @@ impl App {
     }
 
     /// The start page says why `folder` does not open, and what the window lost at its start, if that is not said yet.
-    fn not_opened(&mut self, folder: &Path, why: &str) {
-        let why = format!("{}: {why}", folder.display());
-        self.start.problem = Some(std::iter::once(why).chain(self.lost.take()).collect::<Vec<_>>().join("\n"));
+    fn not_opened(&mut self, folder: &Path, why: Said) {
+        let why = says!("{folder}: {why}", folder = folder.display(), why);
+        self.start.problem = Some(match self.lost.take() {
+            Some(lost) => says!("{problem}\n{lost}", problem = why, lost),
+            None => why,
+        });
     }
 
     /// The same program, on another folder, or on `file` of it (cli.md 8): one project per window.
@@ -846,14 +852,14 @@ impl App {
         let mut command = match std::env::current_exe() {
             Ok(exe) => std::process::Command::new(exe),
             Err(error) => {
-                self.ide.say(format!("a window of its own for {}: {error}", folder.display()));
+                self.ide.say(says!("a window of its own for {folder}: {error}", folder = folder.display(), error = error.to_string()));
                 return;
             }
         };
         let target = file.map_or_else(|| folder.to_path_buf(), |file| folder.join(file));
         command.args(Options { folder: Some(target), theme: None, ..self.options.clone() }.command_line());
         if let Err(error) = command.spawn() {
-            self.ide.say(format!("a window of its own for {}: {error}", folder.display()));
+            self.ide.say(says!("a window of its own for {folder}: {error}", folder = folder.display(), error = error.to_string()));
         }
     }
 
@@ -891,7 +897,7 @@ impl App {
                 self.prefs.update(|prefs| prefs.opened(folder));
                 self.recent_changed(ctx);
             }
-            Err(error) => self.not_opened(&pending.folder, &error.message),
+            Err(error) => self.not_opened(&pending.folder, Said::message(error.message)),
         }
     }
 
@@ -934,7 +940,7 @@ impl App {
             agents.set_enabled(ai);
             let channel = match session::served(&sender) {
                 Some(served) => Channel::open(&root, sender, served, agents),
-                None => Err("the session did not answer".to_owned()),
+                None => Err(says!("the session did not answer")),
             };
             drop(turn);
             let _ = opened.send(channel);
@@ -942,13 +948,13 @@ impl App {
         });
         match spawned {
             Ok(_) => self.channel_opening = Some(receiver),
-            Err(error) => self.no_agent(&error.to_string()),
+            Err(error) => self.no_agent(Said::as_it_is(error.to_string())),
         }
     }
 
     /// No agent can attach while the project is open: said as long as AI is on (ide.md 8).
-    fn no_agent(&mut self, why: &str) {
-        self.ide.set_lasting(Lasting::Agents, Some(format!("No AI agent can attach to this window: {why}").into()));
+    fn no_agent(&mut self, why: Said) {
+        self.ide.set_lasting(Lasting::Agents, Some(says!("No AI agent can attach to this window: {why}", why).into()));
     }
 
     /// The channel once open; the switch of AI, the agents attached and the questions about them to the window, when
@@ -961,7 +967,7 @@ impl App {
                     self.channel = channel;
                     self.keep_policies();
                 }
-                Err(why) => self.no_agent(&why),
+                Err(why) => self.no_agent(why),
             }
         }
         let Some(channel) = &self.channel else { return };
@@ -1033,8 +1039,8 @@ impl App {
             // A folder given (the form of the palette) is taken as the dialog would give it.
             Outward::NewProject(Some(folder)) => self.answered(ctx, Ask::New, Answer::Paths(vec![PathBuf::from(folder)])),
             Outward::OpenFolder(Some(folder)) => self.answered(ctx, Ask::Open, Answer::Paths(vec![PathBuf::from(folder)])),
-            Outward::NewProject(None) => self.dialogs.ask(FileDialog::folder().title("Choose an empty folder for the new project"), Ask::New),
-            Outward::OpenFolder(None) => self.dialogs.ask(FileDialog::folder().title("Open a folder of LabCraft files"), Ask::Open),
+            Outward::NewProject(None) => self.dialogs.ask(FileDialog::folder().title(tl!("Choose an empty folder for the new project")), Ask::New),
+            Outward::OpenFolder(None) => self.dialogs.ask(FileDialog::folder().title(tl!("Open a folder of LabCraft files")), Ask::Open),
             Outward::OpenRecent(at) => {
                 if let Some(recent) = self.start.recent.get(at).map(|recent| PathBuf::from(&recent.path)) {
                     self.open(ctx, &recent, false, None, None);
@@ -1048,16 +1054,16 @@ impl App {
             Outward::OpenLink(link) => ctx.open_url(egui::OpenUrl::new_tab(link)),
             Outward::OpenFile(path) => {
                 if let Err(why) = craft_platform::open::open_file(&path) {
-                    self.ide.say(format!("`{}` could not be opened: {why}", path.display()));
+                    self.ide.say(says!("`{path}` could not be opened: {why}", path = path.display(), why = why.to_string()));
                 }
             }
             Outward::OpenTrace(function) => {
-                self.dialogs.ask(FileDialog::open().title("Open a trace").filter("Trace", &["jsonl"]), Ask::Trace(function))
+                self.dialogs.ask(FileDialog::open().title(tl!("Open a trace")).filter(tl!("Trace"), &["jsonl"]), Ask::Trace(function))
             }
             Outward::ExportDiagram(function, export) => {
                 let extension = export.format.extension();
                 let name = format!("{function}.{extension}");
-                let dialog = FileDialog::save().title("Export the diagram").file_name(name).filter(extension.to_uppercase(), &[extension]);
+                let dialog = FileDialog::save().title(tl!("Export the diagram")).file_name(name).filter(extension.to_uppercase(), &[extension]);
                 self.dialogs.ask(dialog, Ask::Export(function, export));
             }
             Outward::ConnectAgent => self.connect_agents(ctx),
@@ -1082,15 +1088,16 @@ impl App {
     /// cancelled is still stopping: both would write the same files.
     fn install(&mut self, ctx: &egui::Context, version: &str) {
         if self.cancelled.as_ref().is_some_and(|cancelled| !cancelled.ended()) {
-            self.ide.update_failed("the download cancelled is still stopping: try again in a moment".to_owned());
+            self.ide.update_failed(says!("the download cancelled is still stopping: try again in a moment"));
             return;
         }
         self.cancelled = None;
         let Some(release) = self.updates.newest(version).cloned() else {
-            self.ide.update_failed(format!("LabCraft {version} is no longer the newest release: check again"));
+            self.ide.update_failed(says!("LabCraft {version} is no longer the newest release: check again", version));
             return;
         };
         let started = install::GitHub::new()
+            .map_err(Said::as_it_is)
             .and_then(|github| Installer::start(release, std::env::temp_dir().join(install::FOLDER), Arc::new(github), waker(ctx)));
         match started {
             Ok(installer) => self.installer = Some(installer),
@@ -1110,7 +1117,7 @@ impl App {
         });
         match spawned {
             Ok(_) => self.handing = Some(receiver),
-            Err(error) => self.ide.update_failed(format!("the Windows Installer cannot start ({error})")),
+            Err(error) => self.ide.update_failed(says!("the Windows Installer cannot start ({error})", error = error.to_string())),
         }
     }
 
@@ -1121,7 +1128,7 @@ impl App {
         let started = match handing.try_recv() {
             Ok(started) => started,
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err("the Windows Installer cannot start (a bug of LabCraft)".to_owned()),
+            Err(TryRecvError::Disconnected) => Err(says!("the Windows Installer cannot start (a bug of LabCraft)")),
         };
         self.handing = None;
         match started {
@@ -1164,21 +1171,21 @@ impl App {
     fn connect_agents(&mut self, ctx: &egui::Context) {
         let cli = std::env::current_exe().ok().and_then(|app| labcraft_cli::setup::beside(&app));
         let Some(cli) = cli else {
-            self.ide.connected_clients(vec![
-                "labcraft-cli is not beside this program: install LabCraft again, or run `labcraft-cli mcp setup` from a terminal".to_owned(),
-            ]);
+            self.ide.connected_clients(vec![says!(
+                "labcraft-cli is not beside this program: install LabCraft again, or run `labcraft-cli mcp setup` from a terminal"
+            )]);
             return;
         };
         let (sender, receiver) = std::sync::mpsc::channel();
         let wake = ctx.clone();
         let spawned = std::thread::Builder::new().name("labcraft-connect".to_owned()).spawn(move || {
             let outcomes = labcraft_cli::setup::setup(&labcraft_cli::setup::Env::of_the_process(), &cli, &[], false);
-            let _ = sender.send(labcraft_cli::setup::report(&outcomes, &[], false).lines().map(str::to_owned).collect());
+            let _ = sender.send(labcraft_cli::setup::report(&outcomes, &[], false).lines().map(|line| Said::message(line.to_owned())).collect());
             wake.request_repaint();
         });
         match spawned {
             Ok(_) => self.connecting = Some(receiver),
-            Err(error) => self.ide.connected_clients(vec![format!("The clients cannot be written: {error}")]),
+            Err(error) => self.ide.connected_clients(vec![says!("The clients cannot be written: {error}", error = error.to_string())]),
         }
     }
 
@@ -1202,7 +1209,10 @@ impl App {
         });
         match spawned {
             Ok(_) => self.copying = Some(Copying { example, copy }),
-            Err(error) => self.choose_for_copy(example, format!("{}: {error}", example.name)),
+            Err(error) => {
+                let name = Said::kept_english(example.name);
+                self.choose_for_copy(example, says!("{name}: {error}", name, error = error.to_string()));
+            }
         }
     }
 
@@ -1214,7 +1224,7 @@ impl App {
             Ok(copy) => copy,
             Err(TryRecvError::Empty) => return,
             // The thread ended without a word: a bug, said rather than waited for.
-            Err(TryRecvError::Disconnected) => Err("The copy stopped (a bug of LabCraft): choose an empty folder for it".to_owned()),
+            Err(TryRecvError::Disconnected) => Err(says!("The copy stopped (a bug of LabCraft): choose an empty folder for it")),
         };
         self.copying = None;
         match copy {
@@ -1239,9 +1249,9 @@ impl App {
     }
 
     /// No copy could be made in the documents: says why, and asks for a folder.
-    fn choose_for_copy(&mut self, example: &'static Folder, why: String) {
+    fn choose_for_copy(&mut self, example: &'static Folder, why: Said) {
         self.say_on_start(why);
-        self.dialogs.ask(FileDialog::folder().title("Choose an empty folder for the copy"), Ask::Example(example));
+        self.dialogs.ask(FileDialog::folder().title(tl!("Choose an empty folder for the copy")), Ask::Example(example));
     }
 
     fn answered(&mut self, ctx: &egui::Context, ask: Ask, answer: Answer) {
@@ -1252,7 +1262,7 @@ impl App {
             },
             Answer::Saved { path, .. } => path,
             Answer::Unavailable(why) => {
-                self.ide.say(why);
+                self.ide.say(Said::message(why.to_string()));
                 return;
             }
             _ => return,
@@ -1261,11 +1271,11 @@ impl App {
             Ask::Open => self.open(ctx, &path, false, None, None),
             Ask::New => match session::make_new_folder(&path) {
                 Ok(()) => self.open(ctx, &path, true, None, None),
-                Err(error) => self.say_on_start(error.message),
+                Err(error) => self.say_on_start(Said::message(error.message)),
             },
             Ask::Example(example) => match examples::copy(example, &path) {
                 Ok(()) => self.open(ctx, &path, false, examples::first(example, &path), None),
-                Err(error) => self.say_on_start(error.message),
+                Err(error) => self.say_on_start(Said::message(error.message)),
             },
             Ask::Trace(function) => {
                 if let Some(project) = &self.project {
@@ -1300,8 +1310,8 @@ impl App {
     fn settings_problem(&mut self, problem: Option<String>) {
         self.settings_fail = problem.is_some();
         let notice = problem.map(|text| match labcraft_cli::user_settings::path() {
-            Some(path) => Notice::open_file(text, path),
-            None => text.into(),
+            Some(path) => Notice::open_file(Said::message(text), path),
+            None => Said::message(text).into(),
         });
         self.ide.set_lasting(Lasting::Settings, notice);
     }
@@ -1375,7 +1385,7 @@ impl App {
         });
     }
 
-    fn say_on_start(&mut self, problem: String) {
+    fn say_on_start(&mut self, problem: Said) {
         if self.project.is_some() {
             self.ide.say(problem);
         } else {
@@ -1385,9 +1395,9 @@ impl App {
 }
 
 /// Where the copy of `example` is, `made` now or before, for the status bar.
-fn where_is(example: &Folder, folder: &Path, made: bool) -> String {
-    let (name, folder) = (example.name, folder.display());
-    if made { format!("{name}: copied into {folder}") } else { format!("{name}: your copy, in {folder}") }
+fn where_is(example: &Folder, folder: &Path, made: bool) -> Said {
+    let (name, folder) = (Said::kept_english(example.name), folder.display());
+    if made { says!("{name}: copied into {folder}", name, folder) } else { says!("{name}: your copy, in {folder}", name, folder) }
 }
 
 /// Whether a window of LabCraft takes the focus in this frame, `had` it in the last one.
@@ -1447,7 +1457,7 @@ impl eframe::App for App {
             // The thread ended without a word: a bug of the tool, said rather than waited for.
             Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
                 self.connecting = None;
-                self.ide.connected_clients(vec!["The clients could not be set up: the work stopped (a bug of LabCraft)".to_owned()]);
+                self.ide.connected_clients(vec![says!("The clients could not be set up: the work stopped (a bug of LabCraft)")]);
             }
             Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => {}
         }

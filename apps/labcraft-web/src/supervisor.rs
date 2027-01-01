@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
+use kit_i18n::{Said, says};
 use labcraft_diagram::Drawing;
 use labcraft_engine::CommandError;
 use labcraft_engine::view::{self, Published, Selection, Shown, Tab, ViewKind};
@@ -109,7 +110,7 @@ pub struct Supervisor {
     /// The drawing published last for each function, and its count.
     published_drawings: HashMap<String, (Arc<Drawing>, u64)>,
     /// What went wrong between the page and its worker.
-    failure: Option<String>,
+    failure: Option<Said>,
     /// The function that [`Supervisor::open`] was asked to show, until the worker answers.
     asked: Option<String>,
     /// The function asked that the folder lacks, and the one shown instead.
@@ -119,7 +120,7 @@ pub struct Supervisor {
     /// The session wrote, renamed or removed a file since the folder was opened.
     edited: bool,
     /// The zips of the downloads, or why there is none, in order, until the page takes them.
-    downloaded: VecDeque<Result<Vec<u8>, String>>,
+    downloaded: VecDeque<Result<Vec<u8>, Said>>,
     /// The changes of the files the worker said, counted: what the last zip holds, and what the page saved.
     changes: u64,
     zipped: u64,
@@ -149,9 +150,9 @@ impl Supervisor {
     /// then says that the folder has none of that name, until another function is shown.
     pub fn open(&mut self, folder: Folder, function: Option<String>) -> Vec<Action> {
         if self.waiting == Waiting::Zip {
-            self.fail_download("another folder was opened");
+            self.fail_download(says!("another folder was opened"));
         }
-        self.fail_all("another folder was opened");
+        self.fail_all(&says!("another folder was opened"));
         let mut counts = self.counts;
         counts.generation += 1;
         counts.opened += 1;
@@ -172,7 +173,7 @@ impl Supervisor {
     /// A command of the session, sent when the one in flight has its answer; its result goes to `reply`.
     pub fn command(&mut self, id: &str, params: Value, reply: Sender<Result<Value, CommandError>>) -> Vec<Action> {
         if let Some(why) = self.refused() {
-            let _ = reply.send(Err(CommandError::new("command.not_enabled", why)));
+            let _ = reply.send(Err(CommandError::new("command.not_enabled", why.english())));
             return Vec::new();
         }
         self.counts.request += 1;
@@ -204,16 +205,16 @@ impl Supervisor {
                     self.zipped = self.changes;
                     self.downloaded.push_back(Ok(bytes));
                 }
-                Err(refused) => self.fail_download(&refused.message),
+                Err(refused) => self.fail_download(Said::message(refused.message)),
             }
             return Vec::new();
         }
         if let Some(why) = self.refused() {
-            self.fail_download(&why);
+            self.fail_download(why);
             return Vec::new();
         }
         if self.waiting == Waiting::Zip || self.pending.iter().any(|request| matches!(request, Request::Download(_))) {
-            self.fail_download("the zip asked for before is being written: it is saved once written");
+            self.fail_download(says!("the zip asked for before is being written: it is saved once written"));
             return Vec::new();
         }
         self.pending.push_back(Request::Download(stamp));
@@ -221,12 +222,12 @@ impl Supervisor {
     }
 
     /// A download fails, with `why`, which the page says.
-    fn fail_download(&mut self, why: &str) {
-        self.downloaded.push_back(Err(format!("Download: {why}")));
+    fn fail_download(&mut self, why: Said) {
+        self.downloaded.push_back(Err(says!("Download: {why}", why)));
     }
 
     /// The zip of a download asked for, or why there is none, in the order they came.
-    pub fn take_download(&mut self) -> Option<Result<Vec<u8>, String>> {
+    pub fn take_download(&mut self) -> Option<Result<Vec<u8>, Said>> {
         self.downloaded.pop_front()
     }
 
@@ -240,11 +241,11 @@ impl Supervisor {
     }
 
     /// Why a command cannot go to a worker now.
-    fn refused(&self) -> Option<String> {
+    fn refused(&self) -> Option<Said> {
         match self.traps {
-            _ if self.folder.is_none() => Some("open a project first".to_owned()),
-            Traps::Twice => Some("the session of this project stopped twice, which is a bug of LabCraft (LC0099)".to_owned()),
-            Traps::NoWorker => Some("the worker of the session could not start".to_owned()),
+            _ if self.folder.is_none() => Some(says!("open a project first")),
+            Traps::Twice => Some(stopped_twice()),
+            Traps::NoWorker => Some(says!("the worker of the session could not start")),
             Traps::None | Traps::Once => None,
         }
     }
@@ -284,11 +285,11 @@ impl Supervisor {
                             self.downloaded.push_back(Ok(bytes));
                         }
                         (Err(failure), _) => {
-                            let why = failure.message.clone();
-                            self.fail_download(&why);
+                            let why = Said::message(failure.message.clone());
+                            self.fail_download(why);
                             return self.next();
                         }
-                        (Ok(_), None) => self.fail_download("the worker of the session gave no zip"),
+                        (Ok(_), None) => self.fail_download(says!("the worker of the session gave no zip")),
                     }
                 }
                 // A message that is no command and failed (a folder that does not open): the page says it, and what the
@@ -296,7 +297,8 @@ impl Supervisor {
                 if answer.request.is_none()
                     && let Err(failure) = &answer.result
                 {
-                    self.failure = Some(format!("{}: {}", failure.code, failure.message));
+                    let message = Said::message(failure.message.clone());
+                    self.failure = Some(says!("{code}: {message}", code = &failure.code, message));
                     if answer.seen.folder.is_none() {
                         return self.next();
                     }
@@ -357,10 +359,10 @@ impl Supervisor {
             }
             Err(error) => {
                 if self.waiting == Waiting::Zip {
-                    self.fail_download(&error);
+                    self.fail_download(Said::message(error.clone()));
                 }
                 self.waiting = Waiting::Nothing;
-                self.failure = Some(error);
+                self.failure = Some(Said::message(error));
             }
         }
         self.next()
@@ -381,7 +383,7 @@ impl Supervisor {
     /// The worker trapped: a function it said it was drawing is not drawn again; otherwise the folder is to blame.
     pub fn trapped(&mut self) -> Vec<Action> {
         if self.waiting == Waiting::Ready {
-            return self.not_started("it stopped before it listened");
+            return self.not_started(says!("it stopped before it listened"));
         }
         if let Waiting::Answer(Some(request)) = self.waiting
             && let Some(reply) = self.replies.remove(&request)
@@ -391,8 +393,11 @@ impl Supervisor {
         }
         if self.waiting == Waiting::Zip {
             // Not written here at once: what trapped the worker could trap the page, with the files it holds.
-            let then = if self.drawing.is_none() && self.traps != Traps::None { "ask again for the files as they are" } else { "it starts again" };
-            self.fail_download(&format!("the session stopped while it wrote the zip, which is a bug of LabCraft (LC0099): {then}"));
+            self.fail_download(if self.drawing.is_none() && self.traps != Traps::None {
+                says!("the session stopped while it wrote the zip, which is a bug of LabCraft (LC0099): ask again for the files as they are")
+            } else {
+                says!("the session stopped while it wrote the zip, which is a bug of LabCraft (LC0099): it starts again")
+            });
         }
         if let Some(function) = self.drawing.take() {
             self.trapped.insert(function.clone());
@@ -403,7 +408,7 @@ impl Supervisor {
         } else if self.traps == Traps::None {
             self.traps = Traps::Once;
         } else {
-            self.give_up(Traps::Twice, "the session of this project stopped twice, which is a bug of LabCraft (LC0099)");
+            self.give_up(Traps::Twice, &stopped_twice());
             self.publish();
             return Vec::new();
         }
@@ -416,18 +421,21 @@ impl Supervisor {
     }
 
     /// The worker could not be started, or stopped before it listened: said, and not tried again for these files.
-    pub fn not_started(&mut self, why: &str) -> Vec<Action> {
+    pub fn not_started(&mut self, why: Said) -> Vec<Action> {
         if self.waiting == Waiting::Zip {
-            self.fail_download("the worker of the session could not start");
+            self.fail_download(says!("the worker of the session could not start"));
         }
-        let still = if self.edited { "; `Download` still saves its files" } else { "" };
-        self.failure = Some(format!("the worker of the session could not start: {why}{still}"));
-        self.give_up(Traps::NoWorker, "the worker of the session could not start");
+        self.failure = Some(if self.edited {
+            says!("the worker of the session could not start: {why}; `{download}` still saves its files", why, download = says!("Download"))
+        } else {
+            says!("the worker of the session could not start: {why}", why)
+        });
+        self.give_up(Traps::NoWorker, &says!("the worker of the session could not start"));
         Vec::new()
     }
 
     /// No worker is left for these files: every command waiting fails, with `why`, and a download waiting is written here.
-    fn give_up(&mut self, traps: Traps, why: &str) {
+    fn give_up(&mut self, traps: Traps, why: &Said) {
         self.traps = traps;
         self.waiting = Waiting::Nothing;
         let stamp = self.pending.iter().find_map(|request| if let Request::Download(stamp) = request { Some(*stamp) } else { None });
@@ -439,13 +447,13 @@ impl Supervisor {
     }
 
     /// Every command waiting fails, with `why`.
-    fn fail_all(&mut self, why: &str) {
+    fn fail_all(&mut self, why: &Said) {
         if self.pending.iter().any(|request| matches!(request, Request::Download(_))) {
-            self.fail_download(why);
+            self.fail_download(why.clone());
         }
         self.pending.clear();
         for (_, reply) in self.replies.drain() {
-            let _ = reply.send(Err(CommandError::new("command.not_enabled", why)));
+            let _ = reply.send(Err(CommandError::new("command.not_enabled", why.english())));
         }
     }
 
@@ -491,9 +499,9 @@ impl Supervisor {
                 if let Some(reply) = command.and_then(|request| self.replies.remove(&request)) {
                     let _ = reply.send(Err(CommandError::internal(error)));
                 } else if download {
-                    self.fail_download(&error);
+                    self.fail_download(Said::message(error));
                 } else {
-                    self.failure = Some(error);
+                    self.failure = Some(Said::message(error));
                 }
                 self.next()
             }
@@ -644,23 +652,32 @@ impl Supervisor {
     }
 
     /// What the window must say: the traps (`LC0099`), a function asked for that the folder lacks, a failure of the page.
-    pub fn notices(&self) -> Vec<String> {
+    pub fn notices(&self) -> Vec<Said> {
         let mut notices = Vec::new();
         if self.traps == Traps::Twice {
-            notices.push(
-                "LC0099: this project stopped its session twice, which is a bug of LabCraft: `Download` still saves its files, then open it again"
-                    .to_owned(),
-            );
+            notices.push(says!(
+                "LC0099: this project stopped its session twice, which is a bug of LabCraft: \
+                 `{download}` still saves its files, then open it again",
+                download = says!("Download")
+            ));
         }
         let functions = self.seen.main.function.iter().chain(self.seen.detached.iter().filter_map(|window| window.function.as_ref()));
         for function in functions.filter(|function| self.trapped.contains(*function)) {
-            let kept = if self.drawings.contains_key(function) { "; its last drawing stays" } else { "" };
-            notices.push(format!("LC0099: drawing `{function}` stopped the session, which is a bug of LabCraft: it is not drawn again{kept}"));
+            notices.push(if self.drawings.contains_key(function) {
+                says!(
+                    "LC0099: drawing `{function}` stopped the session, which is a bug of LabCraft: it is not drawn again; its last drawing stays",
+                    function
+                )
+            } else {
+                says!("LC0099: drawing `{function}` stopped the session, which is a bug of LabCraft: it is not drawn again", function)
+            });
         }
         if let Some((asked, instead)) = &self.missing {
             let folder = self.folder_name().unwrap_or_default();
-            let instead = instead.as_ref().map(|function| format!(": here is `{function}`")).unwrap_or_default();
-            notices.push(format!("`{folder}` has no function `{asked}`{instead}"));
+            notices.push(match instead {
+                Some(instead) => says!("`{folder}` has no function `{asked}`: here is `{instead}`", folder, asked, instead),
+                None => says!("`{folder}` has no function `{asked}`", folder, asked),
+            });
         }
         notices.extend(self.failure.clone());
         notices
@@ -677,6 +694,11 @@ impl Supervisor {
             steps: Default::default(),
         }
     }
+}
+
+/// What is said once the session of a project stopped twice.
+fn stopped_twice() -> Said {
+    says!("the session of this project stopped twice, which is a bug of LabCraft (LC0099)")
 }
 
 /// The code of an error of a command, as `engine` names it: one of those its commands say, else `internal`.

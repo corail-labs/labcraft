@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, SystemTime};
 
 use craft_update::http::Fetched;
+use kit_i18n::{Said, says};
 use labcraft_ide::updates::{Found, Release};
 
 /// The repository of the releases, `owner/name`, from the one address the window gives.
@@ -35,8 +36,8 @@ const LEAST_WAIT: Duration = Duration::from_secs(60);
 /// Why GitHub gave no release.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
-    /// Offline, a timeout, an answer that does not read: why, in English.
-    Failed(String),
+    /// Offline, a timeout, an answer that does not read: why.
+    Failed(Said),
     /// GitHub's limit of requests is reached, until it ends in this long, when it said.
     Limited(Option<Duration>),
 }
@@ -97,7 +98,7 @@ impl Checker {
             let answer = match waiting.receiver.try_recv() {
                 Ok(answer) => answer,
                 Err(TryRecvError::Empty) => return None,
-                Err(TryRecvError::Disconnected) => Err(Failure::Failed("the check stopped (a bug of LabCraft)".to_owned())),
+                Err(TryRecvError::Disconnected) => Err(Failure::Failed(says!("the check stopped (a bug of LabCraft)"))),
             };
             let asked = waiting.asked;
             self.waiting = None;
@@ -152,7 +153,7 @@ impl Checker {
             }
             Err(error) => {
                 self.next = Some(now + RETRY);
-                Some((Found::Failed(format!("the check cannot start ({error})")), asked))
+                Some((Found::Failed(says!("the check cannot start ({error})", error = error.to_string())), asked))
             }
         }
     }
@@ -170,8 +171,10 @@ impl Checker {
             Err(Failure::Failed(why)) => (Found::Failed(why), RETRY),
             Err(Failure::Limited(ends)) => {
                 let said = match ends {
-                    Some(ends) => format!("GitHub's limit of requests is reached; try again in {} min", ends.as_secs().div_ceil(60).max(1)),
-                    None => "GitHub's limit of requests is reached; try again later".to_owned(),
+                    Some(ends) => {
+                        says!("GitHub's limit of requests is reached; try again in {minutes} min", minutes = ends.as_secs().div_ceil(60).max(1))
+                    }
+                    None => says!("GitHub's limit of requests is reached; try again later"),
                 };
                 (Found::Failed(said), ends.map_or(RETRY, |ends| ends.clamp(LEAST_WAIT, DAY)))
             }
@@ -201,10 +204,10 @@ pub fn stops_every_request(value: Option<std::ffi::OsString>) -> bool {
 /// from source (`0.7.0-dev`) only a greater `X.Y.Z`: here semver decides, and `0.7.0` is newer than `0.7.0-dev`.
 /// With it, as `craft-update` reads it, for `Install now`, which this copy offers when it `installs` and the release has
 /// the MSI.
-pub fn newer(body: &str, running: &str, installs: bool) -> Result<(Found, Option<craft_update::Release>), String> {
-    let release = craft_update::parse_github_release(body, repo())?;
-    let running = craft_update::parse_version(running).ok_or_else(|| format!("this LabCraft has no version that reads ({running})"))?;
-    let Some(version) = &release.version else { return Err(format!("the latest release has no version ({})", release.tag)) };
+pub fn newer(body: &str, running: &str, installs: bool) -> Result<(Found, Option<craft_update::Release>), Said> {
+    let release = craft_update::parse_github_release(body, repo()).map_err(Said::message)?;
+    let running = craft_update::parse_version(running).ok_or_else(|| says!("this LabCraft has no version that reads ({running})", running))?;
+    let Some(version) = &release.version else { return Err(says!("the latest release has no version ({tag})", tag = &release.tag)) };
     if release.prerelease || !version.pre.is_empty() || !craft_update::is_newer(version, &running) {
         return Ok((Found::UpToDate, None));
     }
@@ -215,15 +218,16 @@ pub fn newer(body: &str, running: &str, installs: bool) -> Result<(Found, Option
 
 /// The request to GitHub, by `craft-update`.
 fn ask_github() -> Result<String, Failure> {
-    let http = craft_update::Http::new(USER_AGENT).map_err(Failure::Failed)?;
-    match http.get_api(&latest(), None).map_err(Failure::Failed)? {
+    let failed = |why| Failure::Failed(Said::message(why));
+    let http = craft_update::Http::new(USER_AGENT).map_err(failed)?;
+    match http.get_api(&latest(), None).map_err(failed)? {
         Fetched::Body { text, .. } => Ok(text),
         Fetched::RateLimited { reset } => {
             let ends = reset.map(|reset| Duration::from_secs(u64::try_from(reset.saturating_sub(craft_update::now())).unwrap_or(0)));
             Err(Failure::Limited(ends))
         }
-        Fetched::NotFound => Err(Failure::Failed("GitHub has no release of LabCraft".to_owned())),
-        Fetched::NotModified => Err(Failure::Failed("GitHub answered 304 to a request that kept nothing".to_owned())),
+        Fetched::NotFound => Err(Failure::Failed(says!("GitHub has no release of LabCraft"))),
+        Fetched::NotModified => Err(Failure::Failed(says!("GitHub answered 304 to a request that kept nothing"))),
     }
 }
 
@@ -331,10 +335,11 @@ mod tests {
 
     #[test]
     fn an_error_or_no_network_is_a_failure_tried_again_an_hour_later() {
-        let offline = Failure::Failed("couldn't reach GitHub (dns failed)".to_owned());
-        assert_eq!(at_start(Err(offline), "0.7.0"), Some((Found::Failed("couldn't reach GitHub (dns failed)".to_owned()), false)));
+        let why = Said::as_it_is("couldn't reach GitHub (dns failed)".to_owned());
+        let offline = Failure::Failed(why.clone());
+        assert_eq!(at_start(Err(offline), "0.7.0"), Some((Found::Failed(why), false)));
         assert!(matches!(at_start(Ok("<html>".to_owned()), "0.7.0"), Some((Found::Failed(_), false))), "an answer that does not read");
-        let (source, count) = giving(Err(Failure::Failed("offline".to_owned())));
+        let (source, count) = giving(Err(Failure::Failed(Said::as_it_is("offline".to_owned()))));
         let mut checker = Checker::new(source, "0.7.0", false);
         let start = now();
         checker.tick(start, true, || {});
@@ -355,7 +360,8 @@ mod tests {
         checker.tick(start, true, || {});
         checker.settle();
         let said = checker.tick(start, true, || {});
-        assert_eq!(said, Some((Found::Failed("GitHub's limit of requests is reached; try again in 10 min".to_owned()), false)));
+        let why = says!("GitHub's limit of requests is reached; try again in {minutes} min", minutes = 10_u64);
+        assert_eq!(said, Some((Found::Failed(why), false)));
         checker.tick(start + Duration::from_secs(599), true, || {});
         assert_eq!(requests(&count), 1);
         checker.tick(start + Duration::from_secs(600), true, || {});

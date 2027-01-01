@@ -11,6 +11,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 use craft_update::Stop;
 use craft_update::http::Transfer;
+use kit_i18n::{Said, says};
 
 /// The installer of a release, under a name that does not change with the version (architecture 8).
 pub const MSI: &str = "labcraft-windows-x64.msi";
@@ -29,7 +30,7 @@ pub enum Step {
     /// The MSI is there and matches: `msiexec` may start on it.
     Ready(PathBuf),
     /// Why it stopped, in English.
-    Failed(String),
+    Failed(Said),
 }
 
 /// The requests of the installation (blocking: they run on its thread). Tests give their own.
@@ -74,7 +75,7 @@ impl Installer {
         folder: PathBuf,
         fetch: Arc<dyn Fetch>,
         wake: impl Fn() + Send + 'static,
-    ) -> Result<Installer, String> {
+    ) -> Result<Installer, Said> {
         let (sender, receiver) = std::sync::mpsc::channel();
         let stop = Arc::new(Stop::default());
         let stopped = Arc::clone(&stop);
@@ -91,7 +92,7 @@ impl Installer {
                 let _ = sender.send(step);
                 wake();
             })
-            .map_err(|error| format!("the download cannot start ({error})"))?;
+            .map_err(|error| says!("the download cannot start ({error})", error = error.to_string()))?;
         Ok(Installer { receiver, stop, thread })
     }
 
@@ -114,7 +115,7 @@ impl Installer {
                 Err(TryRecvError::Empty) => return steps,
                 Err(TryRecvError::Disconnected) => {
                     if !steps.iter().any(|step| matches!(step, Step::Ready(_) | Step::Failed(_))) {
-                        steps.push(Step::Failed("the download stopped (a bug of LabCraft)".to_owned()));
+                        steps.push(Step::Failed(says!("the download stopped (a bug of LabCraft)")));
                     }
                     return steps;
                 }
@@ -144,16 +145,16 @@ impl Installer {
 
 /// The MSI of `release`, downloaded into `folder` and checked: its line of `SHA256SUMS` and its size. A download that does
 /// not match is deleted.
-fn download(release: &craft_update::Release, folder: &Path, fetch: &dyn Fetch, stop: &Stop, say: &mut dyn FnMut(Step)) -> Result<PathBuf, String> {
+fn download(release: &craft_update::Release, folder: &Path, fetch: &dyn Fetch, stop: &Stop, say: &mut dyn FnMut(Step)) -> Result<PathBuf, Said> {
     let repo = crate::updates::repo();
-    let msi = release.assets.iter().find(|asset| asset.name == MSI).ok_or_else(|| format!("the release has no {MSI}"))?;
+    let msi = release.assets.iter().find(|asset| asset.name == MSI).ok_or_else(|| says!("the release has no {file}", file = MSI))?;
     let sums_url = craft_update::release::expected_download_url(repo, &release.tag, SUMS)
-        .ok_or_else(|| format!("the release {} names no {SUMS}", release.tag))?;
-    let sums = fetch.text(&sums_url)?.ok_or_else(|| format!("the release has no {SUMS}"))?;
+        .ok_or_else(|| says!("the release {tag} names no {file}", tag = &release.tag, file = SUMS))?;
+    let sums = fetch.text(&sums_url).map_err(Said::message)?.ok_or_else(|| says!("the release has no {file}", file = SUMS))?;
     if sums.len() > MAX_SUMS {
-        return Err(format!("{SUMS} is larger than {MAX_SUMS} bytes"));
+        return Err(says!("{file} is larger than {limit} bytes", file = SUMS, limit = MAX_SUMS));
     }
-    let sha256 = sum_of(&sums, MSI).ok_or_else(|| format!("{SUMS} has no line for {MSI}, or two that differ"))?;
+    let sha256 = sum_of(&sums, MSI).ok_or_else(|| says!("{sums} has no line for {file}, or two that differ", sums = SUMS, file = MSI))?;
     let dest = folder.join(release.version_label()).join(MSI);
     forget_others(folder, &release.version_label());
     // A step for each hundredth of the file at most: the window draws each one.
@@ -169,11 +170,11 @@ fn download(release: &craft_update::Release, folder: &Path, fetch: &dyn Fetch, s
     match downloaded {
         Ok(()) => Ok(dest),
         // A download that the connection paused keeps what it has, for the next one.
-        Err(why) if why == craft_update::protocol::PAUSED => Err("the connection was lost".to_owned()),
+        Err(why) if why == craft_update::protocol::PAUSED => Err(says!("the connection was lost")),
         // What does not match, or was cancelled, goes.
         Err(why) => {
             craft_update::http::discard(&dest, msi.size);
-            Err(why)
+            Err(Said::message(why))
         }
     }
 }
@@ -326,7 +327,8 @@ mod tests {
     fn a_download_that_does_not_match_is_deleted_and_said() {
         let given = Given { sums: Some(sums()), matches: false, asked: Mutex::new(Vec::new()) };
         let (steps, _, folder) = install(given, "mismatch");
-        assert_eq!(steps.last(), Some(&Step::Failed("the download does not match its published SHA-256".to_owned())));
+        let said = "the download does not match its published SHA-256";
+        assert!(matches!(steps.last(), Some(Step::Failed(why)) if why.english() == said), "{steps:?}");
         assert!(!folder.join("0.8.0").join(MSI).exists(), "deleted");
         let _ = std::fs::remove_dir_all(folder);
     }
@@ -339,7 +341,7 @@ mod tests {
         ] {
             let given = Given { sums, matches: true, asked: Mutex::new(Vec::new()) };
             let (steps, given, folder) = install(given, "nosums");
-            assert_eq!(steps, [Step::Failed(said.to_owned())]);
+            assert!(matches!(steps.as_slice(), [Step::Failed(why)] if why.english() == said), "{steps:?}");
             assert_eq!(given.asked.lock().unwrap().len(), 1, "only SHA256SUMS was asked");
             let _ = std::fs::remove_dir_all(folder);
         }
@@ -349,7 +351,8 @@ mod tests {
     fn a_release_without_the_msi_asks_nothing() {
         let given = Arc::new(Given { sums: Some(sums()), matches: true, asked: Mutex::new(Vec::new()) });
         let installer = Installer::start(release(false), folder("nomsi"), given.clone(), || {}).unwrap();
-        assert_eq!(installer.wait(), [Step::Failed(format!("the release has no {MSI}"))]);
+        let (steps, said) = (installer.wait(), format!("the release has no {MSI}"));
+        assert!(matches!(steps.as_slice(), [Step::Failed(why)] if why.english() == said), "{steps:?}");
         assert!(given.asked.lock().unwrap().is_empty());
     }
 
