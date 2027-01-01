@@ -4,6 +4,7 @@
 //! from the view `Panel` (#575).
 
 use egui::{DragAndDrop, Pos2, Rect, Response, RichText, Vec2};
+use kit_i18n::{tf, tl};
 use labcraft_diagram::{DraggedElement, Drawing, ElementInput, Holds, Placed};
 
 use crate::select::node_rect;
@@ -86,7 +87,7 @@ fn fits(drawing: &Drawing, input: &ElementInput, at: usize) -> bool {
 
 /// Why an input does not take the element `name`.
 fn refusal(name: &str) -> String {
-    format!("{name} is not of the type of this parameter")
+    tf!("{name} is not of the type of this parameter", name)
 }
 
 /// One row of the list.
@@ -153,15 +154,15 @@ impl Naming {
         }
         let mut clicked = None;
         let title = match found.ty.as_str() {
-            "" => format!("The element of {}", found.to),
-            ty => format!("The element of {}: element {ty}", found.to),
+            "" => tf!("The element of {input}", input = found.to),
+            ty => tf!("The element of {input}: element {ty}", input = found.to, ty),
         };
         let area = egui::Area::new(egui::Id::unique(AREA)).order(egui::Order::Foreground).fixed_pos(corner).show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_min_width(200.0);
                 ui.label(RichText::new(title).small().weak());
                 if rows.is_empty() {
-                    ui.label(RichText::new("The function has no element: add one in the view Panel").weak());
+                    ui.label(RichText::new(tf!("The function has no element: add one in the view {view}", view = tl!("Panel"))).weak());
                 }
                 egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
                     for (index, row) in rows.iter().enumerate() {
@@ -203,7 +204,7 @@ fn rows(drawing: &Drawing, input: &ElementInput) -> Vec<Row> {
         .iter()
         .enumerate()
         .map(|(at, found)| {
-            let kind = if found.kind.is_empty() { "element parameter" } else { found.kind.as_str() };
+            let kind = if found.kind.is_empty() { tl!("element parameter") } else { found.kind.as_str() };
             let what = if found.ty.is_empty() { kind.to_owned() } else { format!("{kind}, {}", found.ty) };
             Row { name: found.name.clone(), what, fits: fits(drawing, input, at) }
         })

@@ -141,7 +141,7 @@ fn a_frame_that_refuses_the_nodes_says_why_and_the_drop_writes_nothing() {
     let body = arm_body(&drawn, "y", "true");
     let (from, to) = (centre_of(&drawn, "z"), body_centre(&drawn, body));
     let (over, intents) = drag_held(&ctx, &mut canvas, (from, to), 0.2, egui::Modifiers::NONE, &Shown::default());
-    let said: Vec<&String> = intents.iter().filter_map(|intent| if let Intent::Say(text) = intent { Some(text) } else { None }).collect();
+    let said: Vec<String> = intents.iter().filter_map(|intent| if let Intent::Say(text) = intent { Some(text.to_string()) } else { None }).collect();
     let [reason] = said.as_slice() else { panic!("{intents:?}") };
     assert!(reason.contains("cycle"), "{reason}");
     assert!(!intents.iter().any(|intent| matches!(intent, Intent::Move { .. } | Intent::Reframe { .. })), "{intents:?}");

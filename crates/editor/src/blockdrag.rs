@@ -3,6 +3,7 @@
 //! (`block.set_terminal`, spec 11.2), so every call to it changes. The free places light up while it moves.
 
 use egui::Pos2;
+use kit_i18n::{Said, says};
 use labcraft_diagram::Drawing;
 
 /// The places are 8 units apart on every block (spec 11.2), as the drawing places them.
@@ -26,7 +27,7 @@ pub struct BlockDrag {
     /// The pointer, in units.
     pub at: Pos2,
     /// What the drag says, that every call to the function changes, made once.
-    pub note: String,
+    pub note: Said,
 }
 
 /// The box of a block, in units: its left, top, width and height.
@@ -86,18 +87,21 @@ pub fn place_at(drawing: &Drawing, placed: usize, (side, place): (Side, u32)) ->
 impl BlockDrag {
     /// From the terminal `port`: what it moves, or why it cannot (a function that the project does not hold, a node that
     /// is no block).
-    pub fn new(drawing: &Drawing, port: usize, at: Pos2) -> Result<BlockDrag, String> {
-        let found = drawing.ports.get(port).ok_or_else(String::new)?;
-        let placed = found.placed.filter(|_| !found.frame && !found.order && !found.caption.is_empty()).ok_or_else(String::new)?;
-        let node = drawing.placed.get(placed).ok_or_else(String::new)?;
+    pub fn new(drawing: &Drawing, port: usize, at: Pos2) -> Result<BlockDrag, Said> {
+        let silent = || Said::as_it_is(String::new());
+        let found = drawing.ports.get(port).ok_or_else(silent)?;
+        let placed = found.placed.filter(|_| !found.frame && !found.order && !found.caption.is_empty()).ok_or_else(silent)?;
+        let node = drawing.placed.get(placed).ok_or_else(silent)?;
         if node.callee.is_empty() {
-            return Err("only the block in compact view of a function of the project moves its terminals: a function shipped with LabCraft or found with --lib-path keeps its own".to_owned());
+            return Err(says!(
+                "only the block in compact view of a function of the project moves its terminals: a function shipped with LabCraft or found with --lib-path keeps its own"
+            ));
         }
         let terminal = format!("{} {}", if found.input { "input" } else { "output" }, found.caption);
-        let from = nearest(drawing, placed, Pos2::new(found.x as f32 / 100.0, found.y as f32 / 100.0)).ok_or_else(String::new)?;
+        let from = nearest(drawing, placed, Pos2::new(found.x as f32 / 100.0, found.y as f32 / 100.0)).ok_or_else(silent)?;
         let file = node.callee.clone();
         let name = file.rsplit(['/', '\\']).next().unwrap_or(&file);
-        let note = format!("Every call to {} changes", name.strip_suffix(".lcf").unwrap_or(name));
+        let note = says!("Every call to {function} changes", function = name.strip_suffix(".lcf").unwrap_or(name));
         Ok(BlockDrag { port, placed, terminal, file, from, to: from, at, note })
     }
 

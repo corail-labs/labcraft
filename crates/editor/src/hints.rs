@@ -9,6 +9,8 @@
 
 use egui::{CursorIcon, Modifiers};
 
+use kit_i18n::{en, text, tf};
+
 use crate::Shown;
 
 /// How a key reads in a hint: `Ctrl` and `Alt`, `Cmd` and `Option` on macOS (notation 2.6).
@@ -117,7 +119,7 @@ struct Row {
     needs: Needs,
     /// A drag, or a click.
     drag: bool,
-    /// What it does, in the words of the status bar.
+    /// What it does, in the words of the status bar, in English.
     does: &'static str,
     /// The cursor that a drag of the row would take when its keys are held.
     cursor: Option<CursorIcon>,
@@ -141,54 +143,54 @@ const SLIDES: (&str, &str) = ("Drag", "the square of an outer value or of an out
 
 /// The table of the hints, in the order they are said.
 const ROWS: &[Row] = &[
-    Row { needs: Needs::Named, ..row(&[Target::Node], Keys::None, true, "move", ("Drag", "a node, or the selection")) },
-    Row { swapped_by_drag_on_wire: true, ..row(&[Target::Wire], Keys::None, true, "move a segment", ("Drag", "a segment of a wire")) },
+    Row { needs: Needs::Named, ..row(&[Target::Node], Keys::None, true, en!("move"), ("Drag", "a node, or the selection")) },
+    Row { swapped_by_drag_on_wire: true, ..row(&[Target::Wire], Keys::None, true, en!("move a segment"), ("Drag", "a segment of a wire")) },
     Row {
         cursor: Some(CursorIcon::Crosshair),
         swapped_by_drag_on_wire: true,
-        ..row(&[Target::Wire], Keys::Alt, true, "branch", ("Alt+drag", "a wire"))
+        ..row(&[Target::Wire], Keys::Alt, true, en!("branch"), ("Alt+drag", "a wire"))
     },
-    row(&[Target::Output], Keys::None, true, "wire", ("Drag", "an output")),
-    row(&[Target::Input], Keys::None, true, "wire", ("Drag", "an input")),
-    row(&[Target::Pill], Keys::None, true, "move off its terminal", ("Drag", "the box of an inline constant")),
-    row(&[Target::Dot], Keys::None, true, "wire to a second input", ("Drag", "the dot right of the box of an inline constant")),
-    row(&[Target::Corner], Keys::None, true, "enlarge", ("Drag", "the corner of a text or an array")),
-    row(&[Target::LeftEdge], Keys::None, true, "change its width", ("Drag", "the left edge of a text or an array")),
-    row(&[Target::Name, Target::Default], Keys::None, true, "slide along its edge", FRAME_TERMINAL),
-    row(&[Target::Header], Keys::None, true, "move", ("Drag", "the header or the left edge of a structure")),
-    row(&[Target::Resize], Keys::None, true, "resize", ("Drag", "the right edge, the bottom edge")),
-    row(&[Target::Values], Keys::None, true, "add or remove values", ("Drag", "the bottom edge of a variadic")),
+    row(&[Target::Output], Keys::None, true, en!("wire"), ("Drag", "an output")),
+    row(&[Target::Input], Keys::None, true, en!("wire"), ("Drag", "an input")),
+    row(&[Target::Pill], Keys::None, true, en!("move off its terminal"), ("Drag", "the box of an inline constant")),
+    row(&[Target::Dot], Keys::None, true, en!("wire to a second input"), ("Drag", "the dot right of the box of an inline constant")),
+    row(&[Target::Corner], Keys::None, true, en!("enlarge"), ("Drag", "the corner of a text or an array")),
+    row(&[Target::LeftEdge], Keys::None, true, en!("change its width"), ("Drag", "the left edge of a text or an array")),
+    row(&[Target::Name, Target::Default], Keys::None, true, en!("slide along its edge"), FRAME_TERMINAL),
+    row(&[Target::Header], Keys::None, true, en!("move"), ("Drag", "the header or the left edge of a structure")),
+    row(&[Target::Resize], Keys::None, true, en!("resize"), ("Drag", "the right edge, the bottom edge")),
+    row(&[Target::Values], Keys::None, true, en!("add or remove values"), ("Drag", "the bottom edge of a variadic")),
     Row {
         needs: Needs::Wired,
         cursor: Some(CursorIcon::Grab),
-        ..row(&[Target::Input, Target::Output], Keys::Ctrl, true, "move the end of its wire", ("Ctrl+drag", "a wired terminal"))
+        ..row(&[Target::Input, Target::Output], Keys::Ctrl, true, en!("move the end of its wire"), ("Ctrl+drag", "a wired terminal"))
     },
     Row {
         needs: Needs::Block,
         cursor: Some(CursorIcon::Move),
-        ..row(&[Target::Input, Target::Output], Keys::Alt, true, "move it", ("Alt+drag", "a terminal of a block"))
+        ..row(&[Target::Input, Target::Output], Keys::Alt, true, en!("move it"), ("Alt+drag", "a terminal of a block"))
     },
     Row {
         needs: Needs::Frame,
         cursor: Some(CursorIcon::Move),
-        ..row(&[Target::Input, Target::Output], Keys::Alt, true, "slide along its edge", FRAME_TERMINAL)
+        ..row(&[Target::Input, Target::Output], Keys::Alt, true, en!("slide along its edge"), FRAME_TERMINAL)
     },
-    Row { needs: Needs::ClickWires, ..row(&[Target::Input, Target::Output, Target::Name], Keys::None, false, "start a wire", CLICK_TERMINAL) },
-    Row { needs: Needs::ClickSelects, ..row(&[Target::Input, Target::Output, Target::Name], Keys::None, false, "select", CLICK_TERMINAL) },
-    row(&[Target::OpenEnd], Keys::None, true, "move it, or wire it", ("Drag", "the end of an open wire")),
-    Row { needs: Needs::ClickWires, ..row(&[Target::OpenEnd], Keys::None, false, "take it up", ("Click", "the end of an open wire")) },
-    Row { needs: Needs::ClickSelects, ..row(&[Target::OpenEnd], Keys::None, false, "select", ("Click", "the end of an open wire")) },
-    row(&[Target::OpenWire], Keys::None, false, "select", ("Click", "an open wire")),
-    row(&[Target::OpenWire], Keys::None, true, "move a segment", ("Drag", "a segment of a wire")),
-    Row { needs: Needs::NoBranch, ..row(&[Target::Node, Target::Wire], Keys::None, false, "select", SELECTS) },
-    Row { needs: Needs::Branch, ..row(&[Target::Wire], Keys::None, false, "select this branch", BRANCH) },
-    Row { needs: Needs::BranchSelected, ..row(&[Target::Wire], Keys::None, false, "select the whole wire", BRANCH) },
-    Row { needs: Needs::Slides, ..row(&[Target::Square], Keys::None, true, "slide along its edge", SLIDES) },
-    row(&[Target::Square], Keys::None, false, "select", ("Click", "a square on the edge of a structure")),
-    row(&[Target::Pill], Keys::None, false, "focus its terminal", SELECTS),
-    row(&[Target::FieldPill], Keys::None, false, "change the field", ("Click", "the pill of a field")),
-    row(&[Target::Node, Target::Wire], Keys::Shift, false, "add", ADDS),
-    row(&[Target::Node, Target::Wire], Keys::Ctrl, false, "add", ADDS),
+    Row { needs: Needs::ClickWires, ..row(&[Target::Input, Target::Output, Target::Name], Keys::None, false, en!("start a wire"), CLICK_TERMINAL) },
+    Row { needs: Needs::ClickSelects, ..row(&[Target::Input, Target::Output, Target::Name], Keys::None, false, en!("select"), CLICK_TERMINAL) },
+    row(&[Target::OpenEnd], Keys::None, true, en!("move it, or wire it"), ("Drag", "the end of an open wire")),
+    Row { needs: Needs::ClickWires, ..row(&[Target::OpenEnd], Keys::None, false, en!("take it up"), ("Click", "the end of an open wire")) },
+    Row { needs: Needs::ClickSelects, ..row(&[Target::OpenEnd], Keys::None, false, en!("select"), ("Click", "the end of an open wire")) },
+    row(&[Target::OpenWire], Keys::None, false, en!("select"), ("Click", "an open wire")),
+    row(&[Target::OpenWire], Keys::None, true, en!("move a segment"), ("Drag", "a segment of a wire")),
+    Row { needs: Needs::NoBranch, ..row(&[Target::Node, Target::Wire], Keys::None, false, en!("select"), SELECTS) },
+    Row { needs: Needs::Branch, ..row(&[Target::Wire], Keys::None, false, en!("select this branch"), BRANCH) },
+    Row { needs: Needs::BranchSelected, ..row(&[Target::Wire], Keys::None, false, en!("select the whole wire"), BRANCH) },
+    Row { needs: Needs::Slides, ..row(&[Target::Square], Keys::None, true, en!("slide along its edge"), SLIDES) },
+    row(&[Target::Square], Keys::None, false, en!("select"), ("Click", "a square on the edge of a structure")),
+    row(&[Target::Pill], Keys::None, false, en!("focus its terminal"), SELECTS),
+    row(&[Target::FieldPill], Keys::None, false, en!("change the field"), ("Click", "the pill of a field")),
+    row(&[Target::Node, Target::Wire], Keys::Shift, false, en!("add"), ADDS),
+    row(&[Target::Node, Target::Wire], Keys::Ctrl, false, en!("add"), ADDS),
 ];
 
 /// The lines of the table of gestures that the status bar does not name: those that act on no node, wire or terminal
@@ -298,8 +300,8 @@ pub(crate) fn hint(over: Over, held: Modifiers, shown: &Shown) -> Option<Hint> {
         if any && !(started || alt_does) {
             continue;
         }
-        let act = if row.drag { "drag" } else { "click" };
-        parts.push(format!("{}{act}: {}", said(wanted), row.does));
+        let does = text(row.does);
+        parts.push(said(wanted) + &if row.drag { tf!("drag: {does}", does) } else { tf!("click: {does}", does) });
         if row.drag && any {
             exact.push((held == wanted || alt_does).then_some(row.cursor).flatten());
         } else if any {

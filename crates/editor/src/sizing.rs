@@ -3,6 +3,7 @@
 //! it (`node.move`). Nothing is written while the edge moves: the canvas shows the box where it goes.
 
 use egui::{CursorIcon, Pos2, Rect, Vec2};
+use kit_i18n::tf;
 use labcraft_diagram::Drawing;
 
 use crate::moving::GRID;
@@ -143,7 +144,12 @@ pub(crate) fn tooltip(drawing: &Drawing, target: Target) -> String {
         }
     };
     let (width, height) = size.unwrap_or_default();
-    format!("Size fixed (`{entry} ({}, {})` in `layout`). Right-click › Remove the fixed size", width / 100, height / 100)
+    tf!(
+        "Size fixed (`{entry} ({width}, {height})` in `layout`). Right-click › Remove the fixed size",
+        entry,
+        width = width / 100,
+        height = height / 100
+    )
 }
 
 /// How the resize goes on.

@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 
 use egui::{Pos2, Vec2};
+use kit_i18n::{Said, says};
 use labcraft_diagram::{Drawing, Holds, Port, Shape};
 // For a value, `taken` comes from `names_taken`; `signature.add` and `constant.add` judge the name again.
 pub use labcraft_format::fresh;
@@ -23,7 +24,9 @@ pub fn default_is_cut(default: &str) -> bool {
 }
 
 /// What the canvas says of a default too long to edit in a field.
-pub(crate) const CUT_DEFAULT: &str = "This default is too long to edit here: edit it in the Text view";
+pub(crate) fn cut_default_why() -> Said {
+    says!("This default is too long to edit here: edit it in the {view} view", view = says!("Text"))
+}
 
 /// A terminal of the frame of the function, as `signature.*` names it: `input x` or `output x`. None for another port.
 pub fn frame_terminal(port: &Port) -> Option<String> {

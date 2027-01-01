@@ -5,10 +5,11 @@
 //! "Detach the constant" and "Attach to its input", in the context menu, move a constant without a drag (notation 2.6).
 
 use egui::{Pos2, Rect, Vec2};
+use kit_i18n::{Said, says};
 use labcraft_diagram::{Drawing, Holds, NODE_HEIGHT, Placed, Port, below_corner};
 
 use crate::Gesture;
-use crate::fields::{CUT_CONSTANT, arm_of, lifts_constant, takes_constant, units};
+use crate::fields::{arm_of, cut_constant_why, lifts_constant, takes_constant, units};
 use crate::frames::{InFrame, in_frame_of, snapped};
 use crate::moving::GRID;
 use crate::rerouting;
@@ -92,7 +93,7 @@ pub(crate) struct Landing {
     /// Its box there, in units of the canvas.
     pub area: Rect,
     /// Why the drop writes nothing there, when it does not.
-    pub refused: Option<&'static str>,
+    pub refused: Option<Said>,
 }
 
 /// A constant dragged, or asked of the host and not drawn yet.
@@ -194,12 +195,7 @@ pub(crate) fn handle_under(
 
 /// Why the text of a call under `unit` stays where it is (notation 2.7, "What stays in its place"): the template of a
 /// `string.format` or an error category, which no wire could bring, are neither moved nor enlarged. None elsewhere.
-pub(crate) fn stays_under(
-    drawing: &Drawing,
-    unit: Pos2,
-    visible: &dyn Fn(Option<usize>) -> bool,
-    shown: &dyn Fn(usize) -> bool,
-) -> Option<&'static str> {
+pub(crate) fn stays_under(drawing: &Drawing, unit: Pos2, visible: &dyn Fn(Option<usize>) -> bool, shown: &dyn Fn(usize) -> bool) -> Option<Said> {
     let template = drawing.ports.iter().any(|port| {
         !port.never.is_empty()
             && matches!(port.holds, Holds::Constant(_))
@@ -215,9 +211,9 @@ pub(crate) fn stays_under(
             .any(|(placed, found)| found.category.as_ref().is_some_and(|category| units(category.area).contains(unit)) && shown(placed))
     };
     if template {
-        Some("The template of a string.format is text of the call: it stays on its node")
+        Some(says!("The template of a string.format is text of the call: it stays on its node"))
     } else if category() {
-        Some("An error category is text of the call: it stays on its node")
+        Some(says!("An error category is text of the call: it stays on its node"))
     } else {
         None
     }
@@ -279,9 +275,9 @@ impl Lifting {
         // A frame that sees the input: its own, or one around it (decision of the owner, 2026-12-17).
         let frame = in_frame_of(drawing, body);
         let refused = if !drawing.body_within(input.body, body) {
-            Some("A constant goes in the frame of its node or in one around it, where its input sees it")
+            Some(says!("A constant goes in the frame of its node or in one around it, where its input sees it"))
         } else if frame.is_none() {
-            Some("No command names this frame: drop the constant in another one")
+            Some(says!("No command names this frame: drop the constant in another one"))
         } else {
             None
         };
@@ -351,12 +347,12 @@ impl Lifting {
 
     /// What the drop asks for: a box taken off its terminal, a named constant where it lands, wired to its input; a corner,
     /// the size it gives. None when nothing changes; the reason of a refusal, which the status bar says.
-    pub fn intent(&self, drawing: &Drawing) -> Result<Option<crate::Intent>, String> {
+    pub fn intent(&self, drawing: &Drawing) -> Result<Option<crate::Intent>, Said> {
         match self.held {
             Held::Lift { port } => {
                 let Some(landing) = &self.landing else { return Ok(None) };
-                if let Some(refused) = landing.refused {
-                    return Err(refused.to_owned());
+                if let Some(refused) = &landing.refused {
+                    return Err(refused.clone());
                 }
                 let (Some(input), Some(within)) = (drawing.ports.get(port), landing.frame.clone()) else { return Ok(None) };
                 Ok(Some(named(drawing, input, Some(landing.at), within, None)))
@@ -406,15 +402,17 @@ pub(crate) fn detached(drawing: &Drawing, port: usize) -> Option<crate::Intent> 
 }
 
 /// Why "Attach to its input" is greyed (notation 2.6).
-const SEVERAL: &str = "Several places read it: its value goes back on one alone";
-const NOTHING: &str = "Nothing reads it: it has no input to go back to";
-const TAKES_NONE: &str = "What reads it, such as an output of the function, the header of a structure, an `after:`, an array written in a call \
-                          or a line that gives it a new name, takes no constant";
+fn takes_none() -> Said {
+    says!(
+        "What reads it, such as an output of the function, the header of a structure, an `after:`, an array written in a call \
+         or a line that gives it a new name, takes no constant"
+    )
+}
 
 /// "Attach to its input" of the context menu of the named constant `placed` (notation 2.6): its value written on the input
 /// that reads it, the constant deleted, whatever its name and its size; or why it cannot go back, an open wire that leaves the
 /// constant last. None for another node.
-pub(crate) fn attached(drawing: &Drawing, placed: usize) -> Option<Result<crate::Intent, String>> {
+pub(crate) fn attached(drawing: &Drawing, placed: usize) -> Option<Result<crate::Intent, Said>> {
     let node = drawing.placed.get(placed)?;
     // A text or an array too long for a field has no literal, but a size; a construction folded has neither.
     let is_constant = if node.literal.is_empty() { node.box_size.is_some() } else { node.literal != "?" };
@@ -424,12 +422,12 @@ pub(crate) fn attached(drawing: &Drawing, placed: usize) -> Option<Result<crate:
     // The constant of a `next` line, a node of its body, gives no value of a name.
     let from = drawing.ports.iter().position(|port| port.placed == Some(placed) && !port.input && !port.value.is_empty())?;
     let name = &drawing.ports.get(from)?.value;
-    Some(only_reader(drawing, node, from).map_err(str::to_owned).and_then(|reader| {
+    Some(only_reader(drawing, node, from).and_then(|reader| {
         if node.literal.is_empty() {
-            return Err(CUT_CONSTANT.to_owned());
+            return Err(cut_constant_why());
         }
         if node.open_wire {
-            return Err(format!("A wire of `{name}` is left open: remove it first"));
+            return Err(says!("A wire of `{name}` is left open: remove it first", name));
         }
         Ok(crate::Intent::PutBack { constant: node.name.clone(), to: reader.name.clone(), arm: arm_of(reader), value: node.literal.clone() })
     }))
@@ -438,7 +436,7 @@ pub(crate) fn attached(drawing: &Drawing, placed: usize) -> Option<Result<crate:
 /// The input that alone reads the named constant `node`, whose output is `from`, when it takes a constant from the canvas. The
 /// drawing counts every place that names the constant, also those that no input shows: an `after:`, a line that gives it a
 /// second name.
-fn only_reader<'d>(drawing: &'d Drawing, node: &Placed, from: usize) -> Result<&'d Port, &'static str> {
+fn only_reader<'d>(drawing: &'d Drawing, node: &Placed, from: usize) -> Result<&'d Port, Said> {
     let name = drawing.ports.get(from).map(|port| &port.value);
     // The constant does not go back through the line of a second name.
     let mut readers = readers_of(drawing, from).filter_map(|at| drawing.ports.get(at)).filter(|reader| Some(&reader.value) == name);
@@ -447,10 +445,10 @@ fn only_reader<'d>(drawing: &'d Drawing, node: &Placed, from: usize) -> Result<&
             // An array written there that holds the constant (`[k, 2.0]`) has its box and its text, which a wire alone has not:
             // the value would take the place of the whole array.
             let in_an_array = !reader.literal.is_empty() || reader.constant.is_some();
-            if takes_constant(drawing, reader) && !in_an_array { Ok(reader) } else { Err(TAKES_NONE) }
+            if takes_constant(drawing, reader) && !in_an_array { Ok(reader) } else { Err(takes_none()) }
         }
-        (Some(_), _) => Err(SEVERAL),
-        (None, _) => Err(if node.times_named > 0 { TAKES_NONE } else { NOTHING }),
+        (Some(_), _) => Err(says!("Several places read it: its value goes back on one alone")),
+        (None, _) => Err(if node.times_named > 0 { takes_none() } else { says!("Nothing reads it: it has no input to go back to") }),
     }
 }
 

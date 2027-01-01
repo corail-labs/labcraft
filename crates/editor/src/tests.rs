@@ -11,6 +11,7 @@ use labcraft_diagram::{DiagramLimits, Drawing, Drawn, ViewState, draw};
 use labcraft_types::{Interner, Limits, WireName};
 
 use super::*;
+use kit_i18n::{Said, says};
 
 mod access;
 mod branch_click;
@@ -1936,7 +1937,7 @@ fn a_wire_that_the_input_refuses_writes_nothing_and_says_why() {
     let none = Shown::default();
     frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &none);
     let said = |intents: Vec<Intent>| match intents.as_slice() {
-        [Intent::Say(text)] => text.clone(),
+        [Intent::Say(text)] => text.to_string(),
         other => panic!("a reason expected, got {other:?}"),
     };
     // `core.mul` takes numbers (spec A.1): from its input back to `flag`.
@@ -2592,7 +2593,7 @@ fn main(x: f64) -> (y: f64, t: string) {
     let field = canvas.field.as_ref().unwrap();
     // Between its quotes, which the host writes back.
     assert_eq!((&field.kind, field.text.as_str()), (&FieldKind::Template { node: "t".to_owned() }, "{v}"));
-    canvas.field_refused("no");
+    canvas.field_refused(says!("no"));
     canvas.close_field();
     assert!(!canvas.field_open());
     assert!(!canvas.edit_template("sum"), "not a `string.format`");
@@ -2802,6 +2803,10 @@ fn a_wire_out_of_a_loop_chooses_its_passage_by_the_type_of_its_input() {
 fn a_part_offers_the_other_kinds_of_passage() {
     use crate::parts::passages_offered;
     let read = |to: &str| Some(format!("The body reads the carry `a`: a `{to}` has no value of the iteration before"));
+    let passages_offered = |part: &str, parallel: bool, read_inside: bool| -> Vec<(&'static str, Option<String>)> {
+        let offered = passages_offered(part, parallel, read_inside);
+        offered.into_iter().map(|(to, why)| (to, why.map(|why| why.to_string()))).collect()
+    };
     assert_eq!(passages_offered("carry a", false, false), vec![("collect", None), ("last", None)]);
     assert_eq!(passages_offered("carry a", false, true), vec![("collect", read("collect")), ("last", read("last"))]);
     assert_eq!(passages_offered("collect b", false, false), vec![("carry", None), ("last", None)]);
@@ -3478,7 +3483,7 @@ fn a_block_that_the_commands_cannot_change_says_why_and_asks_for_nothing() {
     let block = block_box(&own);
     let from = on_view(&own, Pos2::new(block.max.x, block.center().y));
     let to = on_view(&own, Pos2::new(block.max.x + 16.0, block.center().y));
-    assert_eq!(drag_block(&own, false, from, to), [BlockIntent::Say("kept".to_owned())]);
+    assert_eq!(drag_block(&own, false, from, to), [BlockIntent::Say(Said::message("kept".to_owned()))]);
 }
 
 const ADD: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    y = core.add(x, 1.0)\n}\n";
@@ -4175,7 +4180,7 @@ fn a_wire_moved_by_ctrl_does_not_add_an_output_to_a_structure_that_gives_nothing
     let edge = bare_edge(&drawn, "true");
     let wired = drawn.ports.iter().find(|port| port.input && !port.frame && port.value == "a").expect("the input of `b`");
     let intents = drag_holding(&ctx, &mut canvas, (wiring::centre(wired), edge), 0.2, egui::Modifiers::COMMAND, &none);
-    assert_eq!(intents, vec![Intent::Say("Ctrl and a drag does not add an output to a structure: draw a new wire from the value".to_owned())]);
+    assert_eq!(intents, vec![Intent::Say(says!("Ctrl and a drag does not add an output to a structure: draw a new wire from the value"))]);
     let intents = drag_with(&ctx, &mut canvas, (port_of(&drawn, "a", false), edge), 1.0, &none);
     assert_eq!(intents, vec![Intent::AddYield { structure: "@6".to_owned(), arm: "true".to_owned(), value: "a".to_owned(), y: None }]);
 }
@@ -4424,7 +4429,7 @@ fn an_element_dropped_on_an_input_that_takes_it_is_named_there() {
 
     let (_, intents) = element_dropped(&drawn, "lamp", centre_of(&drawn, "reads"), &shown);
     assert!(intents.is_empty(), "{intents:?}");
-    let read_only = Shown { read_only: Some("read only"), ..Shown::default() };
+    let read_only = Shown { read_only: Some(says!("read only")), ..Shown::default() };
     let (painted, intents) = element_dropped(&drawn, "lamp", stop, &read_only);
     assert!(intents.is_empty(), "{intents:?}");
     assert!(rings(&painted, "select.stroke").is_empty());

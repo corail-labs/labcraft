@@ -99,8 +99,10 @@ fn a_press_on_a_square_takes_the_square_alone() {
                     .find(|entry| is_of(entry.rsplit('.').next().unwrap_or_default()));
                 match intents.as_slice() {
                     [Intent::MoveTerminal { terminal, .. }] => assert_eq!((in_place, slides), (true, Some(terminal.as_str())), "{at:?}, {held:?}"),
-                    [Intent::Say(why)] if slides.is_some() => assert!(!in_place && why.contains("tabs"), "{at:?}, {held:?}: {why}"),
-                    [Intent::Say(why)] => assert!(why.starts_with("Only the square of an outer value or of an output"), "{at:?}, {held:?}: {why}"),
+                    [Intent::Say(why)] if slides.is_some() => assert!(!in_place && why.to_string().contains("tabs"), "{at:?}, {held:?}: {why}"),
+                    [Intent::Say(why)] => {
+                        assert!(why.to_string().starts_with("Only the square of an outer value or of an output"), "{at:?}, {held:?}: {why}")
+                    }
                     other => panic!("a drag from {at:?}, {held:?}: {other:?}"),
                 }
             }
@@ -140,7 +142,7 @@ fn delete_on_a_square_removes_its_part() {
         let of = drawn.ports[inside(&drawn, caption).0].placed.unwrap();
         assert_eq!((structure, found.as_str()), (drawn.placed[of].name.clone(), part));
     }
-    let why = |drawn: &Arc<Drawing>, at: Pos2| removed(drawn, at).expect_err("nothing is removed");
+    let why = |drawn: &Arc<Drawing>, at: Pos2| removed(drawn, at).expect_err("nothing is removed").to_string();
     assert!(why(&drawn, middle(&drawn, "v")).contains("only clause"));
     assert!(why(&drawn, middle(&drawn, "k")).starts_with("`k` enters as it is"));
     let arms = drawing(ARMS, &ViewState::default());

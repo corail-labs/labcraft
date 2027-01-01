@@ -7,6 +7,7 @@
 use std::sync::OnceLock;
 
 use egui::{Pos2, Rect, Stroke, Vec2};
+use kit_i18n::tf;
 use labcraft_diagram::{Drawing, path_segments};
 
 use crate::fields::units;
@@ -73,7 +74,7 @@ pub(crate) fn terminal_tooltip(drawing: &Drawing, port: usize) -> String {
     let Some(found) = drawing.ports.get(port) else { return String::new() };
     let Some(terminal) = crate::signature::frame_terminal(found) else { return String::new() };
     let y = crate::signature::frame_height(drawing, found).unwrap_or_default();
-    format!("Position fixed (`{terminal} at {y}` in `layout`). Right-click › Remove the fixed position")
+    tf!("Position fixed (`{terminal} at {y}` in `layout`). Right-click › Remove the fixed position", terminal, y)
 }
 
 /// Paints the pin in `area`, a rectangle of the screen.
@@ -97,5 +98,5 @@ pub(crate) fn under(drawing: &Drawing, frame: &Frame, grid: &Grid, unit: Pos2) -
 pub(crate) fn tooltip(drawing: &Drawing, placed: usize) -> String {
     let Some(node) = drawing.placed.get(placed) else { return String::new() };
     let (x, y) = node.at.unwrap_or_default();
-    format!("Position fixed (`node {} at ({}, {})` in `layout`). Right-click › Arrange", node.name, x / 100, y / 100)
+    tf!("Position fixed (`node {node} at ({x}, {y})` in `layout`). Right-click › Arrange", node = node.name, x = x / 100, y = y / 100)
 }

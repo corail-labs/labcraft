@@ -7,6 +7,7 @@
 use std::collections::BTreeSet;
 
 use egui::{PointerButton, Pos2, Rect, Response, Ui, Vec2};
+use kit_i18n::{says, tf, tn};
 use labcraft_diagram::{Drawing, Head, StructureKind, Surrounding};
 
 use crate::frames::in_frame_of;
@@ -298,7 +299,7 @@ impl Canvas {
         };
         let nodes = names_of(drawing, &seen.nodes);
         if nodes.len() != seen.nodes.len() {
-            input.intents.push(Intent::Say("A node there has no name that a command takes: give it a label".to_owned()));
+            input.intents.push(Intent::Say(says!("A node there has no name that a command takes: give it a label")));
             self.framing = None;
             return;
         }
@@ -343,14 +344,14 @@ impl Canvas {
         let framing = self.framing.as_mut().filter(|framing| framing.draws())?;
         let word = framing.new.head.kind.keyword();
         if framing.first.is_none() {
-            return Some(format!("{word}: click the first corner · double-click or Enter: default size · Esc"));
+            return Some(tf!("{word}: click the first corner · double-click or Enter: default size · Esc", word));
         }
-        let around = match framing.surrounding(&drawing).map_or(0, |seen| seen.nodes.len()) {
-            0 => String::new(),
-            1 => " around 1 node".to_owned(),
-            count => format!(" around {count} nodes"),
-        };
-        Some(format!("{word}{around}: click the second corner · Esc"))
+        Some(match framing.surrounding(&drawing).map_or(0, |seen| seen.nodes.len()) {
+            0 => tf!("{word}: click the second corner · Esc", word),
+            count => {
+                tn!(count, "{word} around {n} node: click the second corner · Esc", "{word} around {n} nodes: click the second corner · Esc", word)
+            }
+        })
     }
 
     /// The cross with the mark of the structure before its first corner; then its frame, dashed in `select.stroke`, with its

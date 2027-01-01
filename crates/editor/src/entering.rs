@@ -3,6 +3,7 @@
 //! Nothing is written before: the edge lights, and the square to come shows where the drop would put it.
 
 use egui::{Pos2, Rect, Vec2};
+use kit_i18n::tl;
 use labcraft_diagram::{BranchOf, Drawing, Entrance, Notched, Placed, Port, Refusal, style};
 
 use crate::edge::{PLACE, nearest_free_within};
@@ -56,8 +57,8 @@ impl Entry {
     /// What is said beside the pointer; none for a value that has one way in.
     fn says(&self, alt: bool) -> Option<&'static str> {
         match self.does(alt) {
-            Does::Clause => Some("Each element. Alt: the whole array"),
-            Does::Notch if self.each => Some("The whole array"),
+            Does::Clause => Some(tl!("Each element. Alt: the whole array")),
+            Does::Notch if self.each => Some(tl!("The whole array")),
             _ => None,
         }
     }

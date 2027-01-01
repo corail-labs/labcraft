@@ -209,7 +209,7 @@ fn a_pill_dropped_outside_its_structure_is_refused() {
     let pill = pill_of(&drawn, "s.b");
     let dot = Pos2::new(pill.max.x + 3.0, pill.center().y);
     let intents = drag_with(&ctx, &mut canvas, (dot, port_of(&drawn, "z.b", true)), 0.2, &none);
-    assert!(matches!(intents.as_slice(), [Intent::Say(text)] if text.contains("does not see")), "{intents:?}");
+    assert!(matches!(intents.as_slice(), [Intent::Say(text)] if text.to_string().contains("does not see")), "{intents:?}");
     // Its box taken into the frame of the function: there, its input sees it (decision of the owner, 2026-12-17).
     let below = drawn.placed.iter().map(|node| node.y + node.height).max().unwrap_or_default() as f32 / 100.0;
     let intents = drag_with(&ctx, &mut canvas, (pill.center(), Pos2::new(pill.center().x, below + 40.0)), 1.0, &none);
@@ -224,7 +224,7 @@ fn a_pill_dropped_outside_its_structure_is_refused() {
     let inside = drawn.bodies.get(arm).map(|body| Pos2::new(body.origin.0 as f32, body.origin.1 as f32) / 100.0).unwrap();
     let z = pill_of(&drawn, "z.b");
     let intents = drag_with(&ctx, &mut canvas, (z.center(), inside + Vec2::new(4.0, 4.0)), 2.0, &none);
-    assert!(matches!(intents.as_slice(), [Intent::Say(text)] if text.contains("frame of its node")), "{intents:?}");
+    assert!(matches!(intents.as_slice(), [Intent::Say(text)] if text.to_string().contains("frame of its node")), "{intents:?}");
 }
 
 /// Zoomed out, the reach of a terminal covers its box: a press inside it still takes the box, off its terminal.
@@ -596,7 +596,7 @@ fn the_text_of_a_call_stays_in_its_place() {
     for (area, said) in [(template, "template"), (category, "category")] {
         let (ctx, mut canvas) = canvas_of(&drawn);
         let intents = drag_with(&ctx, &mut canvas, (area.center(), area.center() + Vec2::new(0.0, 40.0)), 0.2, &none);
-        assert!(matches!(intents.as_slice(), [Intent::Say(text)] if text.contains(said)), "{intents:?}");
+        assert!(matches!(intents.as_slice(), [Intent::Say(text)] if text.to_string().contains(said)), "{intents:?}");
     }
 }
 
@@ -900,8 +900,11 @@ fn what_the_callee_does_not_have_is_said_and_opens_no_field() {
         let drawn = drawing_of(&[("main.lcf", &main), ("Step.lct", step)], &ViewState::default());
         let port = index_of(&drawn, input);
         let pill = drawn.ports[port].constant.map(fields::units).expect("its pill").center();
-        let expected: Vec<Intent> = said.map(|said| Intent::Say(said.to_owned())).into_iter().collect();
-        let says = |intents: Vec<Intent>| intents.into_iter().filter(|intent| matches!(intent, Intent::Say(_))).collect::<Vec<_>>();
+        let expected: Vec<String> = said.map(str::to_owned).into_iter().collect();
+        let says = |intents: Vec<Intent>| {
+            let said = intents.into_iter().filter_map(|intent| if let Intent::Say(said) = intent { Some(said.to_string()) } else { None });
+            said.collect::<Vec<_>>()
+        };
         let (ctx, mut canvas) = canvas_of(&drawn);
         assert_eq!(says(double_click(&ctx, &mut canvas, pill, 0.2)), expected, "{lines}");
         assert_eq!(canvas.field_open(), said.is_none(), "{lines}");
@@ -920,7 +923,7 @@ fn a_constant_too_long_for_a_field_is_not_attached() {
     let line = format!("k = \"{}\"", "x".repeat(5000));
     let text = format!("labcraft 1\n\nuse string\n\nfn main(t: string) -> (y: string) {{\n    {line}\n    y = string.concat(t, k)\n}}\n");
     let (hovered, intents) = attach(&text, &line);
-    assert!(hovered.iter().any(|said| said == fields::CUT_CONSTANT), "{:?}", hovered.last());
+    assert!(hovered.iter().any(|said| *said == fields::cut_constant_why().to_string()), "{:?}", hovered.last());
     assert_eq!(intents, Vec::new());
 }
 

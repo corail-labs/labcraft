@@ -3,6 +3,7 @@
 //! while the edge moves: the canvas shows the block where it goes, its new holes, and what the drop would remove.
 
 use egui::{Pos2, Rect, Vec2};
+use kit_i18n::{Said, counts, list, says};
 use labcraft_diagram::{Drawing, Holds, Port};
 
 use crate::select::{self, Index};
@@ -117,13 +118,12 @@ impl Growing {
     }
 
     /// What the drop does, as the status bar says it once done: the label of its step of undo.
-    pub fn said(&self, drawing: &Drawing) -> String {
+    pub fn said(&self, drawing: &Drawing) -> Said {
         let added = self.added();
         if added > 0 {
-            return if added == 1 { "Add a hole".to_owned() } else { format!("Add {added} holes") };
+            return counts!(added, "Add a hole", "Add {n} holes");
         }
-        let what: Vec<String> = self.removed_ports(drawing).map(|port| removed_text(&port.holds, &port.value)).collect();
-        format!("Remove {}", join(&what))
+        says!("Remove {what}", what = list(self.removed_ports(drawing).map(|port| removed_text(&port.holds, &port.value)).collect()))
     }
 
     /// The commands of the drop: `to` and how many holes to add, and the values to remove, from the bottom, so that
@@ -137,28 +137,19 @@ impl Growing {
 
 /// "Remove value", or Delete, on a value of a variadic parameter or an element of an array (notation 2.6): the values
 /// after it move up one place. Its name, as `input.remove_value` takes it, and the label of the step.
-pub(crate) fn remove_one(drawing: &Drawing, port: usize) -> Option<(String, String)> {
+pub(crate) fn remove_one(drawing: &Drawing, port: usize) -> Option<(String, Said)> {
     let found = drawing.ports.get(port).filter(|found| found.removable && !found.name.is_empty())?;
-    Some((found.name.clone(), format!("Remove {}", removed_text(&found.holds, &found.value))))
+    Some((found.name.clone(), says!("Remove {what}", what = removed_text(&found.holds, &found.value))))
 }
 
 /// A value that goes, as the status bar names it: `e2` with its wire, the constant `"-"`, a hole.
-pub(crate) fn removed_text(holds: &Holds, value: &str) -> String {
+pub(crate) fn removed_text(holds: &Holds, value: &str) -> Said {
     match holds {
-        Holds::Wire if !value.is_empty() => format!("`{value}` with its wire"),
-        Holds::Wire => "a value with its wire".to_owned(),
-        Holds::Constant(constant) => format!("the constant `{constant}`"),
-        Holds::Hole | Holds::Missing => "a hole".to_owned(),
-        Holds::Default(_) | Holds::Nothing => "a value".to_owned(),
-    }
-}
-
-/// `a`, `a and b`, `a, b and c`.
-fn join(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [head @ .., last] => format!("{} and {last}", head.join(", ")),
+        Holds::Wire if !value.is_empty() => says!("`{value}` with its wire", value),
+        Holds::Wire => says!("a value with its wire"),
+        Holds::Constant(constant) => says!("the constant `{constant}`", constant),
+        Holds::Hole | Holds::Missing => says!("a hole"),
+        Holds::Default(_) | Holds::Nothing => says!("a value"),
     }
 }
 
@@ -209,10 +200,8 @@ mod tests {
 
     #[test]
     fn what_goes_is_named_as_the_status_bar_says_it() {
-        assert_eq!(removed_text(&Holds::Wire, "e2"), "`e2` with its wire");
-        assert_eq!(removed_text(&Holds::Hole, ""), "a hole");
-        assert_eq!(removed_text(&Holds::Constant("\"-\"".to_owned()), ""), "the constant `\"-\"`");
-        assert_eq!(join(&["a hole".to_owned(), "`e2` with its wire".to_owned()]), "a hole and `e2` with its wire");
-        assert_eq!(join(&["a".to_owned(), "b".to_owned(), "c".to_owned()]), "a, b and c");
+        assert_eq!(removed_text(&Holds::Wire, "e2").to_string(), "`e2` with its wire");
+        assert_eq!(removed_text(&Holds::Hole, "").to_string(), "a hole");
+        assert_eq!(removed_text(&Holds::Constant("\"-\"".to_owned()), "").to_string(), "the constant `\"-\"`");
     }
 }

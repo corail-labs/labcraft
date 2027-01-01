@@ -5,6 +5,7 @@
 //! `wire.connect`, which judges the wire again (architecture 12.6).
 
 use egui::{Pos2, Vec2};
+use kit_i18n::{Said, en, says, tl};
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -532,17 +533,17 @@ impl Wiring {
     /// of its value, and how many lie elsewhere, which are left out. Refused, with the reason, from an input, or with its
     /// end outside the frame of its value: a loop would have to choose between a `last` and a `collect` without knowing
     /// what reads it.
-    pub fn leave(&self, drawing: &Drawing, body: usize, at: (i64, i64)) -> Result<(crate::Leave, usize), String> {
-        let start = drawing.ports.get(self.from).ok_or_else(String::new)?;
+    pub fn leave(&self, drawing: &Drawing, body: usize, at: (i64, i64)) -> Result<(crate::Leave, usize), Said> {
+        let start = drawing.ports.get(self.from).ok_or_else(|| Said::as_it_is(String::new()))?;
         if start.input {
-            return Err("A wire drawn back from an input is not left open: its input is a hole already".to_owned());
+            return Err(says!("A wire drawn back from an input is not left open: its input is a hole already"));
         }
         if body != start.body {
-            return Err("An open wire stays in the frame of its value: end it on a terminal to take it further".to_owned());
+            return Err(says!("An open wire stays in the frame of its value: end it on a terminal to take it further"));
         }
         // A value that a frame gives its body is named in that body; another, as `wire.connect` names it.
         let within = if start.frame && start.placed.is_some() {
-            crate::frames::in_frame_of(drawing, start.body).ok_or_else(|| "Its structure has no name that a command gives".to_owned())?
+            crate::frames::in_frame_of(drawing, start.body).ok_or_else(|| says!("Its structure has no name that a command gives"))?
         } else {
             crate::InFrame::default()
         };
@@ -1194,7 +1195,7 @@ fn named_constant(drawing: &Drawing, first: &Port, second: &Port, corner: (i64, 
 
 /// Ctrl and a drag out of a loop: refused, a new wire takes the value out (notation 2.6).
 fn out_by_ctrl() -> Verdict {
-    let message = "Ctrl and a drag does not take a value out of a loop: draw a new wire from it".to_owned();
+    let message = en!("Ctrl and a drag does not take a value out of a loop: draw a new wire from it").to_owned();
     Verdict::Refused { refusal: Refusal { code: "wire.out_of_scope", message }, wrong_type: false }
 }
 
@@ -1328,9 +1329,9 @@ pub(crate) fn passage_marks(through: &[&str]) -> String {
     through
         .iter()
         .map(|passage| match *passage {
-            "collect" => "≡ collect",
-            "carry" => "↻ carry",
-            _ => "⇥ last value",
+            "collect" => tl!("≡ collect"),
+            "carry" => tl!("↻ carry"),
+            _ => tl!("⇥ last value"),
         })
         .collect::<Vec<_>>()
         .join("  ·  ")

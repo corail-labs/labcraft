@@ -6,6 +6,7 @@
 //! only selects. The bends are given on the grid of the frame of the function, whose origin the drawing says.
 
 use super::*;
+use kit_i18n::says;
 
 /// The canvas of `WIRED` at 100 % from the corner of the drawing, after its first frame.
 fn wired_canvas(shown: &Shown) -> (egui::Context, Canvas, Arc<Drawing>) {
@@ -121,7 +122,7 @@ fn a_refusal_keeps_the_wire_a_node_is_no_bend_and_escape_gives_it_up() {
     let wire = drawing.groups.iter().find_map(|group| group.wire.as_ref().filter(|wire| wire.value == "a")).unwrap();
     let (a, b) = wire.readers[0].1.windows(2).map(|pair| (pair[0], pair[1])).max_by_key(|(a, b)| (b.0 - a.0).abs() + (b.1 - a.1).abs()).unwrap();
     let intents = tap(&ctx, &mut canvas, Pos2::new((a.0 + b.0) as f32 / 200.0, (a.1 + b.1) as f32 / 200.0), 3.0, &shown);
-    assert_eq!(intents, vec![Intent::Say("A bend goes on the empty canvas: a click on a terminal ends the wire".to_owned())]);
+    assert_eq!(intents, vec![Intent::Say(says!("A bend goes on the empty canvas: a click on a terminal ends the wire"))]);
     assert!(canvas.wiring_by_clicks());
     frame_shown(&ctx, &mut canvas, 4.0, vec![key(egui::Key::Escape, egui::Modifiers::NONE)], &shown);
     assert!(!canvas.wiring_by_clicks());
@@ -184,7 +185,7 @@ fn a_bend_in_a_frame_that_the_wire_does_not_cross_is_left_out_and_said() {
     tap(&ctx, &mut canvas, Pos2::new(frame.2 as f32 / 100.0 - 40.0, frame.3 as f32 / 100.0 - 32.0), 2.0, &shown);
     let intents = tap(&ctx, &mut canvas, port_of(&drawing, "z.x", true), 3.0, &shown);
     assert!(intents.contains(&wired("x", "z.x", true, Vec::new())), "{intents:?}");
-    assert!(intents.contains(&Intent::Tip("1 bend left out: the file cannot keep them where the wire goes".to_owned())), "{intents:?}");
+    assert_eq!(left_out(&intents), ["1 bend left out: the file cannot keep them where the wire goes"]);
 }
 
 /// `main` with `inputs`, whose line `y = {head}` holds `first` in its arm `arm` and `last` in the other one, its frame enlarged so that the
@@ -245,8 +246,8 @@ fn into_the_arm(from: &str, arm: &str, routes: Vec<(String, Vec<(i64, i64)>)>) -
     Intent::Wire { from, to, arm: Some(arm.to_owned()), replace, accept_mismatch, routes, branch, through, open }
 }
 
-fn left_out(intents: &[Intent]) -> Vec<&str> {
-    intents.iter().filter_map(|intent| if let Intent::Tip(said) = intent { Some(said.as_str()) } else { None }).collect()
+fn left_out(intents: &[Intent]) -> Vec<String> {
+    intents.iter().filter_map(|intent| if let Intent::Tip(said) = intent { Some(said.to_string()) } else { None }).collect()
 }
 
 /// A bend in an arm, of a value that another arm yields as it is: `layout` keeps the automatic route of that `yield` (spec 11), so the wire

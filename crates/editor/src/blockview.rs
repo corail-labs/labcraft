@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use egui::{Color32, PointerButton, Pos2, Rect, Sense, Ui, Vec2};
+use kit_i18n::Said;
 use labcraft_diagram::{Drawing, MAX_PLACES, OwnBlock, style};
 
 use crate::Theme;
@@ -28,7 +29,7 @@ pub enum BlockIntent {
     /// `block.set_size`: the sizes that the drag of an edge changed.
     Size { top: Option<u32>, left: Option<u32> },
     /// What the view says, for a gesture that it refuses.
-    Say(String),
+    Say(Said),
 }
 
 /// Which edges a drag moves.
@@ -183,7 +184,7 @@ impl BlockView {
         {
             let (port, edges) = (port_under(from), edges_under(from));
             if !editable && (port.is_some() || edges.is_some()) {
-                intents.push(BlockIntent::Say(own.fixed.clone()));
+                intents.push(BlockIntent::Say(Said::message(own.fixed.clone())));
             } else if let Some(port) = port {
                 match BlockDrag::new(drawing, port, unit_of(from)) {
                     Ok(moving) => self.drag = Some(Drag::Terminal(moving)),
@@ -249,7 +250,7 @@ impl BlockView {
                     })
                 });
                 if let Some(hint) = hint {
-                    response.clone().on_hover_text_at_pointer(&hint.text);
+                    response.clone().on_hover_text_at_pointer(kit_i18n::message(&hint.text));
                 }
             } else if let Some(edges) = edges_under(at) {
                 ui.ctx().set_cursor_icon(match (edges.right, edges.bottom) {
@@ -279,7 +280,7 @@ impl BlockView {
                 if let Some(at) = blockdrag::place_at(drawing, moving.placed, moving.to) {
                     painter.circle(to_screen(at), (3.0 * zoom).max(4.0), select.gamma_multiply(0.25), egui::Stroke::new(1.5, select));
                 }
-                painter.text(to_screen(moving.at) + Vec2::new(12.0, 12.0), egui::Align2::LEFT_TOP, &moving.note, font, muted);
+                painter.text(to_screen(moving.at) + Vec2::new(12.0, 12.0), egui::Align2::LEFT_TOP, moving.note.to_string(), font, muted);
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             }
             Some(Drag::Edges { edges, top, left }) => {

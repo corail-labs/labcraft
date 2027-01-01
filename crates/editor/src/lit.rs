@@ -285,10 +285,12 @@ pub(crate) fn paint(painter: &egui::Painter, drawing: &Drawing, taken: &Clicked,
 /// input that no argument wires (notation 3.2, 4.1). None for anything else.
 pub(crate) fn terminal_hint(drawing: &Drawing, taken: &Clicked, visible: &dyn Fn(Option<usize>) -> bool) -> Option<String> {
     let port = match taken {
-        Clicked::Selects(Hit::Terminal(hint), _) => return drawing.hints.get(*hint).map(|hint| hint.text.clone()),
+        Clicked::Selects(Hit::Terminal(hint), _) => return drawing.hints.get(*hint).map(|hint| kit_i18n::message(&hint.text)),
         Clicked::Square(port) => return crate::parts::square_says(drawing, *port),
         Clicked::Terminal(port) | Clicked::Notch(port) | Clicked::Constant(port, _) => drawing.ports.get(*port)?,
-        Clicked::Open(open, true) => return hints_at(drawing, open::end_on_canvas(drawing, open), visible).next_back().map(|hint| hint.text.clone()),
+        Clicked::Open(open, true) => {
+            return hints_at(drawing, open::end_on_canvas(drawing, open), visible).next_back().map(|hint| kit_i18n::message(&hint.text));
+        }
         _ => return None,
     };
     // The areas of the two terminals of a square meet at the edge: the one of this name first.
@@ -296,7 +298,7 @@ pub(crate) fn terminal_hint(drawing: &Drawing, taken: &Clicked, visible: &dyn Fn
         !port.caption.is_empty() && hint.text.strip_prefix(&port.caption).is_some_and(|rest| rest.starts_with([':', ' ']))
     };
     let at = wiring::centre(port);
-    hints_at(drawing, at, visible).rfind(of_its_name).or_else(|| hints_at(drawing, at, visible).next_back()).map(|hint| hint.text.clone())
+    hints_at(drawing, at, visible).rfind(of_its_name).or_else(|| hints_at(drawing, at, visible).next_back()).map(|hint| kit_i18n::message(&hint.text))
 }
 
 /// The tooltips of the terminals shown at `at`, in units, in the order of the drawing: the arms in tabs share their place.

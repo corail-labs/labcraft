@@ -3,6 +3,7 @@
 //! commands judge it again.
 
 use egui::Pos2;
+use kit_i18n::{Said, en, says, tf, tl};
 use labcraft_diagram::{Drawing, Holds, Port, goes_on_the_bottom_line, right_edge, takes_heights};
 
 use crate::Intent;
@@ -11,7 +12,9 @@ use crate::menu::{Does, Entry, Item};
 use crate::wiring::centre;
 
 /// Why a `for parallel` is given no carry, and none of its parts becomes one.
-const NO_CARRY_IN_PARALLEL: &str = "A `for parallel` takes no carry (spec 6.2)";
+fn no_carry_in_parallel() -> Said {
+    says!("A `for parallel` takes no carry (spec 6.2)")
+}
 
 /// What the menu of a structure, and of a terminal of one of its parts, offers, read from the drawing.
 pub(crate) struct PartsMenu {
@@ -48,7 +51,7 @@ struct Retype {
 /// "Make it a notch" of the terminal of a carry on the left edge: the carry, and why the entry is greyed, if it is.
 struct Inline {
     carry: String,
-    why: Option<String>,
+    why: Option<Said>,
 }
 
 enum Shape {
@@ -72,29 +75,35 @@ pub(crate) fn terminal_of_a_part(drawing: &Drawing, placed: usize, port: usize) 
     Some(found).filter(|found| !found.part.is_empty()).or_else(|| drawing.ports.get(found.facing?).filter(|other| !other.part.is_empty()))
 }
 
-pub(crate) const NO_COMMAND_NAMES_IT: &str = "No command names this structure: give it a label first";
+pub(crate) fn no_command_names_it() -> Said {
+    says!("No command names this structure: give it a label first")
+}
 
 /// Why nothing moves or removes an output bound to `_`.
-pub(crate) const NO_NAME: &str = "This output has no name: name it in `Text` first";
+pub(crate) fn no_name() -> Said {
+    says!("This output has no name: name it in `{view}` first", view = says!("Text"))
+}
 
 /// Why the only clause of a `for` stays.
-const ONLY_CLAUSE: &str = "It is the only clause of the `for`: delete the `for` instead";
+fn the_only_clause() -> Said {
+    says!("It is the only clause of the `for`: delete the `for` instead")
+}
 
 /// What Delete on the square that the terminal `port` stands for removes (notation 2.6), as "Remove …" of its menu does: the
 /// structure and its part, as `structure.remove_part` names them; else why it removes nothing. A value that passes as it is is no
 /// part.
-pub(crate) fn removed_by_its_square(drawing: &Drawing, port: usize) -> Option<Result<(String, String), String>> {
+pub(crate) fn removed_by_its_square(drawing: &Drawing, port: usize) -> Option<Result<(String, String), Said>> {
     let found = drawing.ports.get(port)?;
     let Some(menu) = PartsMenu::of(drawing, found.placed?, None, Some(port), &|_| true) else {
-        return Some(Err(NO_COMMAND_NAMES_IT.to_owned()));
+        return Some(Err(no_command_names_it()));
     };
     let name = &found.caption;
     Some(match menu.part {
-        Some(_) if menu.only_clause => Err(ONLY_CLAUSE.to_owned()),
+        Some(_) if menu.only_clause => Err(the_only_clause()),
         Some(part) => Ok((menu.structure, part)),
-        None if is_of_a_loop(drawing, found) && gives_an_output(drawing, found) => Err(NO_NAME.to_owned()),
-        None if gives_an_output(drawing, found) => Err(format!("`{name}` is an output: Delete does not remove it")),
-        None => Err(format!("`{name}` enters as it is: Delete removes nothing")),
+        None if is_of_a_loop(drawing, found) && gives_an_output(drawing, found) => Err(no_name()),
+        None if gives_an_output(drawing, found) => Err(says!("`{name}` is an output: Delete does not remove it", name)),
+        None => Err(says!("`{name}` enters as it is: Delete removes nothing", name)),
     })
 }
 
@@ -125,7 +134,7 @@ pub(crate) fn output_outside(drawing: &Drawing, port: usize) -> Option<usize> {
 /// What the tooltip of a square says, by the terminal `port` that stands for it: what the structure does with the value, and the entry of
 /// `layout` that fixes its height.
 pub(crate) fn square_says(drawing: &Drawing, port: usize) -> Option<String> {
-    let kind = square_kind(drawing, port)?;
+    let kind = square_kind(drawing, port)?.to_string();
     let found = drawing.ports.get(output_outside(drawing, port).unwrap_or(port))?;
     if !found.fixed {
         return Some(kind);
@@ -133,20 +142,22 @@ pub(crate) fn square_says(drawing: &Drawing, port: usize) -> Option<String> {
     let entry = crate::edge::square_named(drawing, port).ok();
     let origin = found.placed.and_then(|placed| drawing.placed.get(placed)).map(|node| node.corner().1);
     Some(match entry.zip(origin) {
-        Some((entry, origin)) => format!("{kind}\nHeight fixed (`{entry} at {}` in `layout`)", crate::rerouting::unit(found.y - origin)),
+        Some((entry, origin)) => {
+            format!("{kind}\n{}", tf!("Height fixed (`{entry} at {y}` in `layout`)", entry, y = crate::rerouting::unit(found.y - origin)))
+        }
         None => kind,
     })
 }
 
 /// What the structure does with the value of the square that the terminal `port` stands for: `carry sum`, `outer value k`.
-pub(crate) fn square_kind(drawing: &Drawing, port: usize) -> Option<String> {
+pub(crate) fn square_kind(drawing: &Drawing, port: usize) -> Option<Said> {
     let found = drawing.ports.get(port)?;
     let part = found.placed.and_then(|placed| terminal_of_a_part(drawing, placed, port)).map(|found| found.part.as_str());
     Some(match part.and_then(|part| part.split_once(' ')) {
-        Some(("in", name)) => format!("clause {name}"),
-        Some((kind, name)) => format!("{kind} {name}"),
-        None if gives_an_output(drawing, found) => format!("output {}", found.caption),
-        None => format!("outer value {}", found.caption),
+        Some(("in", name)) => says!("clause {name}", name),
+        Some((kind, name)) => Said::as_it_is(format!("{kind} {name}")),
+        None if gives_an_output(drawing, found) => says!("output {name}", name = &found.caption),
+        None => says!("outer value {name}", name = &found.caption),
     })
 }
 
@@ -246,7 +257,7 @@ impl PartsMenu {
         // The terminal of a carry on the left edge gives its value to the body; the one on the right edge takes its `next`.
         let inline = terminal.filter(|found| !found.input).and_then(|found| {
             let carry = found.part.strip_prefix("carry ")?.to_owned();
-            Some(Inline { carry, why: initial_of(drawing, found).and_then(|initial| initial.no_notch.clone()) })
+            Some(Inline { carry, why: initial_of(drawing, found).and_then(|initial| initial.no_notch.clone()).map(Said::message) })
         });
         let retype = terminal.and_then(|found| retype(drawing, placed, found));
         Some(PartsMenu { structure: node.name.clone(), shape, part, only_clause, read_inside, outer, error, inline, retype })
@@ -267,12 +278,12 @@ impl PartsMenu {
                     let set = Intent::SetPatterns { structure: structure(), arm: arm.clone(), patterns };
                     items.push(Item::new(Entry::WithItsValue, Does::Intent(set)).checked(with));
                 }
-                let why = (*count < 2).then_some("It is the only arm: delete the structure instead");
+                let why = (*count < 2).then(|| says!("It is the only arm: delete the structure instead"));
                 items.push(Item::new(Entry::RemoveArm, remove(arm)).of(shown_arm(arm)).greyed(why));
             }
             Shape::Loop { each, parallel, continue_on_error, carries, until } => {
                 let field = FieldKind::AddCarry { structure: structure() };
-                let why = parallel.then_some(NO_CARRY_IN_PARALLEL);
+                let why = parallel.then(no_carry_in_parallel);
                 items.push(Item::new(Entry::AddCarry, Does::Part(placed, field, "acc = 0".to_owned())).greyed(why));
                 if *each {
                     items.push(Item::new(Entry::AddClause, Does::Intent(Intent::AddClause { structure: structure(), over: None })));
@@ -282,13 +293,13 @@ impl PartsMenu {
                     items.push(if *until {
                         Item::new(Entry::RemoveUntil, remove("until"))
                     } else {
-                        let why = parallel.then_some("A `for parallel` takes no `until` (spec 6.2)");
+                        let why = parallel.then(|| says!("A `for parallel` takes no `until` (spec 6.2)"));
                         Item::new(Entry::AddUntil, Does::Intent(Intent::AddUntil { structure: structure(), value: None })).greyed(why)
                     });
                 }
                 let set = |option: &'static str, on: bool| Does::Intent(Intent::SetOption { structure: structure(), option, on });
                 items.push(if *each {
-                    let why = (*carries && !parallel).then_some("A `for parallel` takes no carry (spec 6.2): remove its carries first");
+                    let why = (*carries && !parallel).then(|| says!("A `for parallel` takes no carry (spec 6.2): remove its carries first"));
                     Item::new(Entry::Parallel, set("parallel", !parallel)).checked(*parallel).greyed(why)
                 } else {
                     Item::new(Entry::ContinueOnError, set("continue_on_error", !continue_on_error)).checked(*continue_on_error)
@@ -307,7 +318,7 @@ impl PartsMenu {
         let mut items = Vec::new();
         if let Some(Inline { carry, why }) = &self.inline {
             let inline = Intent::InlineCarry { structure: structure(), carry: carry.clone() };
-            items.push(Item::new(Entry::MakeNotch, Does::Intent(inline)).warns(passage_warning("carry", "notch", stops)).greyed(why.as_deref()));
+            items.push(Item::new(Entry::MakeNotch, Does::Intent(inline)).warns(passage_warning("carry", "notch", stops)).greyed(why.clone()));
         } else if let Some(part) = &self.part {
             let kind = part.split_once(' ').unwrap_or_default().0;
             for (to, why) in passages_offered(part, *parallel, self.read_inside) {
@@ -317,13 +328,13 @@ impl PartsMenu {
                     _ => Entry::MakeLast,
                 };
                 let set = Intent::SetPassage { structure: structure(), part: part.clone(), to };
-                items.push(Item::new(entry, Does::Intent(set)).warns(passage_warning(kind, to, stops)).greyed(why.as_deref()));
+                items.push(Item::new(entry, Does::Intent(set)).warns(passage_warning(kind, to, stops)).greyed(why));
             }
         }
         // The notch of an outer value (#785): the loop carries it from then on.
         if let Some(value) = &self.outer {
             let make = Intent::MakeCarry { structure: structure(), value: value.clone() };
-            let why = parallel.then_some(NO_CARRY_IN_PARALLEL);
+            let why = parallel.then(no_carry_in_parallel);
             items.push(Item::new(Entry::MakeCarry, Does::Intent(make)).warns(passage_warning("", "carry", stops)).greyed(why));
         }
         if let Some(Retype { carry, no_type, now }) = self.retype.clone() {
@@ -338,7 +349,7 @@ impl PartsMenu {
                 Some((_, name)) => (Entry::RemoveLast, name),
                 None => (Entry::RemoveUntil, ""),
             };
-            let why = self.only_clause.then_some(ONLY_CLAUSE);
+            let why = self.only_clause.then(the_only_clause);
             items.push(Item::new(entry, remove).of(name).greyed(why));
         }
         items
@@ -348,7 +359,7 @@ impl PartsMenu {
 /// What the terminal of a part of a loop can become (notation 2.6), "Make it a carry", "Make it a collect", "Make it a last":
 /// the other two kinds, none for an `in` clause, and why an entry is greyed, if it is. A `for parallel` takes no carry (spec
 /// 6.2); a carry that the body reads becomes neither of the others.
-pub(crate) fn passages_offered(part: &str, parallel: bool, read_inside: bool) -> Vec<(&'static str, Option<String>)> {
+pub(crate) fn passages_offered(part: &str, parallel: bool, read_inside: bool) -> Vec<(&'static str, Option<Said>)> {
     let Some((kind, name)) = part.split_once(' ') else { return Vec::new() };
     if !matches!(kind, "carry" | "collect" | "last") {
         return Vec::new();
@@ -358,9 +369,10 @@ pub(crate) fn passages_offered(part: &str, parallel: bool, read_inside: bool) ->
         .filter(|to| *to != kind)
         .map(|to| {
             let why = if to == "carry" {
-                parallel.then(|| NO_CARRY_IN_PARALLEL.to_owned())
+                parallel.then(no_carry_in_parallel)
             } else {
-                (kind == "carry" && read_inside).then(|| format!("The body reads the carry `{name}`: a `{to}` has no value of the iteration before"))
+                (kind == "carry" && read_inside)
+                    .then(|| says!("The body reads the carry `{name}`: a `{to}` has no value of the iteration before", name, to))
             };
             (to, why)
         })
@@ -371,8 +383,8 @@ pub(crate) fn passages_offered(part: &str, parallel: bool, read_inside: bool) ->
 /// (spec 6.3, decision of the owner, 2026-11-18): said, not refused.
 pub(crate) fn passage_warning(kind: &str, to: &str, stops: bool) -> Option<&'static str> {
     match (stops, kind == "carry", to == "carry") {
-        (true, true, false) => Some("This loop no longer stops on the first error: only a carry of an `error` stops it (spec 6.3)"),
-        (true, false, true) => Some("This loop will stop on the first error that the carry holds (spec 6.3)"),
+        (true, true, false) => Some(en!("This loop no longer stops on the first error: only a carry of an `error` stops it (spec 6.3)")),
+        (true, false, true) => Some(en!("This loop will stop on the first error that the carry holds (spec 6.3)")),
         _ => None,
     }
 }
@@ -450,23 +462,23 @@ impl crate::Canvas {
     /// A part of the one structure selected, as its context menu gives it: a field opens, or what it asks for comes
     /// with the next frame. Why not, for the status bar: what the menu says of its entry greyed, or that the selection is not
     /// a structure of that kind.
-    pub fn ask_part(&mut self, shown: &crate::Shown, asked: PartAsked) -> Result<(), String> {
-        let Some(drawing) = self.drawing.clone() else { return Err("no function is shown".to_owned()) };
+    pub fn ask_part(&mut self, shown: &crate::Shown, asked: PartAsked) -> Result<(), Said> {
+        let Some(drawing) = self.drawing.clone() else { return Err(says!("no function is shown")) };
         let found = self.index.find(&drawing, &shown.selection);
         let arms = crate::arms_shown(&drawing, shown);
         let parts = found.nodes.first().filter(|_| found.nodes.len() == 1).and_then(|&placed| {
             let parts = PartsMenu::of(&drawing, placed, None, None, &|arm| arms.get(arm).copied().unwrap_or(false))?;
             Some(parts.of_the_structure(placed))
         });
-        let Some(parts) = parts else { return Err("select one structure".to_owned()) };
+        let Some(parts) = parts else { return Err(says!("select one structure")) };
         let (entry, other_kind) = match asked {
-            PartAsked::AddArm => (Entry::AddArm, "a loop has one body: arms are for a `match`, a `handle` or an `events`"),
-            PartAsked::AddCarry => (Entry::AddCarry, "a carry is for a `for` or a `loop`"),
-            PartAsked::AddClause => (Entry::AddClause, "an `in` clause and `parallel` are for a `for`"),
-            PartAsked::Parallel => (Entry::Parallel, "an `in` clause and `parallel` are for a `for`"),
-            PartAsked::ContinueOnError => (Entry::ContinueOnError, "`continue_on_error` is for a `loop`"),
+            PartAsked::AddArm => (Entry::AddArm, says!("a loop has one body: arms are for a `match`, a `handle` or an `events`")),
+            PartAsked::AddCarry => (Entry::AddCarry, says!("a carry is for a `for` or a `loop`")),
+            PartAsked::AddClause => (Entry::AddClause, says!("an `in` clause and `parallel` are for a `for`")),
+            PartAsked::Parallel => (Entry::Parallel, says!("an `in` clause and `parallel` are for a `for`")),
+            PartAsked::ContinueOnError => (Entry::ContinueOnError, says!("`continue_on_error` is for a `loop`")),
         };
-        let Some(item) = parts.into_iter().find(|item| item.entry == entry) else { return Err(other_kind.to_owned()) };
+        let Some(item) = parts.into_iter().find(|item| item.entry == entry) else { return Err(other_kind) };
         if let Some(why) = item.why {
             return Err(why);
         }
@@ -620,11 +632,11 @@ impl Sign {
     /// What is said beside the pointer, with what Alt does.
     pub fn says(self) -> &'static str {
         match self {
-            Sign::Collect => "≡ collect. Alt: ⇥ last value",
-            Sign::Last => "⇥ last value",
-            Sign::Carry => "↻ carry",
-            Sign::Yield { bottom_line: true } => "New output, on the bottom line",
-            Sign::Yield { .. } => "New output",
+            Sign::Collect => tl!("≡ collect. Alt: ⇥ last value"),
+            Sign::Last => tl!("⇥ last value"),
+            Sign::Carry => tl!("↻ carry"),
+            Sign::Yield { bottom_line: true } => tl!("New output, on the bottom line"),
+            Sign::Yield { .. } => tl!("New output"),
         }
     }
 }

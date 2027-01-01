@@ -5,6 +5,7 @@
 //! `wire.connect` judges a path (commands.md 9.11); the path is written by one `wire.connect`.
 
 use egui::Pos2;
+use kit_i18n::{Said, says};
 use labcraft_diagram::{Drawing, FieldFit, FieldOf, Holds, PillOf, Port, fields_for};
 
 use crate::Intent;
@@ -30,22 +31,22 @@ pub(crate) fn pill_under(drawing: &Drawing, at: Pos2, visible: &dyn Fn(Option<us
 /// Why no command changes the field of the pill `pill` of the input `port`, when none does: the pill is before the edge of a structure, where
 /// an outer value enters and a line that gives it a second name (`m = s.low`) reads the field; or it is that of an element of an array written
 /// where it is read, which has no name of its own (commands.md 9.2).
-pub(crate) fn no_list(drawing: &Drawing, (port, pill): (usize, usize)) -> Option<&'static str> {
+pub(crate) fn no_list(drawing: &Drawing, (port, pill): (usize, usize)) -> Option<Said> {
     let input = drawing.ports.get(port)?;
     if input.name.is_empty() && input.holds != Holds::Wire {
-        return Some("A line outside the structure reads this field: change it in the view `Text`");
+        return Some(says!("A line outside the structure reads this field: change it in the view `{view}`", view = says!("Text")));
     }
     let element = input.pills.get(pill).is_some_and(|pill| pill.of == PillOf::Element);
-    element.then_some("This field is in an array written in place: change it in the view `Text`")
+    element.then(|| says!("This field is in an array written in place: change it in the view `{view}`", view = says!("Text")))
 }
 
 /// A click on the pill of the field that an input reads, `at` as [`pill_under`] gives it (notation 2.7): the list of the fields of the value
 /// where its wire starts, the field it reads chosen, or why it opens none. The wire chosen replaces that wire alone, so the other bound of a
 /// range stays, its route kept when the input reads that value by its name; a line that reads the field for it (`m = s.low`) stays.
-pub(crate) fn of_pill(drawing: &Drawing, at: (usize, usize)) -> Result<Intent, String> {
-    let unknown = || "Its value is of a type whose fields are not known".to_owned();
+pub(crate) fn of_pill(drawing: &Drawing, at: (usize, usize)) -> Result<Intent, Said> {
+    let unknown = || says!("Its value is of a type whose fields are not known");
     if let Some(why) = no_list(drawing, at) {
-        return Err(why.to_owned());
+        return Err(why);
     }
     let input = drawing.ports.get(at.0).filter(|input| !input.name.is_empty()).ok_or_else(unknown)?;
     let pill = input.pills.get(at.1).ok_or_else(unknown)?;
@@ -56,7 +57,7 @@ pub(crate) fn of_pill(drawing: &Drawing, at: (usize, usize)) -> Result<Intent, S
     let value = from.split('.').next().unwrap_or_default();
     // An input that reads the value by its own name sees it; the name that a notch shows is that of a line outside.
     if (source.notch || input.value != source.value) && hidden(drawing, input, source, value) {
-        return Err(format!("`{value}` cannot be seen from there: a value of the same name hides it (R-3)"));
+        return Err(says!("`{value}` cannot be seen from there: a value of the same name hides it (R-3)", value));
     }
     let offers: Vec<FieldFit> = fields_for(drawing, source, input);
     if offers.is_empty() {

@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 
 use egui::Pos2;
+use kit_i18n::{Said, says};
 use labcraft_diagram::{Drawing, Port, Shape, beside_a_notch, preview_slide, right_edge, stays_on_the_bottom_line, takes_heights};
 
 use crate::moving::GRID;
@@ -101,9 +102,9 @@ impl Sliding {
 
     /// The square that the terminal `port` stands for ([`wiring::square_at`]), of a notch or of an output, pressed at the height `from`, in
     /// units; else why it stays where it is.
-    pub fn square(drawing: &Drawing, port: usize, from: f32) -> Result<Sliding, String> {
+    pub fn square(drawing: &Drawing, port: usize, from: f32) -> Result<Sliding, Said> {
         let terminal = square_named(drawing, port)?;
-        let stays = || "This square stays where it is".to_owned();
+        let stays = || says!("This square stays where it is");
         let output = parts::output_outside(drawing, port);
         let port = output.unwrap_or(port);
         let found = drawing.ports.get(port).ok_or_else(stays)?;
@@ -184,28 +185,28 @@ impl Sliding {
 
 /// The square that the terminal `port` stands for, as `terminal.move` names it, `input total.k` or `output total.low`; else why no command moves
 /// it.
-pub(crate) fn square_named(drawing: &Drawing, port: usize) -> Result<String, String> {
+pub(crate) fn square_named(drawing: &Drawing, port: usize) -> Result<String, Said> {
     let stays =
-        |what: &str| format!("Only the square of an outer value or of an output slides along its edge: {what} stays where the placement puts it");
-    let found = drawing.ports.get(port).ok_or_else(|| stays("this one"))?;
-    let node = found.placed.and_then(|placed| drawing.placed.get(placed)).ok_or_else(|| stays("this one"))?;
+        |what: Said| says!("Only the square of an outer value or of an output slides along its edge: {what} stays where the placement puts it", what);
+    let found = drawing.ports.get(port).ok_or_else(|| stays(says!("this one")))?;
+    let node = found.placed.and_then(|placed| drawing.placed.get(placed)).ok_or_else(|| stays(says!("this one")))?;
     let output = parts::output_outside(drawing, port);
     if output.is_none() && !wiring::is_notch(drawing, found) {
-        return Err(stays(&parts::square_kind(drawing, port).unwrap_or_else(|| "this one".to_owned())));
+        return Err(stays(parts::square_kind(drawing, port).unwrap_or_else(|| says!("this one"))));
     }
     if output.is_some_and(|output| stays_on_the_bottom_line(drawing, output)) {
-        return Err("The error stays on the bottom line".to_owned());
+        return Err(says!("The error stays on the bottom line"));
     }
     // As `layout` names it: by its label first (spec 11).
     let structure = if node.label.is_empty() { &node.name } else { &node.label };
     if structure.is_empty() {
-        return Err(parts::NO_COMMAND_NAMES_IT.to_owned());
+        return Err(parts::no_command_names_it());
     }
     if !takes_heights(drawing, node) {
-        return Err("The height of this square holds with the arms in tabs".to_owned());
+        return Err(says!("The height of this square holds with the arms in tabs"));
     }
     match output.and_then(|output| drawing.ports.get(output)) {
-        Some(output) if output.value.is_empty() => Err(parts::NO_NAME.to_owned()),
+        Some(output) if output.value.is_empty() => Err(parts::no_name()),
         Some(output) => Ok(format!("output {structure}.{}", output.value)),
         None => Ok(format!("input {structure}.{}", value_that_enters(found))),
     }

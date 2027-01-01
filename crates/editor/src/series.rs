@@ -3,6 +3,7 @@
 //! wire hovered, and pinned when the wire is selected, where a click on a point or a line chooses that iteration.
 
 use egui::{Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use kit_i18n::{tf, tl};
 use labcraft_diagram::{Drawing, Sample, Series, Shape, Token};
 use labcraft_types::text::grouped as group;
 
@@ -25,15 +26,16 @@ pub fn show(ui: &mut Ui, title: &str, series: &Series, theme: Theme, wire_token:
 /// What the note under a series says: the iterations, and which of them were read when not all.
 pub fn note(series: &Series) -> String {
     let read = series.values.len() as u64;
-    let plural = if series.count == 1 { "" } else { "s" };
     match (series.values.first(), series.values.last()) {
         (Some(_), Some(_)) if read < series.count && series.curve => {
-            format!("{} of {} iterations, spread evenly", group(read), group(series.count))
+            tf!("{read} of {count} iterations, spread evenly", read = group(read), count = group(series.count))
         }
         (Some(first), Some(last)) if read < series.count => {
-            format!("Iterations {}\u{2013}{} of {}", group(first.iteration + 1), group(last.iteration + 1), group(series.count))
+            let (first, last, count) = (group(first.iteration + 1), group(last.iteration + 1), group(series.count));
+            tf!("Iterations {first}\u{2013}{last} of {count}", first, last, count)
         }
-        _ => format!("{} iteration{plural}", group(series.count)),
+        _ if series.count == 1 => tl!("1 iteration").to_owned(),
+        _ => tf!("{count} iterations", count = group(series.count)),
     }
 }
 
@@ -148,7 +150,7 @@ fn curve(ui: &mut Ui, series: &Series, theme: Theme, wire_token: Option<Token>, 
     if let Some(at) = response.hover_pos()
         && let Some(sample) = sample_at(series, inner, at.x).and_then(|index| series.values.get(index))
     {
-        let text = sample.value.as_ref().map_or("no value", |(text, _)| text.as_str());
+        let text = sample.value.as_ref().map_or(tl!("no value"), |(text, _)| text.as_str());
         let x = x_of(series, inner, sample.iteration);
         painter.vline(x, area.y_range(), Stroke::new(1.0, theme.color("ink.faint").gamma_multiply(0.6)));
         ui.label(egui::RichText::new(format!("{}: {text}", group(sample.iteration + 1))).small().monospace());
@@ -178,7 +180,7 @@ fn list(ui: &mut Ui, series: &Series, pick: bool) -> Option<u64> {
     area.show_rows(ui, row, series.values.len(), |ui, rows| {
         for sample in series.values.iter().skip(rows.start).take(rows.len()) {
             let iteration = sample.iteration;
-            let text = sample.value.as_ref().map_or("no value", |(text, _)| text.as_str());
+            let text = sample.value.as_ref().map_or(tl!("no value"), |(text, _)| text.as_str());
             let line = egui::RichText::new(format!("{:>5}  {text}", iteration + 1)).monospace();
             let response = if pick { ui.selectable_label(iteration == series.shown, line) } else { ui.label(line) };
             if iteration == series.shown && !pick {

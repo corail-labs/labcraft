@@ -334,10 +334,10 @@ impl Canvas {
     }
 
     /// The value of a variadic parameter or the element of an array in focus, as `input.remove_value` names it, and the
-    /// label of its step: Delete removes it, and the values after it move up (notation 2.6).
+    /// label of its step, in English: Delete removes it, and the values after it move up (notation 2.6).
     pub fn value_in_focus(&self) -> Option<(String, String)> {
         let drawing = self.drawing.as_ref()?;
-        crate::values::remove_one(drawing, self.port_focus?)
+        crate::values::remove_one(drawing, self.port_focus?).map(|(name, label)| (name, label.english()))
     }
 
     /// The input in focus when it holds a constant, as `input.clear_constant` names it, with the arm of a `yield`: Delete

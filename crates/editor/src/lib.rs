@@ -21,6 +21,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::{Color32, PointerButton, Pos2, Rect, Response, Sense, Ui, Vec2};
+use kit_i18n::{Said, counts, says, tf, tl};
 use labcraft_diagram::style;
 use labcraft_diagram::{Choice, Detail, Drawing, Leaving, Overlay, Reframing, Series, Shape, TabKind, Trace};
 
@@ -73,7 +74,7 @@ pub use framing::{NewStructure, paint_structure_mark};
 pub use ghost::{call_size, paint_call, primitive_size};
 pub use hints::{ALT, CTRL};
 pub use marked::Marks;
-pub use menu::{Entry, NO_CALL, NOT_FIXED, NOTHING_GOES_INTO, Word, Words};
+pub use menu::{Entry, Word, Words, no_call, not_fixed, nothing_goes_into};
 pub use named::NamedCall;
 pub use open::{Leave, OpenEnd};
 pub use parts::PartAsked;
@@ -167,7 +168,7 @@ pub struct Shown {
     /// until the host has it: nothing is greyed then.
     pub catalog: Arc<insertion::Catalog>,
     /// Why the function is only read, when it is: the entries of the context menus that edit are greyed, and say it.
-    pub read_only: Option<&'static str>,
+    pub read_only: Option<Said>,
 }
 
 /// What a click on a terminal, a hole, a notch or the end of an open wire does: the setting "click on a terminal"
@@ -343,9 +344,9 @@ pub enum Intent {
     /// "Paste" of a context menu (notation 2.6): `fragment.paste` at this point of the screen.
     Paste(Pos2),
     /// What the status bar says, and a screen reader announces (notation 2.6): why a drop wrote nothing.
-    Say(String),
+    Say(Said),
     /// The same, of a gesture that is done: what it left out.
-    Tip(String),
+    Tip(Said),
     /// The values of a variadic call or an array (notation 2.6), in one `commands.batch` labelled `label`: `add` holes
     /// after its last value (`input.add_value` with `to`, `e3.errs` or `k`), then each of `remove` removed, in that
     /// order (`input.remove_value`, `e3.errs.2`), the last first.
@@ -1488,7 +1489,7 @@ impl Canvas {
 
     /// What Delete on the square selected removes (notation 2.6): the structure and its part, as `structure.remove_part` names
     /// them, or why it removes nothing. None with no square selected.
-    pub fn square_in_focus(&self) -> Option<Result<(String, String), String>> {
+    pub fn square_in_focus(&self) -> Option<Result<(String, String), Said>> {
         parts::removed_by_its_square(self.drawing.as_ref()?, self.square_focus?)
     }
 
@@ -2365,7 +2366,7 @@ impl Canvas {
                 // The text of a call that no wire could bring stays: the drag moves nothing, and says why (notation 2.7).
                 let shown_node = |placed: usize| self.grid.shown(placed, &visible);
                 if let Some(why) = lifting::stays_under(drawing, from, &visible, &shown_node).filter(|_| !modifiers.alt && !modifiers.command) {
-                    input.intents.push(Intent::Say(why.to_owned()));
+                    input.intents.push(Intent::Say(why));
                     self.drag = Some(Drag::Held);
                     return;
                 }
@@ -2485,7 +2486,7 @@ impl Canvas {
             if response.drag_stopped_by(PointerButton::Primary) {
                 if growing.changed() {
                     let (to, add, remove) = growing.commands(drawing);
-                    let label = growing.said(drawing);
+                    let label = growing.said(drawing).english();
                     growing.state = sizing::State::Asked;
                     input.intents.push(Intent::Values { to, add, remove, label });
                 } else {
@@ -2737,7 +2738,7 @@ impl Canvas {
                     // Refused: the nodes go back, and the status bar says why (notation 2.5).
                     Reframing::Refused(refusal) => {
                         self.moving = None;
-                        input.intents.push(Intent::Say(refusal.message));
+                        input.intents.push(Intent::Say(Said::message(refusal.message)));
                     }
                 },
                 (None, None) => {
@@ -3032,7 +3033,7 @@ impl Canvas {
         wiring.bent = false;
         if let Some(over) = wiring.over {
             match wiring.drop_on(drawing, over, rules) {
-                Some(wiring::Drop::Refused(refusal)) => input.intents.push(Intent::Say(refusal.message)),
+                Some(wiring::Drop::Refused(refusal)) => input.intents.push(Intent::Say(Said::message(refusal.message))),
                 Some(wiring::Drop::Wire { .. } | wiring::Drop::Field { .. }) => self.drop_wire(drawing, rules, input, &visible),
                 None => {}
             }
@@ -3041,7 +3042,7 @@ impl Canvas {
         // The left edge of a structure takes it as a drop there does; one that refuses it says why, and the wire goes on.
         if let Some(does) = wiring.entry.as_ref().map(|entry| entry.does(rules.alt)) {
             match does {
-                entering::Does::Refused(refusal) => input.intents.push(Intent::Say(refusal.message.clone())),
+                entering::Does::Refused(refusal) => input.intents.push(Intent::Say(Said::message(refusal.message.clone()))),
                 _ => self.drop_wire(drawing, rules, input, &visible),
             }
             return;
@@ -3049,7 +3050,7 @@ impl Canvas {
         // So does the right edge of a structure that a wire drawn back from an input asks an output of.
         if let Some(does) = wiring.asking.as_ref().and_then(|asking| Some(asking.does(drawing.ports.get(from)?, rules))) {
             match does {
-                Err(refusal) => input.intents.push(Intent::Say(refusal.message)),
+                Err(refusal) => input.intents.push(Intent::Say(Said::message(refusal.message))),
                 Ok(_) => self.drop_wire(drawing, rules, input, &visible),
             }
             return;
@@ -3072,7 +3073,7 @@ impl Canvas {
                 input.intents.push(Intent::Tip(bends_left_out(left_out)));
             }
         } else if on_something {
-            input.intents.push(Intent::Say("A bend goes on the empty canvas: a click on a terminal ends the wire".to_owned()));
+            input.intents.push(Intent::Say(says!("A bend goes on the empty canvas: a click on a terminal ends the wire")));
         } else {
             wiring.bend(drawing, body, via);
             wiring.bent = true;
@@ -3129,7 +3130,7 @@ impl Canvas {
             let reach = (5.0 / self.viewport.zoom).max(WIRE_REACH);
             let all: Vec<usize> = (0..drawing.groups.len()).collect();
             if select::hit(drawing, &self.index, &all, wiring.at, reach, visible).is_some() {
-                input.intents.push(Intent::Say("An open wire ends on the empty canvas, or on a terminal that takes it".to_owned()));
+                input.intents.push(Intent::Say(says!("An open wire ends on the empty canvas, or on a terminal that takes it")));
                 return;
             }
             let (_, via, body) = self.frame_body(drawing, visible, wiring.at);
@@ -3146,11 +3147,11 @@ impl Canvas {
         }
         if let Some(entry) = &wiring.entry {
             match entry.does(rules.alt) {
-                entering::Does::Refused(refusal) => input.intents.push(Intent::Say(refusal.message.clone())),
+                entering::Does::Refused(refusal) => input.intents.push(Intent::Say(Said::message(refusal.message.clone()))),
                 // It is in: nothing is written, and its notch shows where.
                 entering::Does::Already(port) => {
                     if let Some(value) = drawing.ports.get(port).map(|port| port.enters_as().to_owned()) {
-                        input.intents.push(Intent::Say(format!("`{value}` enters there already")));
+                        input.intents.push(Intent::Say(says!("`{value}` enters there already", value)));
                     }
                     self.focus_square(port, input);
                 }
@@ -3170,7 +3171,7 @@ impl Canvas {
             let Some(port) = drawing.ports.get(wiring.from) else { return };
             let intent = match asking.intent(drawing, port, rules) {
                 Some(Ok(intent)) => intent,
-                Some(Err(refusal)) => return input.intents.push(Intent::Say(refusal.message)),
+                Some(Err(refusal)) => return input.intents.push(Intent::Say(Said::message(refusal.message))),
                 None => return,
             };
             if !wiring.bends.is_empty() {
@@ -3195,7 +3196,7 @@ impl Canvas {
             {
                 match signature::make(drawing, wiring.from) {
                     Some(intent) => input.intents.push(intent),
-                    None => input.intents.push(Intent::Say("Its type is not known: add the terminal from the edge of the frame".to_owned())),
+                    None => input.intents.push(Intent::Say(says!("Its type is not known: add the terminal from the edge of the frame"))),
                 }
                 return;
             }
@@ -3217,7 +3218,7 @@ impl Canvas {
                 && let Some(carried) = wiring.carried(drawing)
                 && let Some(Intent::AddYield { .. }) = parts::edge_drop(drawing, carried, wiring.at, reach, rules.alt, visible)
             {
-                input.intents.push(Intent::Say("Ctrl and a drag does not add an output to a structure: draw a new wire from the value".to_owned()));
+                input.intents.push(Intent::Say(says!("Ctrl and a drag does not add an output to a structure: draw a new wire from the value")));
                 return;
             }
             // Ctrl and a drag that ends nowhere leaves the wire as it was.
@@ -3268,7 +3269,7 @@ impl Canvas {
                 }
                 input.intents.push(Intent::ListFields { offers: offers.to_vec(), wire: Box::new(intent), current: String::new() });
             }
-            Some(wiring::Drop::Refused(refusal)) => input.intents.push(Intent::Say(refusal.message)),
+            Some(wiring::Drop::Refused(refusal)) => input.intents.push(Intent::Say(Said::message(refusal.message))),
             None => {}
         }
     }
@@ -3532,7 +3533,7 @@ impl Canvas {
         }
         if take(egui::Key::Enter, false) {
             if self.wiring.as_ref().is_some_and(|wiring| wiring.over.is_none()) {
-                input.intents.push(Intent::Say("No terminal takes this wire".to_owned()));
+                input.intents.push(Intent::Say(says!("No terminal takes this wire")));
             } else {
                 self.drop_wire(drawing, rules, input, visible);
             }
@@ -3603,11 +3604,11 @@ impl Canvas {
                 // A field waits for its answer: it keeps the keys.
                 _ if self.field_open() => {}
                 _ if fields::takes_constant(drawing, port) && matches!(port.holds, labcraft_diagram::Holds::Constant(_)) => {
-                    input.intents.push(Intent::Say(fields::CUT_CONSTANT.to_owned()));
+                    input.intents.push(Intent::Say(fields::cut_constant_why()));
                 }
                 _ => {
                     let why = fields::no_input(drawing, port);
-                    input.intents.push(Intent::Say(why.unwrap_or_else(|| "This terminal takes no constant".to_owned())));
+                    input.intents.push(Intent::Say(why.unwrap_or_else(|| says!("This terminal takes no constant"))));
                 }
             }
             return true;
@@ -4069,6 +4070,7 @@ impl Canvas {
             Some(Clicked::Notch(_)) => (None, None, frame.wire_under),
             Some(_) => (None, None, None),
         };
+        let over_a_terminal = over_a_terminal.map(|text| kit_i18n::message(&text));
         let text = bubble.or(over_a_terminal).or_else(|| input.note.clone()).or_else(|| title(node));
         let pinned = self.pinned.filter(|_| readable.is_some()).map(|(group, _)| group);
         match (text, wire) {
@@ -4280,7 +4282,7 @@ impl Canvas {
                 painter.circle(to_screen(at.to_vec2()), (4.0 * zoom).max(4.0), select.gamma_multiply(0.25), egui::Stroke::new(1.5, select));
             }
             let at = to_screen(moving.at.to_vec2()) + Vec2::new(12.0, 12.0);
-            painter.text(at, egui::Align2::LEFT_TOP, &moving.note, egui::FontId::proportional(12.0), muted);
+            painter.text(at, egui::Align2::LEFT_TOP, moving.note.to_string(), egui::FontId::proportional(12.0), muted);
             frame.ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
         }
         // Where a terminal of the frame goes, while it moves: a mark across its edge, its place on the grid.
@@ -4405,8 +4407,8 @@ impl Canvas {
                             theme.color("pill.text"),
                         );
                     }
-                    if let Some(why) = landing.refused {
-                        paint_note(painter, theme, to_screen(lifting.at.to_vec2()) + Vec2::new(12.0, 12.0), why.to_owned(), ink);
+                    if let Some(why) = &landing.refused {
+                        paint_note(painter, theme, to_screen(lifting.at.to_vec2()) + Vec2::new(12.0, 12.0), why.to_string(), ink);
                     }
                 }
                 lifting::Held::Inline { .. } | lifting::Held::Named { .. } => {
@@ -4624,7 +4626,7 @@ impl Canvas {
             }
         }
         if let Some(refusal) = refused {
-            paint_note(painter, theme, screen(wiring::reason_at(wiring.at)), refusal.message, theme.color("mark.invalid"));
+            paint_note(painter, theme, screen(wiring::reason_at(wiring.at)), kit_i18n::message(&refusal.message), theme.color("mark.invalid"));
         }
         if let Some(marks) = passing {
             paint_note(painter, theme, screen(wiring::reason_at(wiring.at)), marks, theme.color(start.style.token));
@@ -4689,7 +4691,7 @@ impl Canvas {
                 let ink = theme.color("mark.invalid");
                 let corners = [area.left_top(), area.right_top(), area.right_bottom(), area.left_bottom(), area.left_top()];
                 painter.extend(egui::Shape::dashed_line(&corners, egui::Stroke::new(width, ink), 6.0 * zoom, 4.0 * zoom));
-                (ink, refusal.message.clone())
+                (ink, kit_i18n::message(&refusal.message))
             }
         };
         if !text.is_empty() {
@@ -4705,7 +4707,7 @@ impl Canvas {
     /// list itself keeps the points of the window, as what else hangs under it does (a menu opened on the canvas).
     fn describe(&self, ui: &mut Ui, response: &Response, frame: &Frame) {
         let drawing = &frame.drawing;
-        let label = format!("Diagram of {}", drawing.function);
+        let label = tf!("Diagram of {function}", function = drawing.function);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListBox, true, label.clone()));
         let active = frame.ctx.accesskit_node_builder(response.id, |_| ()).is_some();
         if !active {
@@ -4759,7 +4761,7 @@ impl Canvas {
             let Some(placed) = port.placed.filter(|&placed| !port.frame && self.grid.shown(placed, &|within| frame.visible(within))) else {
                 continue;
             };
-            let node = drawing.placed.get(placed).map(|node| node.name.as_str()).filter(|name| !name.is_empty()).unwrap_or("its node");
+            let node = drawing.placed.get(placed).map(|node| node.name.as_str()).filter(|name| !name.is_empty()).unwrap_or(tl!("its node"));
             element(
                 ("port", at),
                 Rect::from_center_size(wiring::centre(port), Vec2::splat(8.0)),
@@ -4782,19 +4784,23 @@ impl Canvas {
 /// holds.
 fn describe_port(drawing: &Drawing, port: &labcraft_diagram::Port, node: &str) -> String {
     use labcraft_diagram::Holds;
-    let side = if port.input { "input" } else { "output" };
-    let mut name = if port.caption.is_empty() { format!("{side} of {node}") } else { format!("{side} {} of {node}", port.caption) };
+    let mut name = match (port.input, port.caption.is_empty()) {
+        (true, true) => tf!("input of {node}", node),
+        (true, false) => tf!("input {terminal} of {node}", terminal = port.caption, node),
+        (false, true) => tf!("output of {node}", node),
+        (false, false) => tf!("output {terminal} of {node}", terminal = port.caption, node),
+    };
     if let Some(ty) = port.ty.and_then(|ty| drawing.types.get(ty)) {
         name.push_str(", ");
         name.push_str(ty);
     }
     let holds = match &port.holds {
         // Where an outer value enters a structure, its caption is that value.
-        _ if wiring::is_notch(drawing, port) => format!("wired from {}", port.caption),
-        Holds::Wire if port.input => format!("wired from {}", port.value),
-        Holds::Constant(constant) => format!("constant {constant}"),
-        Holds::Default(default) => format!("default {default}"),
-        Holds::Hole | Holds::Missing => "required input, not wired".to_owned(),
+        _ if wiring::is_notch(drawing, port) => tf!("wired from {value}", value = port.caption),
+        Holds::Wire if port.input => tf!("wired from {value}", value = port.value),
+        Holds::Constant(constant) => tf!("constant {constant}", constant),
+        Holds::Default(default) => tf!("default {default}", default),
+        Holds::Hole | Holds::Missing => tl!("required input, not wired").to_owned(),
         Holds::Wire | Holds::Nothing => String::new(),
     };
     if !holds.is_empty() {
@@ -4899,9 +4905,12 @@ fn paint_latent_order(
 }
 
 /// What the status bar says of bends that a wire cannot keep (decision of the owner, 2026-12-17).
-pub fn bends_left_out(count: usize) -> String {
-    let bends = if count == 1 { "1 bend".to_owned() } else { format!("{count} bends") };
-    format!("{bends} left out: the file cannot keep them where the wire goes")
+pub fn bends_left_out(count: usize) -> Said {
+    counts!(
+        count,
+        "{n} bend left out: the file cannot keep them where the wire goes",
+        "{n} bends left out: the file cannot keep them where the wire goes"
+    )
 }
 
 /// The terminal within its whole reach of `at`, as a wire under way finds it: its dot, or for a terminal of the frame of

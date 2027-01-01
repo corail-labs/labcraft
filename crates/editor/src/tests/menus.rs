@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::menu::{Line, Target};
+use kit_i18n::says;
 
 /// `a` feeds `b`, which feeds the output; `c` is beside them.
 const THREE: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64, z: f64) {\n    a = core.add(x, 1.0)\n    b = core.mul(a, 2.0)\n    c = core.abs(x)\n    y = b\n    z = c\n}\n";
@@ -415,7 +416,7 @@ fn the_menu_of_the_empty_canvas_clears_the_selection() {
 #[test]
 fn a_function_only_read_greys_what_edits() {
     let drawn = drawing_of(&[("main.lcf", BLOCK_MAIN), ("g.lcf", BLOCK_CALLEE)], &ViewState::default());
-    let shown = Shown { read_only: Some("read only"), right_click_menu: true, ..Shown::default() };
+    let shown = Shown { read_only: Some(says!("read only")), right_click_menu: true, ..Shown::default() };
     let (canvas, _) = right_click_on(&drawn, centre_of(&drawn, "r"), &shown);
     let menu = canvas.menu_shown();
     let acts: Vec<Entry> = menu.iter().flatten().filter(|line| line.why.is_none()).map(|line| line.entry).collect();
@@ -635,10 +636,10 @@ fn the_definition_is_that_of_the_one_call_selected() {
     let (_, canvas) = canvas_of(&drawn);
     let of = |canvas: &Canvas, nodes: &[&str]| canvas.definition_of(&showing(&selecting(nodes, &[], &[])).selection);
     assert_eq!(of(&canvas, &["r"]), Ok("g".to_owned()));
-    assert_eq!(of(&canvas, &[]), Err(NO_CALL));
+    assert_eq!(of(&canvas, &[]), Err(no_call()));
     let (canvas, _) = right_click_on(&drawn, port_of(&drawn, "r.x", true), &Shown::default());
     assert_eq!(of(&canvas, &[]), Ok("g".to_owned()));
     let (_, canvas) = canvas_of(&drawing(THREE, &ViewState::default()));
-    assert_eq!(of(&canvas, &["a", "b"]), Err(NO_CALL));
-    assert!(of(&canvas, &["a"]).is_err_and(|why| why.contains("a primitive of the language")));
+    assert_eq!(of(&canvas, &["a", "b"]), Err(no_call()));
+    assert!(of(&canvas, &["a"]).is_err_and(|why| why.english().contains("a primitive of the language")));
 }

@@ -135,7 +135,7 @@ fn click_on_the_pill(signature: &str, body: &str, to: &str, field: &str) -> Resu
     let (x, y, width, height) = pill.area;
     let intents = tap(&ctx, &mut canvas, Pos2::new((x + width / 2) as f32, (y + height / 2) as f32) / 100.0, 1.0);
     match intents.as_slice() {
-        [Intent::Say(said)] => Err(said.clone()),
+        [Intent::Say(said)] => Err(said.to_string()),
         [Intent::ListFields { offers, wire, current }] if current == field && offers.iter().any(|offer| offer.path == field && offer.fits()) => {
             match &**wire {
                 Intent::Wire { from, .. } if **wire == wiring_of(from, to, true) => Ok(from.clone()),
@@ -355,7 +355,7 @@ fn clicks_on_the_pills(body: &str) -> Vec<ClickedPill> {
             frame_shown(&ctx, &mut canvas, 0.5, vec![egui::Event::PointerMoved(at)], &shown);
             let hinted = canvas.hint().is_some_and(|hint| hint.contains("change the field"));
             let given = match tap(&ctx, &mut canvas, at, 1.0).as_slice() {
-                [Intent::Say(said)] => Err(said.clone()),
+                [Intent::Say(said)] => Err(said.to_string()),
                 [Intent::ListFields { offers, wire, current }] => match &**wire {
                     Intent::Wire { from, to, .. } if **wire == wiring_of(from, to, true) && offers.iter().all(FieldFit::fits) => {
                         Ok((from.clone(), to.clone(), current.clone()))

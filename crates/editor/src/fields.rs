@@ -11,6 +11,7 @@
 //! over the box instead.
 
 use egui::{Pos2, Rect, Vec2};
+use kit_i18n::{Said, says};
 use labcraft_diagram::{Area, Drawing, Holds, InBox, Opening, Port, carry_started, style};
 
 use crate::arrays;
@@ -70,7 +71,7 @@ pub(crate) struct Field {
     at: Pos2,
     placed: Option<usize>,
     /// Why the last command refused, shown under it.
-    error: Option<String>,
+    error: Option<Said>,
     /// Written, and the answer not back yet.
     pending: bool,
     /// `Save` enters it at the next frame that shows it.
@@ -322,10 +323,10 @@ pub(crate) fn gives_its_constant(drawing: &Drawing, port: &Port) -> bool {
 
 /// What Enter and a double-click say of the constant of an argument that the callee does not have (notation 3.4), which has nothing to
 /// edit; none for another terminal.
-pub(crate) fn no_input(drawing: &Drawing, port: &Port) -> Option<String> {
+pub(crate) fn no_input(drawing: &Drawing, port: &Port) -> Option<Said> {
     let placed = port.placed.filter(|_| port.is_no_input() && matches!(port.holds, Holds::Constant(_)))?;
     let node = drawing.placed.get(placed)?;
-    Some(format!("`{}` has no input `{}`: Delete takes it away", node.what, port.caption))
+    Some(says!("`{node}` has no input `{input}`: Delete takes it away", node = &node.what, input = &port.caption))
 }
 
 /// Whether the input `port` of the structure `placed` is the initial value of a carry: its body has that carry.
@@ -369,7 +370,9 @@ pub(crate) fn is_cut(port: &Port) -> bool {
 }
 
 /// What the canvas says of a constant too long for a field.
-pub(crate) const CUT_CONSTANT: &str = "This constant is too long to edit here: edit it in the view Text";
+pub(crate) fn cut_constant_why() -> Said {
+    says!("This constant is too long to edit here: edit it in the view {view}", view = says!("Text"))
+}
 
 /// A box of a drawing, in units.
 pub(crate) fn units((x, y, width, height): Area) -> Rect {
@@ -525,11 +528,11 @@ impl Canvas {
     }
 
     /// The command of the field refused: it stays open, with the message (decision of the owner, 2026-11-17).
-    pub fn field_refused(&mut self, message: &str) {
+    pub fn field_refused(&mut self, message: Said) {
         if let Some(field) = &mut self.field {
             field.pending = false;
             field.focused = false;
-            field.error = Some(message.to_owned());
+            field.error = Some(message);
         }
     }
 
@@ -1297,7 +1300,7 @@ fn in_its_box(field: &mut Field, frame: &Frame, boxed: &Boxed, (min, max): (Pos2
             if let Some(error) = &field.error {
                 let under = Rect::from_min_size(Pos2::new(rect.min.x, rect.max.y + 2.0), Vec2::new(360.0, 16.0));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(under), |ui| {
-                    ui.add(egui::Label::new(egui::RichText::new(error.as_str()).color(red).small()).wrap_mode(egui::TextWrapMode::Extend));
+                    ui.add(egui::Label::new(egui::RichText::new(error.to_string()).color(red).small()).wrap_mode(egui::TextWrapMode::Extend));
                 });
             }
         },
@@ -1325,7 +1328,7 @@ fn over_the_canvas(field: &mut Field, frame: &Frame, corner: Pos2) -> (Did, Rect
             ui.set_min_width(width);
             did = text_edit(ui, field, None, |edit| edit.desired_width(width));
             if let Some(error) = &field.error {
-                ui.label(egui::RichText::new(error.as_str()).color(red).small());
+                ui.label(egui::RichText::new(error.to_string()).color(red).small());
             }
             if let Some(offers) = &mut field.offers
                 && !field.pending

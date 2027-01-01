@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 
 use egui::RichText;
+use kit_i18n::tl;
 use labcraft_diagram::{Drawing, FIRST_EVENT};
 
 use crate::frames::Seen;
@@ -259,7 +260,7 @@ impl Offers {
         self.follow(text);
         let rows = self.rows(text);
         if self.names.is_empty() {
-            ui.label(RichText::new("No control or notifier without an arm: type a source, or timeout 1 s").weak().small());
+            ui.label(RichText::new(tl!("No control or notifier without an arm: type a source, or timeout 1 s")).weak().small());
             return false;
         }
         let mut written = false;

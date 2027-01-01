@@ -3,6 +3,7 @@
 //! the drop would put it.
 
 use egui::{Pos2, Vec2};
+use kit_i18n::tf;
 use labcraft_diagram::{Drawing, Exit, Holds, Port, Refusal, goes_on_the_bottom_line, occupied, refusal_of_an_array, right_edge, style};
 
 use crate::entering::{self, Side};
@@ -107,7 +108,7 @@ impl Asking {
         } else if rules.alt || other == sign || (self.misfit(other).is_some() && !rules.accept_mismatch) {
             sign.makes()
         } else {
-            format!("{}. Alt: {}", sign.makes(), other.makes())
+            tf!("{made}. Alt: {other}", made = sign.makes(), other = other.makes())
         }
     }
 }

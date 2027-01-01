@@ -7,6 +7,7 @@
 //! removes it.
 
 use super::*;
+use kit_i18n::says;
 
 /// `WIRED` with an open wire of `x`, its end at (40, 320) and one bend at (16, 320), below every node.
 const LEFT_OPEN: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64, flag: bool) -> (y: f64) {\n    a = core.add(x, 1.0)\n    b = core.mul(a, 2.0)\n    y = b\n}\n\nlayout {\n    wire x -> ? via (16, 320) at (40, 320)\n}\n";
@@ -90,7 +91,7 @@ fn a_wire_is_not_left_open_outside_the_frame_of_its_value() {
     let low = below(&drawing);
     tap(&ctx, &mut canvas, port_of(&drawing, "s", false), 1.0, &shown);
     let intents = double(&ctx, &mut canvas, on_grid(&drawing, (40, low)), 2.0, &shown);
-    assert_eq!(intents, vec![Intent::Say("An open wire stays in the frame of its value: end it on a terminal to take it further".to_owned())]);
+    assert_eq!(intents, vec![Intent::Say(says!("An open wire stays in the frame of its value: end it on a terminal to take it further"))]);
     assert!(canvas.wiring_by_clicks());
 }
 
@@ -226,7 +227,7 @@ fn a_drag_of_its_end_on_an_input_wires_it_and_on_a_wire_writes_nothing() {
         wire.readers[0].1.windows(2).map(|pair| (pair[0], pair[1])).max_by_key(|(a, b)| (b.0 - a.0).abs() + (b.1 - a.1).abs()).expect("a segment");
     let on_wire = Pos2::new((a.0 + b.0) as f32 / 200.0, (a.1 + b.1) as f32 / 200.0);
     let intents = drag_with(&ctx, &mut canvas, (on_grid(&drawing, (40, 320)), on_wire), 1.0, &shown);
-    assert_eq!(intents, vec![Intent::Say("An open wire ends on the empty canvas, or on a terminal that takes it".to_owned())]);
+    assert_eq!(intents, vec![Intent::Say(says!("An open wire ends on the empty canvas, or on a terminal that takes it"))]);
 }
 
 /// Taken up, a double-click on its own end writes nothing.

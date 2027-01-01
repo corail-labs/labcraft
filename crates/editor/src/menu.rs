@@ -6,6 +6,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use egui::{Pos2, Response, Ui};
+use kit_i18n::{Said, says, text};
 use labcraft_diagram::{Detail, Drawing, FieldOf, Holds, Placed, Port, StructureKind, TabKind};
 use labcraft_types::WireName;
 
@@ -23,32 +24,78 @@ use crate::{
 /// More branches than this on a trunk go in a submenu, "Remove a branch ▸".
 const FLAT_BRANCHES: usize = 5;
 
-const ONLY_NODES: &str = "Only nodes are cut, copied and duplicated";
-const NOTHING_SELECTED: &str = "Nothing is selected";
-pub const NOT_FIXED: &str = "Nothing here is fixed: the automatic placement already places it";
-const AUTOMATIC_ROUTE: &str = "Its route is automatic already";
-const AUTOMATIC_SIZE: &str = "Its size is automatic already";
-const AUTOMATIC_PLACE: &str = "Its place is automatic already";
-const KEEPS_THE_NOTCH: &str = "Nothing inside reads it: its entry of `layout` is what keeps it";
-const NO_DEFAULT: &str = "It has no default: a call has to give it already";
-const NO_TYPES: &str = "It writes no type";
-const NO_NAME: &str = "No command names this node: its line does not read";
-const ONE_FRAME_COPIED: &str = "The nodes cut, copied or duplicated are in one frame";
-const ONE_FRAME: &str = "The nodes of a function are in one frame";
-const ONE_FRAME_AROUND: &str = "The nodes that a structure takes are in one frame";
-const NO_TYPE_KNOWN: &str = "Its type is not known";
-const ON_THE_PANEL: &str = "The front panel has an element of this name already";
-const NO_CONTROL: &str = "No control of the front panel gives a value of this type";
-const NOTHING_TAKES: &str = "No node takes this value";
-const NOTHING_GIVES: &str = "No node gives this input its value";
+fn only_nodes() -> Said {
+    says!("Only nodes are cut, copied and duplicated")
+}
+fn nothing_selected() -> Said {
+    says!("Nothing is selected")
+}
+pub fn not_fixed() -> Said {
+    says!("Nothing here is fixed: the automatic placement already places it")
+}
+fn automatic_route() -> Said {
+    says!("Its route is automatic already")
+}
+fn automatic_size() -> Said {
+    says!("Its size is automatic already")
+}
+fn automatic_place() -> Said {
+    says!("Its place is automatic already")
+}
+fn keeps_the_notch() -> Said {
+    says!("Nothing inside reads it: its entry of `layout` is what keeps it")
+}
+fn no_default() -> Said {
+    says!("It has no default: a call has to give it already")
+}
+fn no_types() -> Said {
+    says!("It writes no type")
+}
+fn no_command_names_node() -> Said {
+    says!("No command names this node: its line does not read")
+}
+fn one_frame_copied() -> Said {
+    says!("The nodes cut, copied or duplicated are in one frame")
+}
+fn one_frame() -> Said {
+    says!("The nodes of a function are in one frame")
+}
+fn one_frame_around() -> Said {
+    says!("The nodes that a structure takes are in one frame")
+}
+fn no_type_known() -> Said {
+    says!("Its type is not known")
+}
+fn on_the_panel() -> Said {
+    says!("The front panel has an element of this name already")
+}
+fn no_control() -> Said {
+    says!("No control of the front panel gives a value of this type")
+}
+fn nothing_takes() -> Said {
+    says!("No node takes this value")
+}
+fn nothing_gives() -> Said {
+    says!("No node gives this input its value")
+}
 /// Why "Insert a node…" is greyed, and what Space says on that wire.
-pub const NOTHING_GOES_INTO: &str = "No node goes into this wire";
-const NO_INDICATOR: &str = "No indicator of the front panel shows a value of this type";
+pub fn nothing_goes_into() -> Said {
+    says!("No node goes into this wire")
+}
+fn no_indicator() -> Said {
+    says!("No indicator of the front panel shows a value of this type")
+}
 /// Why "Go to definition" does nothing on the canvas.
-pub const NO_CALL: &str = "Go to definition: select one call on the diagram, or put the cursor on a name in the view Text";
+pub fn no_call() -> Said {
+    says!("Go to definition: select one call on the diagram, or put the cursor on a name in the view {view}", view = says!("Text"))
+}
 /// Why "Find every use" does nothing on the canvas.
-const NO_USES: &str = "Find every use: select one call on the diagram, or nothing for the function shown";
-const NO_DEFINITION: &str = "No file that LabCraft can show defines it: a primitive of the language, or a function of a folder outside the project";
+fn no_uses() -> Said {
+    says!("Find every use: select one call on the diagram, or nothing for the function shown")
+}
+fn no_definition() -> Said {
+    says!("No file that LabCraft can show defines it: a primitive of the language, or a function of a folder outside the project")
+}
 
 macro_rules! entries {
     ($($(#[$says:meta])* $name:ident,)*) => {
@@ -231,7 +278,7 @@ pub(crate) struct Item {
     pub value: String,
     key: Keyed,
     /// Why it cannot act now: greyed, and the reason on hover.
-    pub why: Option<String>,
+    pub why: Option<Said>,
     /// What it does besides, on hover.
     warning: Option<&'static str>,
     checked: Option<bool>,
@@ -265,8 +312,8 @@ impl Item {
         self
     }
 
-    pub fn greyed(mut self, why: Option<&str>) -> Item {
-        self.why = why.map(str::to_owned);
+    pub fn greyed(mut self, why: Option<Said>) -> Item {
+        self.why = why;
         self
     }
 
@@ -286,17 +333,17 @@ impl Item {
     }
 
     /// Greys what edits, on a function that is only read.
-    fn lock(&mut self, why: &str) {
+    fn lock(&mut self, why: &Said) {
         match &mut self.what {
             What::Submenu(groups) if self.entry == Entry::OfNode => groups.iter_mut().flatten().for_each(|item| item.lock(why)),
             What::Does(does) if does.only_reads() => {}
-            _ => self.why = Some(why.to_owned()),
+            _ => self.why = Some(why.clone()),
         }
     }
 
     fn name(&self, words: &Words) -> String {
         match words.get(&self.entry) {
-            Some(word) => word.name.replacen("{}", &self.value, 1),
+            Some(word) => kit_i18n::fill(&word.name, &[("name", &self.value)]),
             // A host that names nothing: a test of the canvas.
             None if self.value.is_empty() => format!("{:?}", self.entry),
             None => format!("{:?} {}", self.entry, self.value),
@@ -335,9 +382,9 @@ impl Item {
             }
         };
         if let Some(why) = &self.why {
-            response.on_disabled_hover_text(why);
+            response.on_disabled_hover_text(why.to_string());
         } else if let Some(warning) = self.warning {
-            response.on_hover_text(warning);
+            response.on_hover_text(text(warning));
         }
         chosen
     }
@@ -478,9 +525,9 @@ pub(crate) fn named(node: &Placed) -> Vec<String> {
 
 /// The function that the call `placed` calls, by the name that the IDE lists, or why nothing shows it; none for a node that
 /// is no call.
-fn definition(drawing: &Drawing, placed: usize) -> Option<Result<&str, &'static str>> {
+fn definition(drawing: &Drawing, placed: usize) -> Option<Result<&str, Said>> {
     let node = drawing.placed.get(placed).filter(|node| node.calls)?;
-    Some(if node.opens.is_empty() { Err(NO_DEFINITION) } else { Ok(&node.opens) })
+    Some(if node.opens.is_empty() { Err(no_definition()) } else { Ok(&node.opens) })
 }
 
 /// The function that the call `placed` calls: by the name that the IDE lists, else as the text writes it (a primitive); none for a
@@ -494,19 +541,19 @@ impl Around<'_> {
     /// `Cut`, `Copy`, `Paste`, `Duplicate`, `Delete`, always in that order, on `selection`.
     fn common(&self, selection: &Selection, deletes: Deletes) -> Vec<Item> {
         let several = || self.placed_of(&selection.nodes).map(|node| node.body).collect::<BTreeSet<usize>>().len() > 1;
-        let no_node = if selection.nodes.is_empty() { Some(ONLY_NODES) } else { several().then_some(ONE_FRAME_COPIED) };
+        let no_node = if selection.nodes.is_empty() { Some(only_nodes()) } else { several().then(one_frame_copied) };
         let delete = match deletes {
             Deletes::Selection => {
-                let nothing = (selection.nodes.is_empty() && selection.wires.is_empty()).then_some(NOTHING_SELECTED);
+                let nothing = (selection.nodes.is_empty() && selection.wires.is_empty()).then(nothing_selected);
                 Item::intent(Entry::Delete, Intent::Delete(selection.clone())).greyed(nothing)
             }
             Deletes::Intent(intent, key) => Item::intent(Entry::Delete, *intent).keyed(key),
         };
         vec![
-            Item::intent(Entry::Cut, Intent::Cut(selection.clone())).greyed(no_node),
-            Item::intent(Entry::Copy, Intent::Copy(selection.clone())).greyed(no_node),
+            Item::intent(Entry::Cut, Intent::Cut(selection.clone())).greyed(no_node.clone()),
+            Item::intent(Entry::Copy, Intent::Copy(selection.clone())).greyed(no_node.clone()),
             Item::new(Entry::Paste, Does::Paste),
-            Item::intent(Entry::Duplicate, Intent::Duplicate(selection.clone())).greyed(no_node),
+            Item::intent(Entry::Duplicate, Intent::Duplicate(selection.clone())).greyed(no_node.clone()),
             delete,
         ]
     }
@@ -515,7 +562,7 @@ impl Around<'_> {
     fn common_of_a_node(&self, placed: usize, selection: &Selection) -> Vec<Item> {
         let mut items = self.common(selection, Deletes::Selection);
         if self.drawing.placed.get(placed).is_some_and(|node| node.name.is_empty()) {
-            items.iter_mut().filter_map(|item| item.why.as_mut()).for_each(|why| *why = NO_NAME.to_owned());
+            items.iter_mut().filter_map(|item| item.why.as_mut()).for_each(|why| *why = no_command_names_node());
         }
         items
     }
@@ -529,7 +576,7 @@ impl Around<'_> {
     /// "Go to definition" of a call, greyed on one that no file shown defines, and "Find every use"; neither on another node.
     fn definition(&self, placed: usize) -> Vec<Item> {
         let Some(found) = definition(self.drawing, placed) else { return Vec::new() };
-        let open = Intent::Open { function: found.unwrap_or_default().to_owned() };
+        let open = Intent::Open { function: found.as_ref().map_or("", |name| name).to_owned() };
         let uses = called(self.drawing, placed).map(|function| Item::intent(Entry::Uses, Intent::Uses { function: function.to_owned() }));
         std::iter::once(Item::intent(Entry::Definition, open).greyed(found.err())).chain(uses).collect()
     }
@@ -545,10 +592,10 @@ impl Around<'_> {
     fn on_nodes(&self, nodes: &[String], between: Vec<Item>) -> Vec<Item> {
         let found: Vec<&Placed> = self.placed_of(nodes).collect();
         let frames: BTreeSet<usize> = found.iter().map(|node| node.body).collect();
-        let unnamed = nodes.is_empty().then_some(NO_NAME);
+        let unnamed = nodes.is_empty().then(no_command_names_node);
         let fixed = found.iter().any(|node| node.at.is_some() || node.size.is_some()) || self.routed(&found);
         let selection = Selection { nodes: nodes.to_vec(), ..Selection::default() };
-        let mut items = vec![Item::intent(Entry::Arrange, Intent::Arrange(selection)).greyed(unnamed.or((!fixed).then_some(NOT_FIXED)))];
+        let mut items = vec![Item::intent(Entry::Arrange, Intent::Arrange(selection)).greyed(unnamed.clone().or((!fixed).then(not_fixed)))];
         items.extend(between);
         let kinds = StructureKind::ALL.map(|kind| {
             let entry = match kind {
@@ -560,9 +607,9 @@ impl Around<'_> {
             };
             Item::intent(entry, Intent::Surround { kind: kind.keyword(), nodes: nodes.to_vec() })
         });
-        let several = |why: &'static str| unnamed.or((frames.len() > 1).then_some(why));
-        items.push(Item::submenu(Entry::SurroundWith, vec![kinds.into()]).greyed(several(ONE_FRAME_AROUND)));
-        items.push(Item::intent(Entry::Extract, Intent::Extract { nodes: nodes.to_vec() }).greyed(several(ONE_FRAME)));
+        let several = |why: Said| unnamed.clone().or((frames.len() > 1).then_some(why));
+        items.push(Item::submenu(Entry::SurroundWith, vec![kinds.into()]).greyed(several(one_frame_around())));
+        items.push(Item::intent(Entry::Extract, Intent::Extract { nodes: nodes.to_vec() }).greyed(several(one_frame())));
         items
     }
 
@@ -608,13 +655,13 @@ impl Around<'_> {
             items.push(Item::intent(Entry::Type, Intent::PickTypes { node: node.name.clone(), variables: node.generics.clone() }));
         }
         if named && (!node.generics.is_empty() || !node.types.is_empty()) {
-            let why = node.types.is_empty().then_some(NO_TYPES);
+            let why = node.types.is_empty().then(no_types);
             items.push(Item::intent(Entry::RemoveTypes, Intent::SetTypes { node: node.name.clone(), types: Vec::new() }).greyed(why));
         }
         match lifting::attached(self.drawing, placed) {
             Some(Ok(intent)) => items.push(Item::intent(Entry::Attach, intent)),
             // It says why, and does nothing.
-            Some(Err(why)) => items.push(Item::intent(Entry::Attach, Intent::Say(why.clone())).greyed(Some(&why))),
+            Some(Err(why)) => items.push(Item::intent(Entry::Attach, Intent::Say(why.clone())).greyed(Some(why))),
             None => {}
         }
         if let Some(folded) = node.folded {
@@ -623,7 +670,7 @@ impl Around<'_> {
         }
         let mut between = Vec::new();
         if named && !node.holds.is_empty() {
-            let why = node.size.is_none().then_some(AUTOMATIC_SIZE);
+            let why = node.size.is_none().then(automatic_size);
             between.push(Item::intent(Entry::RemoveSize, Intent::Resize { structure: Some(node.name.clone()), size: None }).greyed(why));
         }
         if !node.callee.is_empty() {
@@ -681,7 +728,7 @@ impl Around<'_> {
             items.push(Item::new(Entry::StartWire, Does::StartWire(at)));
         }
         if let Some((name, label)) = values::remove_one(self.drawing, at) {
-            let remove = Intent::Values { to: String::new(), add: 0, remove: vec![name], label };
+            let remove = Intent::Values { to: String::new(), add: 0, remove: vec![name], label: label.english() };
             items.push(Item::intent(Entry::RemoveValue, remove).keyed(Keyed::Of(Entry::Delete)));
         }
         items.extend(removes);
@@ -691,11 +738,11 @@ impl Around<'_> {
         if let Some((input, ty)) = signature::in_the_menu(self.drawing, at) {
             let entry = if input { Entry::MakeInput } else { Entry::MakeOutput };
             let why = if signature::cut_constant(self.drawing, at) {
-                Some(fields::CUT_CONSTANT)
+                Some(fields::cut_constant_why())
             } else {
-                ty.is_none().then_some("Its type is not known: add the terminal from the edge of the frame")
+                ty.is_none().then(|| says!("Its type is not known: add the terminal from the edge of the frame"))
             };
-            let make = signature::make(self.drawing, at).unwrap_or_else(|| Intent::Say(why.unwrap_or(NO_TYPE_KNOWN).to_owned()));
+            let make = signature::make(self.drawing, at).unwrap_or_else(|| Intent::Say(why.clone().unwrap_or_else(no_type_known)));
             items.push(Item::intent(entry, make).greyed(why));
         }
         if let Some(parts) = PartsMenu::of(self.drawing, placed, None, Some(at), &|_| true) {
@@ -732,7 +779,7 @@ impl Around<'_> {
         own.iter_mut().filter(|item| removes.contains(&item.entry)).for_each(|item| item.key = Keyed::Of(Entry::Delete));
         let outside = crate::parts::output_outside(self.drawing, at).unwrap_or(at);
         if let (Ok(square), Some(port)) = (crate::edge::square_named(self.drawing, at), self.drawing.ports.get(outside)) {
-            let why = if port.unread { KEEPS_THE_NOTCH } else { AUTOMATIC_PLACE };
+            let why = if port.unread { keeps_the_notch() } else { automatic_place() };
             let free = Intent::Arrange(Selection { terminals: vec![square], ..Selection::default() });
             let item = Item::intent(Entry::RemovePlace, free).greyed((port.unread || !port.fixed).then_some(why));
             // What Delete does stays the last.
@@ -757,7 +804,7 @@ impl Around<'_> {
     /// (#758). With a branch selected alone, `Delete` takes it away.
     fn of_a_wire(&self, group: usize, whole: bool) -> Vec<Item> {
         let routed: Vec<WireName> = crate::routed(self.drawing, group).into_iter().map(WireName::new).collect();
-        let why = routed.is_empty().then_some(AUTOMATIC_ROUTE);
+        let why = routed.is_empty().then(automatic_route);
         let mut items = vec![Item::intent(Entry::ArrangeWire, Intent::Arrange(Selection { wires: routed, ..Selection::default() })).greyed(why)];
         items.extend(wiring::source_of_group(self.drawing, group).and_then(|source| self.fields(source)));
         let reach = wiring::hundredths_of(crate::wire_reach(self.zoom));
@@ -792,23 +839,23 @@ impl Around<'_> {
             items.push(Item::new(Entry::Default, Does::DefaultOf(at)));
             // Whatever the type of its default, a text too, which its field emptied makes `""` (#778, #792).
             let required = Intent::Write { kind: FieldKind::TerminalDefault { terminal: terminal.clone() }, text: String::new() };
-            let why = signature::default_at(self.drawing, at).is_empty().then_some(NO_DEFAULT);
+            let why = signature::default_at(self.drawing, at).is_empty().then(no_default);
             items.push(Item::intent(Entry::MakeRequired, required).greyed(why));
         }
         if is_value {
             let there = self.drawing.nameable.iter().any(|found| found.name == port.caption && !found.kind.is_empty());
             let why = match (there, port.on_panel.is_empty(), port.ty) {
-                (true, ..) => Some(ON_THE_PANEL),
+                (true, ..) => Some(on_the_panel()),
                 (false, false, _) => None,
-                (false, true, None) => Some(NO_TYPE_KNOWN),
-                (false, true, Some(_)) => Some(if is_input { NO_CONTROL } else { NO_INDICATOR }),
+                (false, true, None) => Some(no_type_known()),
+                (false, true, Some(_)) => Some(if is_input { no_control() } else { no_indicator() }),
             };
             let add = Intent::AddToPanel { name: port.caption.clone(), kind: port.on_panel.clone(), control: is_input };
             items.push(Item::intent(Entry::OnPanel, add).greyed(why));
         }
         items.extend(self.fields(at));
         let free = Intent::Arrange(Selection { terminals: vec![terminal], ..Selection::default() });
-        items.push(Item::intent(Entry::RemovePlace, free).greyed((!port.fixed).then_some(AUTOMATIC_PLACE)));
+        items.push(Item::intent(Entry::RemovePlace, free).greyed((!port.fixed).then(automatic_place)));
         items.extend(Around::add_terminals());
         items
     }
@@ -836,7 +883,7 @@ impl Around<'_> {
                 let sized = self.drawing.bodies.first().is_some_and(|body| body.size.is_some());
                 let mut own: Vec<Item> = Around::add_terminals().into();
                 let unsize = Intent::Resize { structure: None, size: None };
-                own.push(Item::intent(Entry::RemoveSize, unsize).greyed((!sized).then_some(AUTOMATIC_SIZE)));
+                own.push(Item::intent(Entry::RemoveSize, unsize).greyed((!sized).then(automatic_size)));
                 vec![own, common()]
             }
             Target::OpenWire(end) => vec![self.common(selection, Deletes::Intent(Box::new(Intent::RemoveOpen(end.clone())), Keyed::Own))],
@@ -873,10 +920,10 @@ impl Around<'_> {
 impl Canvas {
     /// The function that the one call of `selection` calls, or with nothing selected that of the terminal in focus, by the name
     /// that the IDE lists, for F12 (notation 2.6); else why there is none.
-    pub fn definition_of(&self, selection: &Selection) -> Result<String, &'static str> {
-        let Some(drawing) = &self.drawing else { return Err(NO_CALL) };
-        let placed = self.one_node(drawing, selection).ok_or(NO_CALL)?;
-        definition(drawing, placed).unwrap_or(Err(NO_CALL)).map(str::to_owned)
+    pub fn definition_of(&self, selection: &Selection) -> Result<String, Said> {
+        let Some(drawing) = &self.drawing else { return Err(no_call()) };
+        let placed = self.one_node(drawing, selection).ok_or_else(no_call)?;
+        definition(drawing, placed).unwrap_or_else(|| Err(no_call())).map(str::to_owned)
     }
 
     /// The one node of `selection`, or with nothing selected that of the terminal in focus.
@@ -891,10 +938,10 @@ impl Canvas {
 
     /// The function whose uses Shift+F12 lists: that of the one call of `selection`, or of the terminal in focus, as
     /// [`Canvas::definition_of`]; none with nothing selected, for the function shown; else why there is none.
-    pub fn called_by(&self, selection: &Selection) -> Result<Option<String>, &'static str> {
+    pub fn called_by(&self, selection: &Selection) -> Result<Option<String>, Said> {
         let Some(drawing) = &self.drawing else { return Ok(None) };
         let called = self.one_node(drawing, selection).and_then(|placed| called(drawing, placed));
-        if called.is_none() && !selection.is_empty() { Err(NO_USES) } else { Ok(called.map(str::to_owned)) }
+        if called.is_none() && !selection.is_empty() { Err(no_uses()) } else { Ok(called.map(str::to_owned)) }
     }
 
     /// A right click selects what it is on, unless that is selected already, and opens its menu (notation 2.6); on the empty
@@ -1035,11 +1082,11 @@ impl Canvas {
     fn adding(&self, frame: &Frame, shown: &Shown, at: Pos2, target: &Target) -> Vec<Item> {
         let drawing = &frame.drawing;
         let visible = |within: Option<usize>| frame.visible(within);
-        let item = |entry: Entry, quick: Option<Quick>, nothing: &'static str| {
+        let item = |entry: Entry, quick: Option<Quick>, nothing: Said| {
             let quick = quick.filter(|quick| shown.catalog.offers(&quick.source));
             match quick {
                 Some(quick) => Item::new(entry, Does::Quick(Box::new(quick))),
-                None => Item::intent(entry, Intent::Say(nothing.to_owned())).greyed(Some(nothing)),
+                None => Item::intent(entry, Intent::Say(nothing.clone())).greyed(Some(nothing)),
             }
         };
         match target {
@@ -1048,7 +1095,7 @@ impl Canvas {
                 let gives = matches!(&quick.source, Source::Terminal { wanted, .. } if !wanted.from_output);
                 // Space there opens the same list, but on a terminal of the frame, which never has the focus.
                 let key = if self.port_focus.or(self.notch_focus) == Some(*port) { Keyed::Own } else { Keyed::Nothing };
-                vec![item(Entry::AddNode, Some(quick), if gives { NOTHING_GIVES } else { NOTHING_TAKES }).keyed(key)]
+                vec![item(Entry::AddNode, Some(quick), if gives { nothing_gives() } else { nothing_takes() }).keyed(key)]
             }
             // An order wire carries no value.
             Target::Wire { group, .. } if Wanted::of_wire(drawing, *group).is_some() => {
@@ -1058,7 +1105,7 @@ impl Canvas {
                 // Space goes into the wire selected alone.
                 let alone = selected.nodes.is_empty() && selected.groups.len() == 1;
                 let key = if alone { Keyed::Of(Entry::AddNode) } else { Keyed::Nothing };
-                vec![item(Entry::InsertNode, into, NOTHING_GOES_INTO).keyed(key), item(Entry::BranchToNode, branch, NOTHING_TAKES)]
+                vec![item(Entry::InsertNode, into, nothing_goes_into()).keyed(key), item(Entry::BranchToNode, branch, nothing_takes())]
             }
             _ => Vec::new(),
         }
@@ -1180,7 +1227,7 @@ impl Canvas {
             Does::DefaultOf(port) => {
                 let default = signature::default_at(drawing, port);
                 if signature::default_is_cut(&default) {
-                    input.intents.push(Intent::Say(signature::CUT_DEFAULT.to_owned()));
+                    input.intents.push(Intent::Say(signature::cut_default_why()));
                 } else if let Some(terminal) = drawing.ports.get(port).and_then(signature::frame_terminal) {
                     // Over the box of the default, a hole too; without one, by the terminal.
                     let boxed = drawing.ports.get(port).and_then(|port| port.constant).map(|area| fields::units(area).left_top());
@@ -1218,7 +1265,7 @@ impl Canvas {
                 Keyed::Of(entry) => Some(entry),
                 Keyed::Nothing => None,
             };
-            Line { entry: item.entry, value: item.value.clone(), key, why: item.why.clone(), inside }
+            Line { entry: item.entry, value: item.value.clone(), key, why: item.why.as_ref().map(Said::to_string), inside }
         }
         self.menu.as_ref().map(|menu| lines(&menu.groups)).unwrap_or_default()
     }
