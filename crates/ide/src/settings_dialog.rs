@@ -288,15 +288,19 @@ impl Dialog {
                 ui.label(line);
             }
             dialog::gap(ui, dialog::FOOTER);
-            dialog::end(ui, |ui| {
-                let button = kit_shell::theme::primary_button(ui, tl!("Reset"));
-                dialog::ring(ui, &button);
-                reset = button.clicked();
+            dialog::end(ui, &[Last::Reset, Last::Cancel], |ui, last| match last {
+                Last::Reset => {
+                    let button = kit_shell::theme::primary_button(ui, tl!("Reset"));
+                    dialog::ring(ui, &button);
+                    reset = button.clicked();
+                }
                 // The keyboard is on what changes nothing.
-                let button = ui.button(tl!("Cancel"));
-                self.asking_keyboard.enter(&button);
-                dialog::ring(ui, &button);
-                cancel |= button.clicked();
+                Last::Cancel => {
+                    let button = ui.button(tl!("Cancel"));
+                    self.asking_keyboard.enter(&button);
+                    dialog::ring(ui, &button);
+                    cancel |= button.clicked();
+                }
             });
         });
         if reset {
@@ -903,4 +907,11 @@ mod tests {
         assert_eq!(hex([0x25, 0x63, 0xEB]), "#2563EB");
         assert_eq!(rgb("#2563eb"), Some([0x25, 0x63, 0xEB]));
     }
+}
+
+/// The buttons of the question of `Reset all…`.
+#[derive(Clone, Copy)]
+enum Last {
+    Reset,
+    Cancel,
 }

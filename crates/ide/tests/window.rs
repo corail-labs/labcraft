@@ -6246,6 +6246,11 @@ fn install_now_says_what_it_stops_then_asks_the_app_for_the_download() {
     assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_some(), "Cancel keeps everything");
     harness.get_by_label("Install now").click();
     steps(&mut harness, 2);
+    harness.get_by_label("Cancel").focus();
+    steps(&mut harness, 2);
+    harness.key_press(egui::Key::Tab);
+    steps(&mut harness, 2);
+    assert!(harness.get_by_label("Install and close LabCraft").is_focused(), "Tab goes from left to right");
     harness.get_by_label("Install and close LabCraft").click();
     steps(&mut harness, 2);
     assert_eq!(harness.state().outward, [Outward::InstallUpdate("9.1.0".to_owned())]);
@@ -6272,6 +6277,11 @@ fn install_now_says_what_it_stops_then_asks_the_app_for_the_download() {
     harness.state_mut().ide.update_failed(kit_i18n::says!("the download does not match its published SHA-256"));
     steps(&mut harness, 2);
     assert!(harness.query_by_label("The update stopped: the download does not match its published SHA-256.").is_some());
+    harness.get_by_label("Close").focus();
+    steps(&mut harness, 2);
+    harness.key_press(egui::Key::Tab);
+    steps(&mut harness, 2);
+    assert!(harness.get_by_label("Open the release page").is_focused(), "Tab goes from left to right");
     harness.state_mut().outward.clear();
     harness.get_by_label("Open the release page").click();
     steps(&mut harness, 2);

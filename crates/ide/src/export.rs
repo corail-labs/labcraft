@@ -3,7 +3,7 @@
 
 use egui::RichText;
 use kit_i18n::{Said, says, tf, tl};
-use kit_shell::dialog::{Side, buttons, width};
+use kit_shell::dialog::{buttons, width};
 use labcraft_engine::view::export::{Export, Format, PNG_SCALE};
 use serde_json::Value;
 
@@ -54,9 +54,9 @@ impl Dialog {
             ui.add_enabled(self.has_values, egui::Checkbox::new(&mut self.values, tl!("Values of the last run")))
                 .on_disabled_hover_text(tl!("The diagram shows no values of a run now"));
             ui.add_space(6.0);
-            buttons(ui, |ui, side| match side {
-                Side::Start => close = ui.button(tl!("Cancel")).clicked(),
-                Side::End => asked = ui.button(tl!("Export…")).clicked(),
+            buttons(ui, &[false], &[true], |ui, exports| match exports {
+                false => close = ui.button(tl!("Cancel")).clicked(),
+                true => asked = ui.button(tl!("Export…")).clicked(),
             });
         });
         if asked || close || modal.should_close() {

@@ -231,31 +231,54 @@ pub fn is_narrow(ui: &egui::Ui) -> bool {
     ui.available_width() < NARROW
 }
 
-/// A side of the last row of a dialog.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Side {
-    Start,
-    End,
+/// The last row of a dialog whose buttons fit on one line whatever the width of its window: `add` draws each of `buttons`, the main
+/// one first, which is the last of the row. They sit at its right end, and Tab goes through them from left to right.
+pub fn end<B: Copy>(ui: &mut egui::Ui, buttons: &[B], add: impl FnMut(&mut egui::Ui, B)) {
+    ui.horizontal(|ui| at_end(ui, buttons, add));
 }
 
-/// The last row of a dialog whose buttons fit on one line whatever the width of its window: `add` puts them at the right end, the
-/// main one first, which is the last of the row.
-pub fn end(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    ui.horizontal(|ui| ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add));
-}
-
-/// The last row of a dialog: `add` puts the buttons of each side, those of the end with the main one first, which is the last
-/// of the row. In a narrow window each has a line, the main one first.
-pub fn buttons(ui: &mut egui::Ui, mut add: impl FnMut(&mut egui::Ui, Side)) {
+/// The last row of a dialog: `add` draws each button, those at the `start` of the row from the left, those at its `end` with the
+/// main one first, which is the last of the row. In a narrow window each has a line, the main one first. Tab goes through them as
+/// they read.
+pub fn buttons<B: Copy>(ui: &mut egui::Ui, start: &[B], end: &[B], mut add: impl FnMut(&mut egui::Ui, B)) {
     if is_narrow(ui) {
         ui.vertical(|ui| {
-            add(ui, Side::End);
-            add(ui, Side::Start);
+            for &button in end.iter().chain(start) {
+                add(ui, button);
+            }
         });
         return;
     }
     ui.horizontal(|ui| {
-        add(ui, Side::Start);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| add(ui, Side::End));
+        for &button in start {
+            add(ui, button);
+        }
+        at_end(ui, end, add);
     });
+}
+
+/// Draws `buttons` at the right end of a row, the first one the rightmost. Tab follows the order in which egui gets the widgets, so
+/// they are added from left to right, from where their width in the last pass says that they start. With no last pass, they are not
+/// seen in this one.
+fn at_end<B: Copy>(ui: &mut egui::Ui, buttons: &[B], mut add: impl FnMut(&mut egui::Ui, B)) {
+    let row = ui.available_rect_before_wrap();
+    let id = egui::Id::unique(("dialog-end", ui.layer_id()));
+    let before: Option<f32> = ui.data(|data| data.get_temp(id));
+    let left = before.map_or(row.left(), |width| row.right() - width);
+    let place = egui::Rect::from_min_max(egui::pos2(left, row.top()), row.max);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let mut group = ui.new_child(egui::UiBuilder::new().max_rect(place).layout(layout));
+    if before.is_none() {
+        group.set_opacity(0.0);
+    }
+    for &button in buttons.iter().rev() {
+        add(&mut group, button);
+    }
+    let drawn = group.min_rect();
+    if before.is_none_or(|width| (width - drawn.width()).abs() > 0.1) {
+        ui.data_mut(|data| data.insert_temp(id, drawn.width()));
+        ui.ctx().request_repaint();
+    }
+    // The row alone: a pass with another width does not stretch the dialog.
+    ui.advance_cursor_after_rect(egui::Rect::from_x_y_ranges(row.x_range(), drawn.y_range()));
 }

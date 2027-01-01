@@ -151,6 +151,14 @@ impl NotSent {
     }
 }
 
+/// The buttons of the last row of the form, the main one first.
+#[derive(Clone, Copy)]
+enum Last {
+    Send,
+    Open,
+    Copy,
+}
+
 /// The button that opens the issue, in English.
 const OPEN_ISSUE: &str = en!("Open GitHub Issue");
 
@@ -570,14 +578,12 @@ impl Form {
         ui.add_space(6.0);
         if self.ended == Some(Ok(())) {
             let mut close = false;
-            kit_shell::dialog::buttons(ui, |ui, side| {
-                if side == kit_shell::dialog::Side::End {
-                    let button = primary_button(ui, tl!("Close"));
-                    if std::mem::take(&mut self.to_main) {
-                        button.request_focus();
-                    }
-                    close |= button.clicked();
+            kit_shell::dialog::buttons(ui, &[], &[()], |ui, ()| {
+                let button = primary_button(ui, tl!("Close"));
+                if std::mem::take(&mut self.to_main) {
+                    button.request_focus();
                 }
+                close |= button.clicked();
             });
             return close;
         }
@@ -593,31 +599,31 @@ impl Form {
         let ready = missing.is_none() && !waits;
         let why = missing.unwrap_or(if self.sending { tl!("Sending…") } else { tl!("Reading…") });
         let (mut leaves, mut opens, mut copies) = (false, false, false);
-        kit_shell::dialog::buttons(ui, |ui, side| {
-            if side == kit_shell::dialog::Side::Start {
-                return;
-            }
-            if self.sending {
-                ui.disable();
-            }
-            if sends == Sends::Yes {
-                let name = match self.ended {
-                    _ if self.sending => tl!("Sending…"),
-                    Some(Err(_)) => tl!("Try again"),
-                    _ => tl!("Send"),
-                };
-                let send = ui.add_enabled_ui(ready, |ui| primary_button(ui, name)).inner;
-                if std::mem::take(&mut self.to_main) {
-                    send.request_focus();
+        let all = [Last::Send, Last::Open, Last::Copy];
+        let end = if sends == Sends::Yes { &all[..] } else { &all[1..] };
+        ui.add_enabled_ui(!self.sending, |ui| {
+            kit_shell::dialog::buttons(ui, &[], end, |ui, last| match last {
+                Last::Send => {
+                    let name = match self.ended {
+                        _ if self.sending => tl!("Sending…"),
+                        Some(Err(_)) => tl!("Try again"),
+                        _ => tl!("Send"),
+                    };
+                    let send = ui.add_enabled_ui(ready, |ui| primary_button(ui, name)).inner;
+                    if std::mem::take(&mut self.to_main) {
+                        send.request_focus();
+                    }
+                    leaves |= send.on_disabled_hover_text(why).clicked();
                 }
-                leaves |= send.on_disabled_hover_text(why).clicked();
-            }
-            let open = ui.add_enabled_ui(ready, |ui| match sends {
-                Sends::Yes => ui.button(kit_i18n::text(OPEN_ISSUE)),
-                Sends::No | Sends::Off => primary_button(ui, kit_i18n::text(OPEN_ISSUE)),
+                Last::Open => {
+                    let open = ui.add_enabled_ui(ready, |ui| match sends {
+                        Sends::Yes => ui.button(kit_i18n::text(OPEN_ISSUE)),
+                        Sends::No | Sends::Off => primary_button(ui, kit_i18n::text(OPEN_ISSUE)),
+                    });
+                    opens |= open.inner.on_disabled_hover_text(why).clicked();
+                }
+                Last::Copy => copies |= ui.add_enabled(!waits, egui::Button::new(tl!("Copy report"))).clicked(),
             });
-            opens |= open.inner.on_disabled_hover_text(why).clicked();
-            copies |= ui.add_enabled(!waits, egui::Button::new(tl!("Copy report"))).clicked();
         });
         let Some(made) = &self.made else { return false };
         if leaves {

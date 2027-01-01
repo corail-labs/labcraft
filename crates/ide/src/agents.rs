@@ -17,7 +17,7 @@
 use craft_keymap::CommandRef;
 use egui::RichText;
 use kit_i18n::{Said, en, says, tf, tl};
-use kit_shell::dialog::{self, Side};
+use kit_shell::dialog;
 use labcraft_engine::consent::{self, ConsentAnswer, Reaches};
 use labcraft_engine::registry::Effect;
 use labcraft_engine::settings::{AI_POLICIES, keep_policy};
@@ -276,16 +276,13 @@ impl Questions {
         ui.add_space(4.0);
         ui.checkbox(&mut self.keep, tl!("Remember for this client started in this folder"));
         ui.add_space(6.0);
-        dialog::buttons(ui, |ui, side| match side {
-            Side::Start => {
-                if ui.button(tf!("Leave it in {folder}", folder)).clicked() {
-                    *answer = Some(Answer::Leave);
-                }
-            }
-            Side::End => {
-                if ui.button(tl!("Work here")).clicked() {
-                    *answer = Some(Answer::Here { keep: self.keep });
-                }
+        dialog::buttons(ui, &[Answer::Leave], &[Answer::Here { keep: self.keep }], |ui, of| {
+            let clicked = match of {
+                Answer::Leave => ui.button(tf!("Leave it in {folder}", folder)).clicked(),
+                _ => ui.button(tl!("Work here")).clicked(),
+            };
+            if clicked {
+                *answer = Some(of);
             }
         });
     }
@@ -468,16 +465,11 @@ fn consent_question(ui: &mut egui::Ui, question: &consent::Asked) -> Option<Cons
     ui.label(RichText::new(what).weak());
     ui.add_space(8.0);
     let mut chosen = None;
-    dialog::buttons(ui, |ui, side| {
-        let answers: &[ConsentAnswer] = match side {
-            Side::Start => &[ConsentAnswer::Refuse],
-            // From the end: For this run, then Until the window closes.
-            Side::End => &[ConsentAnswer::ThisRun, ConsentAnswer::UntilClosed],
-        };
-        for answer in answers {
-            if ui.button(kit_i18n::text(answer.label())).clicked() {
-                chosen = Some(*answer);
-            }
+    // From the end: For this run, then Until the window closes.
+    let end = [ConsentAnswer::ThisRun, ConsentAnswer::UntilClosed];
+    dialog::buttons(ui, &[ConsentAnswer::Refuse], &end, |ui, answer| {
+        if ui.button(kit_i18n::text(answer.label())).clicked() {
+            chosen = Some(answer);
         }
     });
     ui.add_space(2.0);

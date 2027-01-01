@@ -488,6 +488,40 @@ fn ready() -> Harness<'static, State> {
     harness
 }
 
+/// Tab goes through the last row as it reads: from left to right, and from top to bottom in a narrow window, where the main button
+/// is the first. Shift+Tab goes the other way.
+#[test]
+fn tab_goes_through_the_last_row_as_it_reads() {
+    let wide = ["Copy report", "Open GitHub Issue", "Send"];
+    let narrow = ["Send", "Open GitHub Issue", "Copy report"];
+    for (width, names) in [(1280.0, wide), (360.0, narrow)] {
+        let mut harness = ready();
+        harness.set_size(egui::vec2(width, 800.0));
+        steps(&mut harness, 6);
+        let places = names.map(|name| harness.get_by_label(name).rect());
+        for pair in places.windows(2) {
+            let reads = if width > 400.0 { pair[0].right() < pair[1].left() } else { pair[0].bottom() < pair[1].top() };
+            assert!(reads, "{width}: {places:?}");
+        }
+        let has_keyboard = |harness: &Harness<'_, State>, name: &str| harness.get_by_label(name).accesskit_node().is_focused();
+        for _ in 0..20 {
+            if names.iter().any(|name| has_keyboard(&harness, name)) {
+                break;
+            }
+            press(&mut harness, Modifiers::NONE, Key::Tab);
+        }
+        assert!(has_keyboard(&harness, names[0]), "{width}: the first one Tab comes to");
+        for name in &names[1..] {
+            press(&mut harness, Modifiers::NONE, Key::Tab);
+            assert!(has_keyboard(&harness, name), "{width}: Tab to {name}");
+        }
+        for name in names[..2].iter().rev() {
+            press(&mut harness, Modifiers::SHIFT, Key::Tab);
+            assert!(has_keyboard(&harness, name), "{width}: Shift+Tab to {name}");
+        }
+    }
+}
+
 /// Clicks `Send`, or `Try again`: what the app is asked to send since the last time.
 fn send(harness: &mut Harness<'_, State>, button: &str) -> Vec<Outward> {
     harness.state_mut().outward.clear();

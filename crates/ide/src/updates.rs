@@ -5,7 +5,6 @@
 
 use egui::RichText;
 use kit_i18n::{Said, tf, tl};
-use kit_shell::dialog::Side;
 use kit_shell::theme::{Tokens, primary_button};
 
 use crate::{keys, table};
@@ -204,21 +203,24 @@ impl Notice {
                         }
                     }
                     ui.add_space(12.0);
-                    kit_shell::dialog::buttons(ui, |ui, side| match side {
-                        Side::Start => {
+                    kit_shell::dialog::buttons(ui, &[Last::Skip], &[Last::Main, Last::Back], |ui, last| match last {
+                        Last::Skip => {
                             if ui.button(tl!("Skip this version")).clicked() {
                                 asked = Some(Asked::Skip(release.version.clone()));
                                 close = true;
                             }
                         }
-                        Side::End => {
-                            if release.installs {
-                                if primary_button(ui, tl!("Install now")).clicked() {
-                                    next = Some(Dialog::Confirm);
-                                }
-                            } else if primary_button(ui, tl!("Open the release page")).clicked() {
+                        Last::Main if release.installs => {
+                            if primary_button(ui, tl!("Install now")).clicked() {
+                                next = Some(Dialog::Confirm);
+                            }
+                        }
+                        Last::Main => {
+                            if primary_button(ui, tl!("Open the release page")).clicked() {
                                 asked = Some(Asked::Open(release.page.clone()));
                             }
+                        }
+                        Last::Back => {
                             if ui.button(tl!("Remind me later")).clicked() {
                                 self.later = true;
                                 close = true;
@@ -241,13 +243,15 @@ impl Notice {
                             ui.label(format!("  •  {stop}"));
                         }
                     }
-                    footer_right(ui, |ui| {
-                        if primary_button(ui, tl!("Install and close LabCraft")).clicked() {
+                    ui.add_space(12.0);
+                    kit_shell::dialog::end(ui, &[Last::Main, Last::Back], |ui, last| {
+                        if matches!(last, Last::Back) {
+                            if ui.button(tl!("Cancel")).clicked() {
+                                next = Some(Dialog::Newer);
+                            }
+                        } else if primary_button(ui, tl!("Install and close LabCraft")).clicked() {
                             asked = Some(Asked::Install(release.version.clone()));
                             next = Some(Dialog::Installing(0, None));
-                        }
-                        if ui.button(tl!("Cancel")).clicked() {
-                            next = Some(Dialog::Newer);
                         }
                     });
                 }
@@ -283,13 +287,15 @@ impl Notice {
                     title(ui, tl!("Install now"));
                     ui.add_space(8.0);
                     ui.label(tf!("The update stopped: {why}.", why));
-                    footer_right(ui, |ui| {
-                        if let Some(release) = newer
+                    ui.add_space(12.0);
+                    kit_shell::dialog::end(ui, &[Last::Main, Last::Back], |ui, last| {
+                        if matches!(last, Last::Back) {
+                            close |= ui.button(tl!("Close")).clicked();
+                        } else if let Some(release) = newer
                             && primary_button(ui, tl!("Open the release page")).clicked()
                         {
                             asked = Some(Asked::Open(release.page.clone()));
                         }
-                        close |= ui.button(tl!("Close")).clicked();
                     });
                 }
                 (Dialog::Checking, _) => {
@@ -330,13 +336,23 @@ impl Notice {
     }
 }
 
+/// The buttons of the last row of a dialog that has more than one.
+#[derive(Clone, Copy)]
+enum Last {
+    Main,
+    /// Leaves what the dialog offers for now.
+    Back,
+    /// Leaves this version for good.
+    Skip,
+}
+
 /// The row of buttons that ends a dialog, below a space: its height alone, so that it never stretches the dialog.
 fn footer(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(12.0);
     ui.horizontal(add);
 }
 
-/// A [`footer`] whose buttons sit on the right, the first added the rightmost: the main action first.
+/// A [`footer`] whose one button sits on the right.
 fn footer_right(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     footer(ui, |ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);

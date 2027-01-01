@@ -567,6 +567,25 @@ fn the_question_of_reset_all_fits_a_small_window() {
     }
 }
 
+/// In the question of `Reset all…`, Tab goes from left to right, and Shift+Tab the other way.
+#[test]
+fn tab_goes_from_left_to_right_in_the_question_of_reset_all() {
+    let button = |name: &str| Some((Role::Button, name.to_owned()));
+    for size in [[1000.0, 700.0], [340.0, 800.0]] {
+        let mut harness = opened_in(size, 1.0, prefs_with("appearance.look", json!("lab")));
+        tab_to(&mut harness, Role::Button, "Reset all…");
+        harness.key_press(Key::Space);
+        steps(&mut harness, 4);
+        assert_eq!(focused(&harness), button("Cancel"), "{size:?}: what changes nothing");
+        harness.key_press(Key::Tab);
+        steps(&mut harness, 1);
+        assert_eq!(focused(&harness), button("Reset"), "{size:?}: Tab");
+        harness.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+        steps(&mut harness, 1);
+        assert_eq!(focused(&harness), button("Cancel"), "{size:?}: Shift+Tab");
+    }
+}
+
 /// The refusal of a session slow to answer comes once `Close` has the keyboard, which stays there, also when the refusal goes.
 #[test]
 fn a_refusal_that_comes_late_leaves_the_keyboard_on_close() {
