@@ -30,6 +30,7 @@ mod asking;
 mod blockdrag;
 mod blockview;
 mod clip;
+mod constants;
 mod discs;
 mod edge;
 mod edge_scroll;
@@ -67,6 +68,7 @@ pub(crate) mod view;
 pub(crate) mod wiring;
 
 pub use blockview::{BlockIntent, BlockView, MAX_ENLARGED, enlarged_zoom, swatch};
+pub use constants::ConstantKind;
 pub use fields::{FieldKind, path_as_value, path_between_quotes, quoted, values_of};
 pub use fonts::{FAMILY, HACK, family, has_family, install_fonts};
 pub use frames::{InFrame, Seen};
@@ -330,6 +332,12 @@ pub enum Intent {
         at: (i64, i64),
         within: InFrame,
         into: Option<String>,
+    },
+    /// A constant of the palette dropped on the canvas: a named constant at `at`, in the frame `within`.
+    DropConstant {
+        kind: ConstantKind,
+        at: (i64, i64),
+        within: InFrame,
     },
     /// A structure drawn from corner to corner, or dropped from `Palette` (notation 2.7): `structure.surround` of `nodes`, or
     /// an empty one in the frame `within` when it touches none, at `at` and of `size`, in units of that frame. The canvas
@@ -2162,6 +2170,7 @@ impl Canvas {
         self.pinned_values(frame, input);
         let ghost_hint = self.palette_drop(response, frame, shown, input);
         self.element_drop(response, frame, shown, input);
+        self.constant_drop(response, frame, input);
         // The tooltip of a terminal under the pointer: its name, its exact type, the default of an input that no argument
         // wires (notation 3.2, 4.1).
         input.hint = frame.at.filter(|_| self.wiring.is_none() || self.wiring_by_clicks()).and_then(|unit| {

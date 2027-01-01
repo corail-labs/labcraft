@@ -14,7 +14,7 @@ use labcraft_types::listing::{Slot as ListedSlot, SlotFit, Typed, VariantSlots, 
 use labcraft_types::panel::{Kind, Shows};
 use labcraft_types::{Bound, Fit, FitKey, MAX_NESTING, NumberKind, Ty, Unit, parse_unit, with_named_units};
 
-use crate::Source;
+use crate::{ConstantKind, Source};
 
 /// An entry of `functions.list`, as the host reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -503,6 +503,11 @@ impl Catalog {
         let direct = [exact, score(query, keyword)].into_iter().flatten().max();
         let alias = STRUCTURE_WORDS.iter().filter(|(other, _)| *other == kind).filter_map(|&(_, word)| word_score(query, word, 0)).max();
         direct.into_iter().chain(alias).max()
+    }
+
+    /// The score of a constant of the palette for `query`, by its name; `None` when it does not match.
+    pub fn search_constant(query: &str, kind: ConstantKind) -> Option<i64> {
+        score(query.trim(), kind.word())
     }
 }
 

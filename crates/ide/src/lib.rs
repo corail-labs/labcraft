@@ -50,7 +50,7 @@ use kit_shell::start::{self, Recent};
 use kit_shell::status::{Entry, Middle, Segment, Slider};
 use kit_shell::toolbar::{self, Look};
 use kit_shell::top_bar::{self, Answer, Bar, Tool};
-use labcraft_editor::{Canvas, Helped, Intent, Selection, Shown, Step, Theme};
+use labcraft_editor::{Canvas, ConstantKind, Helped, Intent, Selection, Shown, Step, Theme};
 use labcraft_engine::bug_report::Machine;
 use labcraft_engine::settings::{self as keyed, Stores, Values};
 use labcraft_engine::view::export::{Export, Format};
@@ -667,6 +667,9 @@ pub struct Ide {
     /// A `core.with_unit` or a `core.unitless` inserted, by function and name: the list of the units opens below it once
     /// the drawing holds it (notation 2.7).
     units: Vec<(String, String)>,
+    /// The constants dropped from the palette, whose field or list opens once the drawing holds them: the function,
+    /// the name.
+    constants: Vec<(String, String, ConstantKind)>,
     /// What the window says: the message that passes, and the problems that last (ide.md 2, "The messages").
     messages: messages::Messages,
     /// The lines of LabCraft at the top of `Problems`, in this frame.
@@ -924,6 +927,7 @@ impl Ide {
             paste_asked: None,
             templates: Vec::new(),
             units: Vec::new(),
+            constants: Vec::new(),
             messages: messages::Messages::default(),
             lasting: Vec::new(),
             canvas_rect: None,
@@ -2475,6 +2479,7 @@ impl Ide {
         let mut added = Vec::new();
         let mut templates = Vec::new();
         let mut units = Vec::new();
+        let mut constants = Vec::new();
         let mut labels_gone = Vec::new();
         self.edits.retain(|(function, reply, then)| match reply.take() {
             None => true,
@@ -2487,6 +2492,13 @@ impl Ide {
                 let call = match then {
                     Some(Then::Remember(call)) => Some(call),
                     Some(Then::AddStructure) => None,
+                    Some(Then::OpenConstant(kind)) => {
+                        if let Some(node) = node_inserted(&result) {
+                            added.push((function.clone(), node.clone()));
+                            constants.push((function.clone(), node, *kind));
+                        }
+                        None
+                    }
                     Some(Then::SayLabelGone(label)) => {
                         labels_gone.push(says!("label `{label}` removed", label));
                         None
@@ -2557,6 +2569,29 @@ impl Ide {
             Some(drawn) => !drawn.canvas.edit_template(node),
             None => false,
         });
+        // The field of a constant dropped from the palette, or the list of `true` and `false` while no other is open.
+        self.constants.extend(constants);
+        let mut listed = None;
+        self.constants.retain(|(function, name, kind)| {
+            let Some(drawn) = self.drawn.get_mut(function) else { return false };
+            if *kind != ConstantKind::Boolean {
+                return !drawn.canvas.edit_constant(name);
+            }
+            if listed.is_some() || self.picks.is_some() {
+                return true;
+            }
+            listed = drawn.canvas.constant_list_at(name).map(|at| (function.clone(), name.clone(), at));
+            listed.is_none()
+        });
+        if let Some((function, constant, at)) = listed
+            && let Some(file) = file_of(view, &function)
+        {
+            let canvas = self.canvas_focus.as_ref().filter(|(focused, _)| *focused == function).map(|(_, id)| *id);
+            let values = vec!["true".to_owned(), "false".to_owned()];
+            let current = ConstantKind::Boolean.first_value().to_owned();
+            let kind = labcraft_editor::FieldKind::NamedConstant { constant };
+            self.picks = Some(picks::PickList::new((function, file), kind, values, current, at, canvas));
+        }
         self.units.extend(units);
         // One list at a time: the first node that the drawing holds, while no other list of types is open or waits; the
         // others wait their turn, and those of a function no longer drawn go, as do those that a wire gave their unit
@@ -7053,6 +7088,8 @@ struct LineNode {
 enum Then {
     /// The call goes among the recent insertions (notation 2.6).
     Remember(String),
+    /// A constant of the palette was added: its field or its list opens.
+    OpenConstant(ConstantKind),
     /// A structure was added.
     AddStructure,
     /// The status bar says that this label went with the line of its constant.
@@ -8587,6 +8624,14 @@ impl Content<'_> {
                 }
                 Intent::Paste(at) => self.ide.ask_paste(function.to_owned(), Some(at)),
                 // A function of the panel `Palette` dropped on the canvas (notation 2.5).
+                Intent::DropConstant { kind, at, within } => {
+                    if let Some(file) = file_of(view, function) {
+                        let value = kind.first_value();
+                        let params = insert::within(json!({ "file": file, "value": value, "at": [at.0, at.1] }), &within);
+                        let reply = self.host.send("constant.add", params);
+                        self.ide.edits.push((function.to_owned(), reply, Some(Then::OpenConstant(kind))));
+                    }
+                }
                 Intent::Drop { call, at, within, into } => {
                     if let Some(file) = file_of(view, function) {
                         // Where its ghost showed it, fixed, over a wire too (notation 2.5). `node.add` takes `into` with

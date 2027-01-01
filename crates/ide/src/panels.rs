@@ -15,7 +15,7 @@ use kit_shell::icon_bar::Badge;
 use labcraft_diagram::{CallBlock, Drawing, StructureKind};
 use labcraft_editor::insertion::{self, Catalog, EntryKind};
 use labcraft_editor::sources::in_front;
-use labcraft_editor::{Dragged, own_name};
+use labcraft_editor::{ConstantKind, Dragged, own_name};
 use labcraft_engine::drawings::TracePart;
 use labcraft_engine::settings::Stores;
 use labcraft_engine::view::{Opened, Shown};
@@ -778,6 +778,61 @@ fn structures(ui: &mut egui::Ui, search: &str, grid: bool, theme: labcraft_edito
     taken
 }
 
+/// The group `Constants` of the palette: a drag of a tile to the canvas adds a named constant there.
+fn constants(ui: &mut egui::Ui, search: &str, grid: bool, theme: labcraft_editor::Theme) {
+    let query = search.trim();
+    let mut shown: Vec<(i64, usize, ConstantKind)> = ConstantKind::ALL
+        .into_iter()
+        .enumerate()
+        .filter_map(|(at, kind)| Catalog::search_constant(query, kind).map(|score| (score, at, kind)))
+        .collect();
+    if !query.is_empty() {
+        shown.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    }
+    let tiles = |ui: &mut egui::Ui| {
+        for &(_, _, kind) in &shown {
+            let word = kind.word();
+            let sense = egui::Sense::drag();
+            let response = if grid {
+                let color = ui.visuals().text_color();
+                grid::cell(ui, TILE, word, sense, |painter, corner| {
+                    let area = egui::Rect::from_min_size(corner, TILE);
+                    let stroke = egui::Stroke::new(1.0, theme.color("node.stroke"));
+                    painter.rect_stroke(area, 3.0, stroke, egui::StrokeKind::Inside);
+                    let font = egui::FontId::monospace(12.0);
+                    painter.text(area.center(), egui::Align2::CENTER_CENTER, kind.first_value(), font, color);
+                })
+            } else {
+                ui.add(egui::Label::new(word).selectable(false).sense(sense))
+            };
+            if response.drag_started() {
+                response.dnd_set_drag_payload(kind);
+            }
+            if response.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            } else if response.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
+            response.on_hover_text(tf!("`{word}`: drag it to the canvas", word));
+        }
+    };
+    if !search.is_empty() {
+        if grid {
+            ui.horizontal_wrapped(tiles)
+        } else {
+            ui.vertical(tiles)
+        };
+    } else {
+        egui::CollapsingHeader::new(tl!("Constants")).id_salt("Constants").default_open(true).show(ui, |ui| {
+            if grid {
+                ui.horizontal_wrapped(tiles)
+            } else {
+                ui.vertical(tiles)
+            };
+        });
+    }
+}
+
 /// What `Palette` shows the functions with (ide.md 4): `file`, the file of the function shown, which a function dragged
 /// would be added to, for its ghost; `drawn_in`, the file the blocks of the grid are drawn in, that one or, with none
 /// shown, a file of the project; `list`, the view "list" chosen in the menu …, rather than the grid.
@@ -851,6 +906,7 @@ pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, shows: Shows<'_>, k
     let mut taken = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         taken = structures(ui, search.trim(), grid, theme);
+        constants(ui, search.trim(), grid, theme);
         if search.trim().is_empty() {
             let mut by_library: BTreeMap<&str, Vec<&Callable>> = BTreeMap::new();
             for callable in callables_list.iter().filter(|callable| callable.seen_from(file)) {

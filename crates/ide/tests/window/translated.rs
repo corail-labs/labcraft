@@ -32,7 +32,7 @@ const SAME_EVERYWHERE: &[(&str, &str)] = &[
 const WRITTEN: &[(&str, &[&str])] = &[
     ("names of programs, of formats and of licences", &["LabCraft", "labcraft", "Claude", "claude", "Codex", "PNG", "SVG", "MIT", "OR"]),
     ("functions and terminals of the projects of these tests", &["main", "helper", "broken", "result"]),
-    ("words of the language", &["fn", "type", "struct", "use", "for", "loop", "match", "events", "handle", "input", "output"]),
+    ("words of the language", &["fn", "type", "struct", "use", "for", "loop", "match", "events", "handle", "input", "output", "false"]),
     ("words of a `panel` and of its kinds", &["panel", "control", "indicator", "numeric"]),
     ("shipped libraries", &["core", "string", "array", "bytes", "errors", "notifier", "queue", "time", "ui", "windows"]),
     ("what the line of a diagnostic starts with", &["error"]),

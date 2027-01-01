@@ -911,9 +911,10 @@ the text of its manifest. A click on its line in `Project` folds it, as today; a
   values of a constant, the types, the completion of `Text`.
   The structures are the first group of the functions, `Structures`, open: five tiles, `match`, `handle`, `for`, `loop` and
   `events`, each with its mark. A click on one takes it as a tool, whose two points draw it on the canvas; a drag places
-  it at its default size (notation 2.7). *(planned)* The group `Constants` follows it: four tiles, `number`, `text`,
-  `true / false` and `array`; one dragged onto the canvas is a named constant there, its field open
-  (`constant.add`).
+  it at its default size (notation 2.7). The group `Constants` follows it: four tiles, `number`, `text`,
+  `true / false` and `array`; one dragged onto the canvas is a named constant there
+  (`constant.add`), its field open, or the list of `true` and `false`. Escape keeps the constant with
+  its first value *(proposed)*: `0.0`, `""`, `false` or `[0.0]`. The search finds the tiles by their name.
 - **`Search`**: where the project says a text, from the field at its top, or every use of a function, of a type or of an
   element of a front panel, from `Find every use`. One list shows the last of the two that was asked.
   - **The field** looks for its text in the names, in the constants as the diagram shows them (`240 V`) and in the

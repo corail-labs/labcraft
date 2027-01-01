@@ -18,7 +18,7 @@ use crate::arrays;
 use crate::select::Index;
 use crate::sources::{self, Offers};
 use crate::wiring::centre;
-use crate::{Canvas, Frame, Input, Intent, fonts};
+use crate::{Canvas, Frame, Input, Intent, Selection, fonts};
 
 /// What a field writes, and the command that the host sends for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -773,6 +773,30 @@ impl Canvas {
         true
     }
 
+    /// The field of the value of the named constant `name`, open once the drawing holds it: `false` until then.
+    pub fn edit_constant(&mut self, name: &str) -> bool {
+        if self.waiting() {
+            return false;
+        }
+        let Some(drawing) = self.drawing.clone() else { return false };
+        let Some(placed) = constant_named(&drawing, name) else { return false };
+        let Some(node) = drawing.placed.get(placed) else { return false };
+        let Some(pill) = node.constant.map(units) else { return false };
+        let kind = FieldKind::NamedConstant { constant: name.to_owned() };
+        let ty = drawing.ports.iter().find(|port| port.placed == Some(placed) && !port.input).and_then(|port| port.ty);
+        let line = node.in_box.map(|in_box| boxed(pill, Some(in_box)));
+        let ty = type_of(&drawing, ty);
+        self.field = Some(Field::constant(kind, &node.literal, &ty, pill.min, Some(placed), line));
+        true
+    }
+
+    /// Where the list of the values of the named constant `name` opens, on the screen: `None` until the drawing holds
+    /// it.
+    pub fn constant_list_at(&self, name: &str) -> Option<Pos2> {
+        constant_named(self.drawing.as_ref()?, name)?;
+        self.selection_screen(&Selection { nodes: vec![name.to_owned()], ..Selection::default() })
+    }
+
     fn corner_of(&self, drawing: &Drawing, placed: usize) -> Pos2 {
         drawing.placed.get(placed).map_or(Pos2::ZERO, |found| Pos2::new(found.x as f32, found.y as f32) / 100.0)
     }
@@ -1345,4 +1369,9 @@ fn over_the_canvas(field: &mut Field, frame: &Frame, corner: Pos2) -> (Did, Rect
 /// when `check` does not know it.
 fn type_of(drawing: &Drawing, ty: Option<usize>) -> String {
     ty.and_then(|ty| drawing.types.get(ty)).cloned().unwrap_or_default()
+}
+
+/// The node of the named constant `name`.
+fn constant_named(drawing: &Drawing, name: &str) -> Option<usize> {
+    drawing.placed.iter().position(|node| node.name == name && !node.literal.is_empty())
 }

@@ -935,3 +935,93 @@ fn a_constant_that_hides_another_goes_back_on_its_own_input() {
         in_one_step(&mut harness, &both, &written);
     }
 }
+
+/// The text of `super::MAIN` with a named constant added, of this value.
+fn with_constant(value: &str) -> String {
+    super::MAIN.replace("    y = ", &format!("    constant = {value}\n    y = "))
+}
+
+/// The window on `super::MAIN`, its panel `Palette` open.
+fn palette() -> Harness<'static, State> {
+    let mut harness = on(super::MAIN);
+    let tab = harness.query_all_by_label("Palette").map(|node| node.rect().center()).next().unwrap();
+    click_at(&mut harness, tab, Modifiers::NONE);
+    steps(&mut harness, 3);
+    harness
+}
+
+/// The tile `tile` of the group `Constants` dropped on the empty canvas.
+fn drop_tile(harness: &mut Harness<'_, State>, tile: &str) {
+    let (output, _) = canvas_element(harness, "output result of a, f64");
+    let start = harness.query_all_by_label(tile).map(|node| node.rect().center()).next().expect(tile);
+    let name = format!("constants-tile-{}", tile.split(' ').next().unwrap_or_default());
+    drag(harness, start, output + egui::vec2(40.0, 120.0), Some(&name));
+    // The new drawing, which the window takes on a later frame (architecture 12.7).
+    harness.state().host.send("view.show_function", json!({ "function": "main" })).take().unwrap().unwrap();
+    steps(harness, 6);
+    shot(harness, &format!("{name}-dropped"));
+}
+
+/// The group `Constants` of the panel `Palette` (ide.md 4): a tile dropped is a named constant where it falls, which
+/// checks. Escape keeps its first value, and one undo takes it away.
+#[test]
+fn a_constant_dragged_from_the_palette_is_a_named_constant() {
+    for (tile, first) in [("number", "0.0"), ("text", "\"\""), ("true / false", "false"), ("array", "[0.0]")] {
+        let mut harness = palette();
+        drop_tile(&mut harness, tile);
+        harness.key_press(Key::Escape);
+        steps(&mut harness, 4);
+        assert_eq!(body(&harness), with_constant(first), "{tile}");
+        let text = text_of(&harness, path());
+        assert!(text.contains("\nlayout {\n    node constant at ("), "{text}");
+        assert_eq!(errors(&harness), Vec::<String>::new(), "{tile}");
+        undo(&mut harness);
+        assert_eq!(text_of(&harness, path()), super::MAIN, "{tile}");
+    }
+}
+
+/// The constant dropped has its field open: what is typed there is its value.
+#[test]
+fn a_constant_dragged_from_the_palette_has_its_field_open() {
+    for (tile, typed, written) in [("number", "2.5", "2.5"), ("text", "hi", "\"hi\""), ("array", "[1.5, 2.5]", "[1.5, 2.5]")] {
+        let mut harness = palette();
+        drop_tile(&mut harness, tile);
+        harness.input_mut().events.push(egui::Event::Text(typed.to_owned()));
+        steps(&mut harness, 2);
+        harness.key_press(Key::Enter);
+        steps(&mut harness, 4);
+        assert_eq!(body(&harness), with_constant(written), "{tile}");
+    }
+}
+
+/// The constant `true / false` dropped has the list of its two values open, and a row clicked writes it.
+#[test]
+fn a_boolean_dragged_from_the_palette_has_its_list_open() {
+    let mut harness = palette();
+    drop_tile(&mut harness, "true / false");
+    let row = harness.query_all_by_label("true").map(|node| node.rect().center()).next().expect("the row `true`");
+    click_at(&mut harness, row, Modifiers::NONE);
+    steps(&mut harness, 4);
+    assert_eq!(body(&harness), with_constant("true"));
+}
+
+/// The search of the panel `Palette` finds the tiles of the group `Constants` by their name.
+#[test]
+fn the_search_of_the_palette_finds_a_constant() {
+    use egui_kittest::kittest::NodeT as _;
+    let mut harness = palette();
+    let field = harness
+        .query_all_by_role(egui::accesskit::Role::TextInput)
+        .find(|node| node.accesskit_node().placeholder() == Some("Search a function"))
+        .map(|node| node.rect().center())
+        .expect("the field of the palette");
+    click_at(&mut harness, field, Modifiers::NONE);
+    harness.input_mut().events.push(egui::Event::Text("number".to_owned()));
+    steps(&mut harness, 3);
+    shot(&mut harness, "constants-tiles-search");
+    assert_eq!(harness.query_all_by_label("true / false").count(), 0);
+    drop_tile(&mut harness, "number");
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 4);
+    assert_eq!(body(&harness), with_constant("0.0"));
+}
