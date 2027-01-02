@@ -21,6 +21,10 @@ moved (mean) from 20.0 to 20.3; column changed from 0.7 to 0.8 (mean) and from 3
 from 43 to 44; its other figures are lower: moved (mean) from 22.8 to 21.5, column changed from 5.6 to 3.4 (mean) and from
 16 to 11 (most).
 
+The row of `settle` alone was written again on 2027-01-02, on the decision of the owner (#1468): the example itself
+changed. `time.now` and `time.elapsed` take the error wire, which goes straight through both. Moved: from 4.0 to 4.1
+(mean) and from 7 to 9 (most); column changed is equal.
+
 | Function | Nodes | Size | Zoom to fit | Wires probed | Moved | Column changed |
 |---|---|---|---|---|---|---|
 | `bench_selftest` | 2 | 422 × 164 | 100 % | 0 | – / 0 | – / 0 |
@@ -30,7 +34,7 @@ from 43 to 44; its other figures are lower: moved (mean) from 22.8 to 21.5, colu
 | `projectile` | 25 | 1414 × 684 | 81 % | 19 | 14.2 / 22 | 9.1 / 18 |
 | `read_voltage` | 4 | 550 × 188 | 100 % | 1 | 2.0 / 2 | 2.0 / 2 |
 | `run_step` | 7 | 1102 × 228 | 100 % | 6 | 2.7 / 4 | 1.0 / 2 |
-| `settle` | 11 | 1166 × 376 | 100 % | 7 | 4.0 / 7 | 1.4 / 5 |
+| `settle` | 11 | 1286 × 376 | 100 % | 7 | 4.1 / 9 | 1.4 / 5 |
 | `station` | 17 | 1432 × 1360 | 41 % | 9 | 5.4 / 12 | 1.4 / 4 |
 | `two_benches` | 23 | 1206 × 624 | 89 % | 12 | 8.4 / 14 | 3.2 / 5 |
 | `wait_dut` | 12 | 1326 × 376 | 100 % | 10 | 6.5 / 9 | 3.2 / 8 |
