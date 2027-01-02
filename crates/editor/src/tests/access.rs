@@ -1,6 +1,7 @@
 //! The canvas in the tree of AccessKit (notation 2.6) while the view moves (#651).
 
 use super::*;
+use labcraft_diagram::Shape;
 
 const CHAIN: &str = "labcraft 1
 
@@ -80,5 +81,90 @@ fn a_pan_or_a_zoom_changes_the_list_of_the_canvas_not_its_elements() {
     let want = (origin.0, origin.1, origin.0 + f64::from(size.x) / zoom, origin.1 + f64::from(size.y) / zoom);
     for (got, want) in [(seen.x0, want.0), (seen.y0, want.1), (seen.x1, want.2), (seen.y1, want.3)] {
         assert!((got - want).abs() < 1e-3, "{seen:?} against {want:?}");
+    }
+}
+
+const DEFAULTS: &str = "labcraft 1
+
+use core
+
+fn main(voltage: f64[V] = 12 V, limit: f64[V]) -> (y: f64[V]) {
+    a = core.add(voltage, 1 V)
+    y = core.add(a, limit)
+}
+";
+
+/// The element of `update` whose name is `label`, and those under it, each by its id for a program.
+fn under(update: &egui::accesskit::TreeUpdate, label: &str) -> Vec<(String, egui::accesskit::Node)> {
+    let (_, element) = update
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some(label))
+        .unwrap_or_else(|| panic!("no element {label:?}: {:?}", update.nodes.iter().filter_map(|(_, n)| n.label()).collect::<Vec<_>>()));
+    let parts = element.children().iter().filter_map(|child| update.nodes.iter().find(|(id, _)| id == child));
+    parts.map(|(_, node)| (node.author_id().unwrap_or_default().to_owned(), node.clone())).collect()
+}
+
+/// The box of the text `text` drawn in `drawing`, by hand from its shape: from its baseline, its size above and 0.3 of it
+/// below, as wide as the drawing says.
+fn written(drawing: &Drawing, text: &str) -> egui::accesskit::Rect {
+    let mut found = drawing.groups.iter().flat_map(|group| &group.shapes).filter_map(|shape| match shape {
+        Shape::Text { x, y, size, width, runs, .. } if runs.iter().map(|run| run.text.as_str()).collect::<String>() == text => {
+            let (size, width) = (i64::from(*size), i64::from(*width));
+            let unit = |hundredths: i64| f64::from(hundredths as f32 / 100.0);
+            let below = f64::from(size as f32 / 100.0 * 0.3);
+            Some(egui::accesskit::Rect { x0: unit(*x), y0: unit(*y - size), x1: unit(*x + width), y1: unit(*y) + below })
+        }
+        _ => None,
+    });
+    let rect = found.next().unwrap_or_else(|| panic!("{text:?} is not drawn"));
+    assert!(found.next().is_none(), "{text:?} is drawn twice");
+    rect
+}
+
+/// An input of the function with a default says it, and the name of each terminal of the frame and each box of a value
+/// has a place under the element of its terminal (notation 2.6, #1530): a group with no name, which a screen reader
+/// passes over, that a program finds by its id. A pan or a zoom changes none of them (#651), and a double-click where a
+/// place shows opens what one on the drawing opens.
+#[test]
+fn the_names_and_the_boxes_of_values_have_places_under_their_terminals() {
+    let ctx = context();
+    ctx.enable_accesskit();
+    let drawing = drawing(DEFAULTS, &ViewState::default());
+    let mut canvas = Canvas::new();
+    canvas.set_drawing(drawing.clone(), false);
+    canvas.set_viewport(1.0, Vec2::ZERO);
+    let before = tree(&ctx, &mut canvas, 0.0);
+    canvas.set_viewport(0.75, Vec2::new(-20.0, -10.0));
+    let after = tree(&ctx, &mut canvas, 1.0);
+    let of_the_function = |name: &str| drawing.ports.iter().find(|port| port.placed.is_none() && port.caption == name).and_then(|port| port.constant);
+    // `limit` has no default: a `?` stands in its place, which a double-click fills.
+    let (default, required) = (of_the_function("voltage"), of_the_function("limit"));
+    let constant = drawing.ports.iter().find_map(|port| port.constant.filter(|_| port.placed.is_some()));
+    let area = |(x, y, width, height): labcraft_diagram::Area| {
+        let unit = |hundredths: i64| f64::from(hundredths as f32 / 100.0);
+        egui::accesskit::Rect { x0: unit(x), y0: unit(y), x1: unit(x + width), y1: unit(y + height) }
+    };
+    let (default, required) = (area(default.expect("the box of the default")), area(required.expect("the box of the `?`")));
+    let constant = area(constant.expect("the box of the constant"));
+    let want: [(&str, Vec<(&str, egui::accesskit::Rect)>); 4] = [
+        ("input voltage, f64[V], default 12 V", vec![("name", written(&drawing, "voltage")), ("value", default)]),
+        ("input limit, f64[V]", vec![("name", written(&drawing, "limit")), ("value", required)]),
+        ("output y, f64[V]", vec![("name", written(&drawing, "y"))]),
+        ("input b of a, f64[V], constant 1 V", vec![("value", constant)]),
+    ];
+    for (label, want) in want {
+        for update in [&before, &after] {
+            let parts = under(update, label);
+            let got: Vec<&str> = parts.iter().map(|(id, _)| id.as_str()).collect();
+            assert_eq!(got, want.iter().map(|&(id, _)| id).collect::<Vec<_>>(), "under {label:?}");
+            for ((id, node), (_, want)) in parts.iter().zip(&want) {
+                assert_eq!((node.role(), node.label(), node.transform()), (egui::accesskit::Role::Group, None, None), "{id} of {label:?}");
+                let got = node.bounds().expect("its bounds");
+                for (got, want) in [(got.x0, want.x0), (got.y0, want.y0), (got.x1, want.x1), (got.y1, want.y1)] {
+                    assert!((got - want).abs() < 1e-3, "{id} of {label:?}: {got} for {want}");
+                }
+            }
+        }
     }
 }

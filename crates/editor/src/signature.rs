@@ -380,21 +380,20 @@ fn label_under(drawing: &Drawing, unit: Pos2) -> Option<(usize, LabelPart, egui:
     if default.is_some() {
         return default;
     }
-    for (text, rect) in frame_texts(drawing).filter(|(_, rect)| rect.expand(2.0).contains(unit)) {
+    name_boxes(drawing).find(|(_, rect)| rect.expand(2.0).contains(unit)).map(|(port, rect)| (port, LabelPart::Name, rect))
+}
+
+/// The name of each terminal of the frame of the function, as drawn: the terminal by its index in [`Drawing::ports`], and
+/// the box of its text, in units. What a double-click renames, and what the tree of AccessKit places (notation 2.6).
+pub(crate) fn name_boxes(drawing: &Drawing) -> impl Iterator<Item = (usize, egui::Rect)> {
+    let point = |port: &Port| Pos2::new(port.x as f32, port.y as f32) / 100.0;
+    let terminals: Vec<(usize, &Port)> = drawing.ports.iter().enumerate().filter(|(_, port)| frame_terminal(port).is_some()).collect();
+    frame_texts(drawing).filter_map(move |(text, rect)| {
         // The terminal of that line: the nearest of the frame of the function.
         // An input and an output may share a row: the nearest on both axes.
-        let point = |port: &Port| Pos2::new(port.x as f32, port.y as f32) / 100.0;
-        let (index, port) = drawing
-            .ports
-            .iter()
-            .enumerate()
-            .filter(|(_, port)| frame_terminal(port).is_some())
-            .min_by(|(_, a), (_, b)| rect.distance_to_pos(point(a)).total_cmp(&rect.distance_to_pos(point(b))))?;
-        if is_on_row(rect, point(port)) && text == port.caption {
-            return Some((index, LabelPart::Name, rect));
-        }
-    }
-    None
+        let &(index, port) = terminals.iter().min_by(|(_, a), (_, b)| rect.distance_to_pos(point(a)).total_cmp(&rect.distance_to_pos(point(b))))?;
+        (is_on_row(rect, point(port)) && text == port.caption).then_some((index, rect))
+    })
 }
 
 /// The texts at the edges of the frame of the function, the names of its terminals among them, each with its box, in units.

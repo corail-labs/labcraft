@@ -380,7 +380,7 @@ pub(crate) fn units((x, y, width, height): Area) -> Rect {
 }
 
 /// The box of what `port` holds, a constant or a hole (`?`, notation 2.5), where the drawing puts it, moved by `offset`.
-fn box_of(port: &Port, offset: Vec2) -> Option<Rect> {
+pub(crate) fn box_of(port: &Port, offset: Vec2) -> Option<Rect> {
     port.constant.filter(|_| matches!(port.holds, Holds::Constant(_) | Holds::Hole | Holds::Missing)).map(|area| units(area).translate(offset))
 }
 

@@ -4817,7 +4817,8 @@ impl Canvas {
     }
 
     /// The canvas in the tree of AccessKit (notation 2.6): a list of what can be selected, each node and terminal of the
-    /// frame of the function an element with its name, selected or not. Built only while a reader of the tree asks.
+    /// frame of the function an element with its name, selected or not. Under the element of a terminal, the place of its
+    /// name and of the box of what it holds ([`Part`]). Built only while a reader of the tree asks.
     /// The elements are in the units of the drawing, under a container that carries the viewport as its transform, so
     /// that a pan or a zoom changes that container alone: the adapter of the platform compares the tree it is given with
     /// the one it holds, and thousands of elements moved at each frame of a motion cost it most of the frame (#651). The
@@ -4845,20 +4846,51 @@ impl Canvas {
             node.set_transform(egui::accesskit::Affine::new([scale, 0.0, 0.0, scale, to_window.x.into(), to_window.y.into()]));
             node.set_bounds(bounds(seen));
         });
-        let mut element = |salt: (&str, usize), area: Rect, name: String, selected: bool| {
-            let child = ui.new_child(egui::UiBuilder::new().id_salt(salt).max_rect(screen(area)).accessibility_parent(elements));
+        let mut child = |salt: (&str, usize), area: Rect, parent: egui::Id, set: &dyn Fn(&mut egui::accesskit::Node)| {
+            let child = ui.new_child(egui::UiBuilder::new().id_salt(salt).max_rect(screen(area)).accessibility_parent(parent));
             frame.ctx.accesskit_node_builder(child.unique_id(), |node| {
-                node.set_role(egui::accesskit::Role::ListBoxOption);
-                node.set_label(name);
-                node.set_selected(selected);
+                set(node);
                 node.set_bounds(bounds(area));
             });
+            child.unique_id()
         };
+        let mut element = |salt: (&str, usize), area: Rect, name: String, selected: bool| {
+            child(salt, area, elements, &|node| {
+                node.set_role(egui::accesskit::Role::ListBoxOption);
+                node.set_label(name.as_str());
+                node.set_selected(selected);
+            })
+        };
+        // The places under the elements of the terminals, each by its part, its port and the element of its terminal.
+        let mut parts = Vec::new();
+        let mut terminals = Vec::new();
         for (at, hint) in drawing.hints.iter().enumerate() {
             let Some(name) = &hint.selects else { continue };
-            let ty = hint.text.lines().next().and_then(|line| line.split_once(": ")).map(|(_, ty)| format!(", {ty}")).unwrap_or_default();
+            let mut label = name.clone();
+            if let Some((_, ty)) = hint.text.lines().next().and_then(|line| line.split_once(": ")) {
+                label.push_str(", ");
+                label.push_str(ty);
+            }
+            // An input of the function with a default says it, as its box beside it does; its tooltip does not hold it.
+            let default = signature::frame_default(drawing, name);
+            if !default.is_empty() {
+                label.push_str(", ");
+                label.push_str(&tf!("default {default}", default));
+            }
             let area = Rect::from_min_size(Pos2::new(hint.x as f32, hint.y as f32) / 100.0, Vec2::new(hint.width as f32, hint.height as f32) / 100.0);
-            element(("terminal", at), area, format!("{name}{ty}"), self.found.terminals.contains(&at));
+            terminals.push((name.as_str(), element(("terminal", at), area, label, self.found.terminals.contains(&at))));
+        }
+        let terminal_of = |at: usize| {
+            let name = signature::frame_terminal(drawing.ports.get(at)?)?;
+            terminals.iter().find(|(terminal, _)| *terminal == name).map(|&(_, id)| id)
+        };
+        for (at, area) in signature::name_boxes(drawing) {
+            parts.extend(terminal_of(at).map(|id| (Part::Name, at, area, id)));
+        }
+        // The box of the default of an input of the function, or the `?` in its place.
+        for (at, port) in drawing.ports.iter().enumerate().filter(|(_, port)| !port.input && signature::of_the_function(port)) {
+            let area = port.constant.map(fields::units);
+            parts.extend(area.zip(terminal_of(at)).map(|(area, id)| (Part::Value, at, area, id)));
         }
         for (at, placed) in drawing.placed.iter().enumerate() {
             if !self.grid.shown(at, &|within| frame.visible(within)) {
@@ -4879,12 +4911,24 @@ impl Canvas {
                 continue;
             };
             let node = drawing.placed.get(placed).map(|node| node.name.as_str()).filter(|name| !name.is_empty()).unwrap_or(tl!("its node"));
-            element(
+            let id = element(
                 ("port", at),
                 Rect::from_center_size(wiring::centre(port), Vec2::splat(8.0)),
                 describe_port(drawing, port, node),
                 self.port_focus == Some(at),
             );
+            parts.extend(fields::box_of(port, Vec2::ZERO).map(|area| (Part::Value, at, area, id)));
+        }
+        for (part, at, area, parent) in parts {
+            let (salt, author) = match part {
+                Part::Name => ("name", "name"),
+                Part::Value => ("value", "value"),
+            };
+            // A group with no name, which a screen reader passes over: a program finds it by its id, under its terminal.
+            child((salt, at), area, parent, &|node| {
+                node.set_role(egui::accesskit::Role::Group);
+                node.set_author_id(author);
+            });
         }
     }
 
@@ -4926,6 +4970,14 @@ fn describe_port(drawing: &Drawing, port: &labcraft_diagram::Port, node: &str) -
         name.push_str(&holds);
     }
     name
+}
+
+/// What has a place of its own in the tree of AccessKit under the element of its terminal (notation 2.6).
+enum Part {
+    /// The name of a terminal of the frame of the function.
+    Name,
+    /// The box of a default or of an inline constant, or the `?` of a hole.
+    Value,
 }
 
 /// Where the pointer is over the canvas, its scroll bars included.
