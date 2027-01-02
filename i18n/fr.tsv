@@ -1956,9 +1956,14 @@
 @msg	A function shipped with LabCraft or found with --lib-path keeps its own block	Une fonction fournie avec LabCraft ou trouvée avec --lib-path garde son propre bloc
 @msg	Add {n} holes	Ajouter {n} holes
 @msg	The commands of the block do not change an `extern` function yet: its sections are written in its file	Les commandes du bloc ne modifient pas encore une fonction `extern` : ses sections s’écrivent dans son fichier
+@msg	`{file}` cannot go there: `{there}` has its name already	`{file}` ne peut pas y aller : `{there}` porte déjà son nom
+@msg	`{file}` does not parse, and writes the name of what is moved: mend it first	`{file}` ne se lit pas, et écrit le nom de ce qui est déplacé : le corriger d’abord
+@msg	`{file}` does not parse, so what it names cannot follow	`{file}` ne se lit pas, donc ce qu’il nomme ne peut pas suivre
 @msg	`{file}` uses `{name}`, which stays in the root of the project: no library can use the root	`{file}` utilise `{name}`, qui reste à la racine du projet : aucune bibliothèque ne peut utiliser la racine
+@msg	`{file}` uses `{name}`, which stays in {place}, that nothing can use	`{file}` utilise `{name}`, qui reste dans {place}, que rien ne peut utiliser
 @msg	`{file}` uses `{name}`, which stays, and is private to {place}	`{file}` utilise `{name}`, qui reste et qui est privé dans {place}
 @msg	`{file}` uses `{name}`, which would go to the root of the project: no library can use the root	`{file}` utilise `{name}`, qui irait à la racine du projet : aucune bibliothèque ne peut utiliser la racine
+@msg	`{file}` uses `{name}`, which would go to {place}, that nothing can use	`{file}` utilise `{name}`, qui irait dans {place}, que rien ne peut utiliser
 @msg	`{file}` uses `{name}`, whose file does not parse	`{file}` utilise `{name}`, dont le fichier ne se lit pas
 @msg	`{first}` and 1 other file have changed since this run	`{first}` et 1 autre fichier ont changé depuis cette exécution
 @msg	`{first}` and {v1} other files have changed since this run	`{first}` et {v1} autres fichiers ont changé depuis cette exécution
@@ -1966,11 +1971,18 @@
 @msg	`{found}` where `{expected}` is expected	`{found}` là où `{expected}` est attendu
 @msg	`{given}` is a file, not the folder of a library	`{given}` est un fichier, pas le dossier d’une bibliothèque
 @msg	`{given}` is in the project: a folder of it is a library already, which a `use` finds with no entry	`{given}` est dans le projet : un de ses dossiers est déjà une bibliothèque, qu’un `use` trouve sans entrée
+@msg	`{manifest}` names `{name}` in its list `{key}`, which does not follow a move: take it out of the list first	`{manifest}` nomme `{name}` dans sa liste `{key}`, qui ne suit pas un déplacement : le retirer d’abord de la liste
 @msg	`{named}` is a structure: moving a structure into another frame is not done yet; move the nodes it holds	`{named}` est une structure : le déplacement d’une structure dans un autre frame n’est pas encore fait ; déplacer les nodes qu’elle contient
 @msg	`{name}` is in the `dependencies` of the project already: `Choose another folder` in its menu (`library.set_folder`) gives it another one	`{name}` est déjà dans les `dependencies` du projet : `Choisir un autre dossier` dans son menu (`library.set_folder`) lui en donne un autre
+@msg	`{name}` is not a name: a letter, then letters, digits and `_`, and no reserved word	`{name}` n’est pas un nom : une lettre, puis des lettres, des chiffres et `_`, et pas un mot réservé
 @msg	`{name}` is the name of a library of LabCraft, which this one would hide	`{name}` est le nom d’une bibliothèque de LabCraft, que celle-ci masquerait
+@msg	`{name}` is the name of a library of LabCraft: choose another name	`{name}` est le nom d’une bibliothèque de LabCraft : choisir un autre nom
+@msg	`{name}` is the name of a library of another folder, in the `dependencies` of `{file}`: choose another name	`{name}` est le nom d’une bibliothèque d’un autre dossier, dans les `dependencies` de `{file}` : choisir un autre nom
+@msg	`{name}` is the name of a library of another folder, which one of the project uses: choose another name	`{name}` est le nom d’une bibliothèque d’un autre dossier, qu’une bibliothèque du projet utilise : choisir un autre nom
+@msg	`{name}` would name another library in `{file}` than the one that it uses	`{name}` nommerait dans `{file}` une autre bibliothèque que celle qu’il utilise
 @msg	`{name}` would no longer be seen where it is read: another value hides it (R-3)	`{name}` ne serait plus visible là où il est lu : une autre valeur le masque (R-3)
 @msg	`{read}` cannot be seen from there: a value of the same name hides it (R-3)	`{read}` n’est pas visible de là : une valeur de même nom le masque (R-3)
+@msg	`{shown}` differs from `{twin}` of the same folder only by its case or its spelling, which `check` refuses (`LC2024`)	`{shown}` ne diffère de `{twin}`, du même dossier, que par la casse ou l’écriture, ce que `check` refuse (`LC2024`)
 @msg	`{v1}` already holds `{held}`: hold Alt to replace it	`{v1}` contient déjà `{held}` : maintenir Alt pour le remplacer
 @msg	`{v1}` binds `{read}` inside, which hides the value outside (R-3)	`{v1}` lie `{read}` à l’intérieur, ce qui masque la valeur extérieure (R-3)
 @msg	`{v1}` goes nowhere yet	`{v1}` ne va encore nulle part
@@ -1983,6 +1995,7 @@
 @msg	a `next`, a `collect`, a `last` or an `until` stays in its loop body (R-6)	un `next`, un `collect`, un `last` ou un `until` reste dans le corps de sa loop (R-6)
 @msg	a field goes to an input of a node or of a structure: `{v1}` takes a value itself (commands.md 6.7)	un champ va vers une entrée d’un node ou d’une structure : `{v1}` prend une valeur elle-même (commands.md 6.7)
 @msg	a field goes to an input of a node or of a structure: what reads `{name}` takes a value itself	un champ va vers une entrée d’un node ou d’une structure : ce qui lit `{name}` prend une valeur elle-même
+@msg	a file of the project uses a library `{name}` of a `--lib-path`, which this one would hide: choose another name	un fichier du projet utilise une bibliothèque `{name}` d’un `--lib-path`, que celle-ci masquerait : choisir un autre nom
 @msg	a function	une fonction
 @msg	a node	un node
 @msg	a notifier	un notifier
@@ -1996,6 +2009,7 @@
 @msg	an order wire (`after:`) would cross the edge of a structure, which it does not (R-17)	un order wire (`after:`) traverserait le bord d’une structure, ce qu’il ne fait pas (R-17)
 @msg	converted: {how}	converti : {how}
 @msg	default: {value}	par défaut : {value}
+@msg	in `{file}`, `{name}` would mean something else after the move: a name there hides it	dans `{file}`, `{name}` aurait un autre sens après le déplacement : un nom y masque celui-ci
 @msg	in that frame, the node moved would hide `{name}` from what reads it: rename one of them first	dans ce frame, le node déplacé masquerait `{name}` à ce qui le lit : en renommer un d’abord
 @msg	it would close a cycle: a value comes back only through a carry (spec 6.2)	cela fermerait un cycle : une valeur ne revient que par un carry (spec 6.2)
 @msg	its name is longer than the drawing shows, so no command names it: it takes no wire	son nom est plus long que ce que montre le dessin, donc aucune commande ne le nomme : pas de wire possible
@@ -2009,6 +2023,7 @@
 @msg	something that it uses has an error, which `Problems` lists	quelque chose qu’elle utilise a une erreur, que `Problèmes` liste
 @msg	the callee has no input of this name: it takes no wire and no other constant	la fonction appelée n’a pas d’entrée de ce nom : elle ne prend ni wire ni autre constante
 @msg	the constant is inside a structure that this input does not see: drop it on an input that sees it	la constante est dans une structure que cette entrée ne voit pas : la déposer sur une entrée qui la voit
+@msg	the folder `{folder}` exists already: choose another name	le dossier `{folder}` existe déjà : choisir un autre nom
 @msg	the folder holds no library: no function, no type and no manifest directly in it	le dossier ne contient pas de bibliothèque : ni fonction, ni type, ni manifeste directement dedans
 @msg	the library `{name}` holds the project itself: it can only be linked	la bibliothèque `{name}` contient le projet lui-même : elle peut seulement être liée
 @msg	the library there is `{v1}`, not `{name}`: `library.add` adds it	la bibliothèque qui s’y trouve est `{v1}`, pas `{name}` : `library.add` l’ajoute

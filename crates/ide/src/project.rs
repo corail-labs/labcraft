@@ -1064,7 +1064,8 @@ fn move_menu(ui: &mut egui::Ui, file: &str, view: &Published, new: &mut NewFunct
     let room = (ui.ctx().content_rect().height() / 2.0).min(crate::list::MOST);
     let font = egui::TextStyle::Button.resolve(ui.style());
     let wide = |name: &str| ui.painter().layout_no_wrap(name.to_owned(), font.clone(), egui::Color32::PLACEHOLDER).size().x;
-    let widest = places.iter().map(|(_, name)| wide(name)).fold(0.0, f32::max);
+    let names = places.iter().map(|(_, name)| *name).chain([crate::table::short("library.create")]);
+    let widest = names.map(wide).fold(0.0, f32::max);
     ui.set_width((widest.ceil() + 2.0 * ui.spacing().button_padding.x).min(MOVE_TO));
     egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
         for (folder, name) in places {

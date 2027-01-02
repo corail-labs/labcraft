@@ -141,9 +141,9 @@ pub(super) fn said(names: Value) -> Map<String, Value> {
 
 /// A name that a library of LabCraft has, or one of another folder that a manifest of the project names, is `name.taken`.
 pub(super) fn refuse_taken(session: &mut Session, name: &str, parameter: &str) -> Result<(), CommandError> {
-    let taken = |what: String| Err(CommandError::of("name.taken", parameter, format!("`{name}` is the name of {what}: choose another name")));
+    let taken = |why: String| Err(CommandError::of("name.taken", parameter, why));
     if super::linking::of_labcraft(session, name) {
-        return Err(CommandError::of("name.taken", parameter, of_labcraft(name)));
+        return taken(of_labcraft(name));
     }
     // The entries of every manifest of the project, those that lead nowhere too, and what the libraries of other folders bring.
     let root = session.root.clone();
@@ -153,13 +153,13 @@ pub(super) fn refuse_taken(session: &mut Session, name: &str, parameter: &str) -
         let says = read.and_then(|text| Says::read(&text).ok());
         if says.is_some_and(|(says, _)| says.dependencies.iter().any(|entry| entry.name == name)) {
             let shown = labcraft_check::manifest::shown(&folder.strip_prefix(&root).map(crate::walk::slashed).unwrap_or_default());
-            return taken(format!("a library of another folder, in the `dependencies` of `{shown}`"));
+            return taken(format!("`{name}` is the name of a library of another folder, in the `dependencies` of `{shown}`: choose another name"));
         }
     }
     session.checked(&root)?;
     let linked = |library: &DeclaredLibrary| library.linked.is_some() && library.called.split('.').next() == Some(name);
     if checked_of(session)?.is_some_and(|(checked, _)| checked.libraries.iter().any(linked)) {
-        return taken("a library of another folder, which one of the project uses".to_owned());
+        return taken(format!("`{name}` is the name of a library of another folder, which one of the project uses: choose another name"));
     }
     Ok(())
 }

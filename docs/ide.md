@@ -320,7 +320,7 @@ the background and on the panels, in each look and theme. The close button of th
 
 **The language of the window.** English or French, by the setting `Language`: `Auto`, the default, takes that of the system when the window
 speaks it, else English. A change applies at once, in every window, and a language is listed by its own name. What is code stays as it is in every language: the names
-of the project, the keywords, the ids of the commands and the codes; so do the messages of the diagnostics and what a command answers, in English, but for what stops the move of a function to a library. French keeps
+of the project, the keywords, the ids of the commands and the codes; so do the messages of the diagnostics and what a command answers, in English, but for what stops the move of a function to a library and what a new library cannot be named. French keeps
 the words of the language in English (`node`, `wire`, `loop`, `carry`) and translates the words that every software has (`file`, `value`, `search`).
 
 **The `Settings` dialog**, opened by the gear of the top bar, `File > Settings` and the start page, is modal over the

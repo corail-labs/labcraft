@@ -343,6 +343,52 @@ fn a_name_that_a_value_has_is_refused_under_the_field() {
     assert!(there(&harness, "/p/limits/within.lcf"));
 }
 
+/// In French, each entry of the submenu is on one line, and what stops a move is in French too: in the status bar, and under the field.
+#[test]
+fn a_move_speaks_french() {
+    let files = [BENCH.as_slice(), &[("/p/meas/within.lcf", WITHIN)]].concat();
+    let mut harness = harness(fake_with(&files));
+    // This thread alone.
+    kit_i18n::set_language(kit_i18n::from_code("fr").unwrap());
+    steps(&mut harness, 4);
+    let open = |harness: &mut Harness<'_, State>| {
+        let at = line(harness, "within").unwrap().left_center() + egui::vec2(60.0, 0.0);
+        right_click(harness, at);
+        choose_entry(harness, "Déplacer vers");
+    };
+    let new_libraries = |harness: &Harness<'_, State>| {
+        let mut found: Vec<_> = harness.query_all_by_role_and_label(Role::Button, "Nouvelle bibliothèque…").map(|node| node.rect()).collect();
+        found.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        found
+    };
+    open(&mut harness);
+    shot(&mut harness, "move_menu_french");
+    let found = new_libraries(&harness);
+    let [of_line, of_submenu] = found.as_slice() else { panic!("{found:?}") };
+    assert!((of_line.height() - of_submenu.height()).abs() < 0.5, "{found:?}");
+    choose_entry(&mut harness, "meas");
+    settle(&mut harness);
+    let why = "Déplacer `within` : `within.lcf` ne peut pas y aller : `meas/within.lcf` porte déjà son nom";
+    assert!(shows(&harness, why), "{:?}", texts(&harness));
+    open(&mut harness);
+    let at = new_libraries(&harness).last().unwrap().center();
+    click_at(&mut harness, at, Modifiers::NONE);
+    steps(&mut harness, 5);
+    for (name, why) in [
+        ("meas", "le dossier `meas` existe déjà : choisir un autre nom"),
+        ("core", "`core` est le nom d’une bibliothèque de LabCraft : choisir un autre nom"),
+        ("a b", "`a b` n’est pas un nom : une lettre, puis des lettres, des chiffres et `_`, et pas un mot réservé"),
+    ] {
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        steps(&mut harness, 1);
+        type_name(&mut harness, name);
+        steps(&mut harness, 3);
+        assert!(shows(&harness, why), "{name}: {:?}", texts(&harness));
+    }
+    kit_i18n::set_language(kit_i18n::Lang::EN);
+    assert_eq!(of(&harness, &files), before(&files));
+}
+
 /// Scenario 3, point 4: a private function that stays; moved too, it arrives public, which is said.
 #[test]
 fn a_private_function_arrives_public_and_is_said() {

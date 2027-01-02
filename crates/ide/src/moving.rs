@@ -128,7 +128,7 @@ impl Moving {
             ui.set_width(room.x);
             cancel = dialog::title(ui, &title, &mut self.place);
             dialog::gap(ui, dialog::GROUP);
-            ui.label(question.why.to_string());
+            ui.label(format!("{}.", question.why));
             dialog::gap(ui, dialog::GROUP);
             let needs = &question.needs;
             ui.label(counts!(needs.len(), "{names} has to move too.", "{n} more have to move too: {names}.", names = names(needs)).to_string());
