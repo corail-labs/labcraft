@@ -428,6 +428,9 @@ fn offer(window: usize, entry: &Entry, elsewhere: &Elsewhere, deadline: Instant,
         Err(NotAttached::NoWindow) => Event::NoWindow(window),
         Err(NotAttached::Refused(why)) => Event::Left(Some(format!("the window of LabCraft that shows `{shown}` was not asked: {why}"))),
         Ok(mut stream) => {
+            // Safe today because `elsewhere::serve` runs only under `labcraft-cli mcp`, which starts no process while
+            // this clone is open (`whoami`/`icacls` in `attach::user_only` are window-only). If `mcp` ever spawns a
+            // process here, replace `try_clone` with a shared `Arc<TcpStream>` like `libs/net/src/real.rs` (#676, #687).
             if let Ok(clone) = stream.try_clone() {
                 let _ = told.send(Event::Asking(window, clone));
             }
