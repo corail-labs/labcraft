@@ -40,6 +40,8 @@ pub struct OperatorWindow {
     stale: Option<String>,
     /// The count of the calls that brought it to the front, as the session published it last.
     pub raised: u64,
+    /// How many of the renames of this opening (`engine::view::Operator::renamed`) the values followed.
+    followed: usize,
     /// What the panel draws, with the state of a gesture in progress.
     pub pane: labcraft_panel::Panel,
     /// Why the last value set was refused: the bar says it until the operator changes a value or a run starts (ide.md 9).
@@ -175,6 +177,25 @@ impl OperatorWindow {
                 self.given.insert(element.name.clone(), value.clone());
             }
         }
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    /// What was set and given follows the elements renamed since the last frame, one after the other: an element
+    /// that takes a name left free does not take the value of the one that had it.
+    pub fn follow_renames(&mut self, renamed: &[(String, String)]) {
+        let new = renamed.get(self.followed..).unwrap_or_default();
+        if new.is_empty() {
+            return;
+        }
+        for (from, to) in new {
+            for values in [&mut self.set, &mut self.given] {
+                match values.remove(from) {
+                    Some(value) => values.insert(to.clone(), value),
+                    None => values.remove(to),
+                };
+            }
+        }
+        self.followed = renamed.len();
         self.revision = self.revision.wrapping_add(1);
     }
 

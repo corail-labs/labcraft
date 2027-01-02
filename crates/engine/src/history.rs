@@ -90,6 +90,8 @@ pub struct Step {
     /// The functions and the types renamed or moved by this step (`function.rename`, `type.rename`, `library.move`): what the
     /// tabs and the windows follow when it is undone or done again.
     pub renamed: Vec<Renamed>,
+    /// The elements of panels that the step renamed, in their order.
+    pub elements: Vec<ElementRenamed>,
     /// What the step did to a folder (`library.create`, `library.rename`, `library.move` into a library that it makes).
     pub folder: Option<FolderChange>,
 }
@@ -101,6 +103,14 @@ pub struct Renamed {
     pub from_name: String,
     pub to_file: String,
     pub to_name: String,
+}
+
+/// An element of the panel of the function of `file` renamed (`panel.rename`, `signature.rename`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ElementRenamed {
+    pub file: String,
+    pub from: String,
+    pub to: String,
 }
 
 /// What the history keeps of these changes, in bytes, of its [`MAX_BYTES`].
@@ -135,6 +145,13 @@ impl History {
         }
     }
 
+    /// The step just recorded renamed these elements of panels.
+    pub fn mark_elements(&mut self, number: u64, elements: Vec<ElementRenamed>) {
+        if let Some(step) = self.done.last_mut().filter(|step| step.number == number) {
+            step.elements = elements;
+        }
+    }
+
     /// The step just recorded made or renamed a folder.
     pub fn mark_folder(&mut self, number: u64, folder: FolderChange) {
         if let Some(step) = self.done.last_mut().filter(|step| step.number == number) {
@@ -146,7 +163,7 @@ impl History {
     pub fn record(&mut self, author: Author, label: String, time_ns: i64, changes: Vec<Change>) -> u64 {
         self.undone.clear();
         self.last += 1;
-        self.done.push(Step { number: self.last, author, label, time_ns, changes, renamed: Vec::new(), folder: None });
+        self.done.push(Step { number: self.last, author, label, time_ns, changes, renamed: Vec::new(), elements: Vec::new(), folder: None });
         self.trim();
         self.last
     }

@@ -1583,6 +1583,8 @@ struct Texts {
     judged: Option<Judged>,
     /// The last drawings that the commands asked for.
     drawn: Drawings,
+    /// The elements of panels renamed, in their order.
+    renamed: Vec<crate::history::ElementRenamed>,
 }
 
 impl Texts {
@@ -1761,6 +1763,12 @@ fn apply_one(session: &mut Session, id: &str, params: &Params, texts: &mut Texts
         } else if let Some(other) = others.iter().find(|other| other.shown == *shown) {
             texts.files.insert(other.path.clone(), (other.shown.clone(), other.bytes.clone(), text.clone()));
         }
+    }
+    // An input or an output and the element that shows it have one name (spec 10, rule 1).
+    if let Op::PanelRename { element: from, name, .. } | Op::SignatureRename { terminal: Terminal::Input(from) | Terminal::Output(from), name, .. } =
+        &op
+    {
+        texts.renamed.push(crate::history::ElementRenamed { file: target.shown.clone(), from: from.clone(), to: name.clone() });
     }
     Ok(edited)
 }
@@ -2098,6 +2106,12 @@ fn finish(
     }
     write_changes(session, &changes, false)?;
     let step = record(session, author, label, changes.clone());
+    for renamed in &texts.renamed {
+        session.view.element_renamed(&renamed.file, &renamed.from, &renamed.to);
+    }
+    if let Some(number) = step {
+        session.history.mark_elements(number, texts.renamed);
+    }
     result(session, step, &changes, false, before, extra)
 }
 
@@ -2631,6 +2645,9 @@ pub(crate) fn undo(session: &mut Session, author: &Author, params: &Params) -> R
     for renamed in &step.renamed {
         session.view.declaration_renamed(&renamed.to_file, &renamed.from_name, &renamed.from_file);
     }
+    for renamed in step.elements.iter().rev() {
+        session.view.element_renamed(&renamed.file, &renamed.to, &renamed.from);
+    }
     session.history.undo(author.clone());
     let mut extra = Map::new();
     extra.insert("author".to_owned(), json!(step.author.name()));
@@ -2663,6 +2680,9 @@ pub(crate) fn redo(session: &mut Session, author: &Author) -> Result<Value, Comm
     folders::redo(session, &step)?;
     for renamed in &step.renamed {
         session.view.declaration_renamed(&renamed.from_file, &renamed.to_name, &renamed.to_file);
+    }
+    for renamed in &step.elements {
+        session.view.element_renamed(&renamed.file, &renamed.from, &renamed.to);
     }
     session.history.redo();
     let mut extra = Map::new();

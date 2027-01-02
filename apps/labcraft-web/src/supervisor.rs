@@ -620,6 +620,7 @@ impl Supervisor {
                     self.published.operator.as_ref().filter(|kept| kept.generation == operator.generation).and_then(|kept| kept.panel.clone())
                 },
                 generation: operator.generation,
+                renamed: operator.renamed.clone(),
                 raised: operator.raised,
             }),
         });

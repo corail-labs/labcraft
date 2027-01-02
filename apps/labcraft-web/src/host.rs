@@ -291,6 +291,7 @@ fn seen(view: &Published, operator_sent: &mut Option<u64>) -> Seen {
                 panel: if with_panel { operator.panel.as_deref().map(<[_]>::to_vec) } else { None },
                 with_panel,
                 generation: operator.generation,
+                renamed: operator.renamed.clone(),
                 raised: operator.raised,
             }
         }),

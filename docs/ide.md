@@ -1422,7 +1422,8 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   would refuse, a unit of another dimension, is kept as typed and refused at `Run` (section 3, #610). One operator window
   per project; closing it closes no tab and stops no run. On the web, it is a floating panel, with `Run` greyed.
   The values the operator sets are the window's, never written to the file; a rename of the function keeps them, and
-  leaves the window where it is:
+  leaves the window where it is; a value follows its control through a rename, its undo and its redo, and a
+  control that takes a name left free starts with its own value:
   before a run a `numeric`, a `text_box`, a `switch` or a `dropdown` is set, and a `button` is operated only while a run
   goes; `Run` gives `run.start` the values of the controls as the window shows them, `panel` (commands.md 6.4), and the
   session splits them: a control that is an input gives its argument, another one set away from its starting value is set

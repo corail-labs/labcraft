@@ -278,6 +278,9 @@ pub struct Operator {
     pub panel: Option<Arc<[labcraft_diagram::panel::Element]>>,
     /// Changes with each panel worked out, counted as `drawing_generation` is.
     pub generation: u64,
+    /// The elements renamed since this opening, each from its name to the new one, in their order, undo and
+    /// redo included: what the operator set follows them. It changes with `panel`.
+    pub renamed: Vec<(String, String)>,
     /// Counts the calls of `view.operator_window` on the window already open: each brings it to the front.
     pub raised: u64,
 }
@@ -423,6 +426,8 @@ pub struct View {
     /// The window of the project, and the detached ones in their order.
     main: Window,
     detached: Vec<Window>,
+    /// The elements of the operator window renamed since its panel was worked out: published with the next one.
+    operator_renamed: Vec<(String, String)>,
     /// What is shown now, the one state of the view (architecture 12.5), but for the windows: the snapshot takes them
     /// from `main` and `detached`.
     now: Published,
@@ -738,6 +743,16 @@ impl View {
             self.type_renamed(file, new_file);
         } else {
             self.function_renamed(file, name, new_file);
+        }
+    }
+
+    /// The element `from` of the panel of the function of `file` is `to` (`panel.rename`, `signature.rename`,
+    /// their undo and redo): the operator window follows it with its next panel.
+    pub(crate) fn element_renamed(&mut self, file: &str, from: &str, to: &str) {
+        if let Some(operator) = &self.now.operator
+            && file_for(&self.now.functions, &operator.function) == Some(file)
+        {
+            self.operator_renamed.push((from.to_owned(), to.to_owned()));
         }
     }
 
@@ -1636,8 +1651,10 @@ pub(crate) fn refresh_operator(view: &mut View) {
     }
     let panel = operator_panel(view, &function);
     let generation = view.count();
+    let renamed = std::mem::take(&mut view.operator_renamed);
     if let Some(operator) = &mut view.now.operator {
         operator.panel = panel;
+        operator.renamed.extend(renamed);
         operator.generation = generation;
     }
 }
@@ -1645,7 +1662,8 @@ pub(crate) fn refresh_operator(view: &mut View) {
 /// Opens the operator window on `function`, a function of the folder, with its panel.
 pub(crate) fn open_operator(view: &mut View, function: String) {
     let opened = view.count();
-    view.now.operator = Some(Operator { function, opened, panel: None, generation: 0, raised: 0 });
+    view.operator_renamed.clear();
+    view.now.operator = Some(Operator { function, opened, panel: None, generation: 0, renamed: Vec::new(), raised: 0 });
     refresh_operator(view);
 }
 

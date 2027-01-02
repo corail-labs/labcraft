@@ -3355,6 +3355,7 @@ impl Ide {
         let raised = self.operator.raised != published.raised;
         let fresh = self.operator.follow(published.opened, &published.function) || !self.operator.open || raised;
         self.operator.raised = published.raised;
+        self.operator.follow_renames(&published.renamed);
         let title = tf!("{function}: operator", function = published.function);
         let system = WindowHost::of(&ctx);
         let close;

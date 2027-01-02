@@ -155,6 +155,7 @@ pub struct SeenOperator {
     /// Whether `panel` is given.
     pub with_panel: bool,
     pub generation: u64,
+    pub renamed: Vec<(String, String)>,
     pub raised: u64,
 }
 

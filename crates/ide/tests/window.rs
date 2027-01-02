@@ -5279,6 +5279,116 @@ fn another_project_forgets_what_the_operator_set() {
     assert!(harness.query_by_label_contains("Run: set `volts` first").is_some());
 }
 
+/// The operator window of `soak`, with `volts` set to 2 and `gain` at its default; the values
+/// of the two as they are spoken.
+fn soak_with_volts_set(fake: Fake) -> (Harness<'static, State>, Option<String>, Option<String>) {
+    let mut harness = harness_with(fake, Prefs::default());
+    edit(&mut harness, "view.operator_window", json!({ "function": "soak" }));
+    type_into(&mut harness, "volts", "2");
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 2);
+    let (set, default) = (spoken(&harness, "volts"), spoken(&harness, "gain"));
+    assert!(set.is_some() && default.is_some() && set != default, "{set:?} {default:?}");
+    (harness, set, default)
+}
+
+/// A command, then the check of what it wrote, then the frames that show it.
+fn edit(harness: &mut Harness<'_, State>, id: &str, params: Value) {
+    harness.state().host.session.borrow_mut().execute(id, &params).unwrap();
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(harness, 6);
+}
+
+/// #1523, ide.md 9: what the operator set follows its control through a rename, by the panel or
+/// by the signature, its undo and its redo; a control that takes the name left free has its own
+/// value, and `Run` gives each its own.
+#[test]
+fn what_the_operator_set_follows_its_control_through_a_rename() {
+    for (id, params) in [
+        ("panel.rename", json!({ "file": "soak.lcf", "element": "volts", "name": "bias" })),
+        ("signature.rename", json!({ "file": "soak.lcf", "terminal": "input volts", "name": "bias" })),
+    ] {
+        let (mut harness, set, default) = soak_with_volts_set(fake_with(&[("/p/soak.lcf", SOAK)]));
+        edit(&mut harness, id, params);
+        assert_eq!(spoken(&harness, "bias"), set, "{id}: the value follows");
+        let taken = json!({ "file": "soak.lcf", "element": "gain", "name": "volts" });
+        edit(&mut harness, "panel.rename", taken);
+        assert_eq!(spoken(&harness, "volts"), default, "{id}: `gain` keeps its own value");
+        edit(&mut harness, "history.undo", json!({}));
+        edit(&mut harness, "history.undo", json!({}));
+        assert_eq!(spoken(&harness, "volts"), set, "{id}: undone");
+        assert_eq!(spoken(&harness, "gain"), default, "{id}: undone");
+        edit(&mut harness, "history.redo", json!({}));
+        edit(&mut harness, "history.redo", json!({}));
+        assert_eq!(spoken(&harness, "bias"), set, "{id}: redone");
+        assert_eq!(spoken(&harness, "volts"), default, "{id}: redone");
+        harness.state().host.sent.borrow_mut().clear();
+        harness.get_by_label("Run soak").click();
+        steps(&mut harness, 3);
+        let start = last_start(&harness);
+        assert_eq!(start["panel"]["bias"], json!(2), "{id}: {start}");
+        assert_ne!(start["panel"]["volts"], json!(2), "{id}: {start}");
+    }
+}
+
+/// #1523: two controls that swap their names before the window draws again, by commands one
+/// after the other or in one batch, swap no value.
+#[test]
+fn controls_that_swap_their_names_keep_their_values() {
+    let renames = [("volts", "spare"), ("gain", "volts"), ("spare", "gain")]
+        .map(|(from, to)| json!({ "id": "panel.rename", "params": { "file": "soak.lcf", "element": from, "name": to } }));
+    for batch in [false, true] {
+        let (mut harness, set, default) = soak_with_volts_set(fake_with(&[("/p/soak.lcf", SOAK)]));
+        if batch {
+            edit(&mut harness, "commands.batch", json!({ "commands": renames }));
+        } else {
+            for rename in &renames {
+                let mut session = harness.state().host.session.borrow_mut();
+                session.execute("panel.rename", &rename["params"]).unwrap();
+            }
+            harness.state().host.session.borrow_mut().files_changed();
+            steps(&mut harness, 6);
+        }
+        assert_eq!(spoken(&harness, "gain"), set, "batch {batch}");
+        assert_eq!(spoken(&harness, "volts"), default, "batch {batch}");
+        for _ in 0..if batch { 1 } else { 3 } {
+            edit(&mut harness, "history.undo", json!({}));
+        }
+        assert_eq!(spoken(&harness, "volts"), set, "batch {batch}: undone");
+        assert_eq!(spoken(&harness, "gain"), default, "batch {batch}: undone");
+    }
+}
+
+/// #1523: what was set while a run went follows its control too, once the run has ended.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn what_was_set_in_a_run_follows_its_control_through_a_rename() {
+    let fake = fake_on(&[("/p/soak.lcf", SOAK)], Arc::new(Real(std::time::Instant::now())));
+    let (mut harness, _, default) = soak_with_volts_set(fake);
+    harness.get_by_label("Run soak").click();
+    steps(&mut harness, 6);
+    harness.get_by_label("gain").focus();
+    steps(&mut harness, 2);
+    harness.key_press(Key::End);
+    for _ in 0..6 {
+        harness.key_press(Key::Backspace);
+    }
+    harness.get_by_label("gain").type_text("5");
+    harness.key_press(Key::Enter);
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(&mut harness, 1);
+    }
+    harness.get_by_label("stop").click();
+    steps(&mut harness, 2);
+    assert_eq!(ended(&mut harness).as_deref(), Some("ok"));
+    steps(&mut harness, 6);
+    let set = spoken(&harness, "gain");
+    assert!(set.is_some() && set != default, "{set:?}");
+    edit(&mut harness, "panel.rename", json!({ "file": "soak.lcf", "element": "gain", "name": "slope" }));
+    assert_eq!(spoken(&harness, "slope"), set);
+}
+
 /// Scenario 1 of 0.6.0 and ide.md 9: the operator window opens with the project that names it; `Run` waits for the input with
 /// no default; its control gives the argument, and the run goes in real time; Stop ends it `ok`; `Run` again runs with the
 /// same settings; `Abort` ends a run `aborted`. Closing the window asks the session, and closes no tab.
