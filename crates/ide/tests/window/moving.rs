@@ -182,7 +182,11 @@ fn a_folded_library_opens_on_what_arrives() {
     choose_entry(&mut harness, "The root of the project");
     settle(&mut harness);
     assert_eq!((text_of(&harness, "/p/Range.lct"), there(&harness, "/p/meas/Range.lct")), (ty.to_owned(), false));
-    assert!(announced(&harness).contains(&"Moved type `Range` to the root of the project. Ctrl+Z puts it back".to_owned()), "{:?}", announced(&harness));
+    assert!(
+        announced(&harness).contains(&"Moved type `Range` to the root of the project. Ctrl+Z puts it back".to_owned()),
+        "{:?}",
+        announced(&harness)
+    );
     assert_eq!(keyed(&harness).as_deref(), Some("type Range"));
 }
 
@@ -212,7 +216,10 @@ fn what_would_stay_behind_is_named_and_goes_too() {
         click(&mut harness, "Move both");
         settle(&mut harness);
         assert!(!is_open(&harness));
-        assert_eq!((text_of(&harness, "/p/meas/read_volts.lcf"), text_of(&harness, "/p/meas/to_volts.lcf")), (READ_VOLTS.to_owned(), TO_VOLTS.to_owned()));
+        assert_eq!(
+            (text_of(&harness, "/p/meas/read_volts.lcf"), text_of(&harness, "/p/meas/to_volts.lcf")),
+            (READ_VOLTS.to_owned(), TO_VOLTS.to_owned())
+        );
         let said = "Moved `read_volts` and `to_volts` to `meas`. Ctrl+Z puts it back".to_owned();
         assert!(announced(&harness).contains(&said), "{:?}", announced(&harness));
         assert_eq!(keyed(&harness).as_deref(), Some("read_volts"));
@@ -429,34 +436,52 @@ fn another_project_forgets_what_was_asked_of_the_one_before() {
     assert!(!is_open(&harness) && !shows(&harness, "has to move too"));
 }
 
-/// Asked again before the answer, it goes once; the field of a new library does not wait for an answer that is not its own.
+/// Two moves refused before the first answer: a question for each, one at a time.
 #[test]
-fn a_move_asked_twice_goes_once() {
+fn two_questions_come_one_after_the_other() {
     let mut harness = bench();
     hold(&harness, true);
-    for again in [false, true] {
-        move_to(&mut harness, "read_volts");
-        if again {
-            choose_new_library(&mut harness);
-            type_name(&mut harness, "limits");
-            press(&mut harness, Key::Enter);
-            assert!(!shows(&harness, "goes there"), "the field is closed");
-        } else {
-            choose_entry(&mut harness, "meas");
-        }
-        assert_eq!(sent(&harness, "library.move"), 1);
-    }
+    move_to(&mut harness, "read_volts");
+    choose_entry(&mut harness, "meas");
+    move_to(&mut harness, "read_volts");
+    choose_new_library(&mut harness);
+    type_name(&mut harness, "limits");
+    press(&mut harness, Key::Enter);
     harness.state().host.release();
     hold(&harness, false);
     steps(&mut harness, 4);
-    assert!(shows(&harness, "Move to meas") && !there(&harness, "/p/limits/labcraft.toml"));
+    assert!(shows(&harness, "Move to meas") && !shows(&harness, "goes there"), "{:?}", texts(&harness));
+    click(&mut harness, "Cancel");
+    assert!(shows(&harness, "Move to limits") && !shows(&harness, "Move to meas"), "{:?}", texts(&harness));
+    press(&mut harness, Key::Enter);
+    settle(&mut harness);
+    assert!(!is_open(&harness) && there(&harness, "/p/limits/to_volts.lcf"));
+    assert_eq!(keyed(&harness).as_deref(), Some("read_volts"));
+}
+
+/// A file that the dialog adds does not read: the status bar names it, and nothing is sent.
+#[test]
+fn a_file_added_that_does_not_read_is_named() {
+    let mut harness = bench();
+    execute(&mut harness, "view.show_function", &json!({ "function": "to_volts" }));
+    super::locked::types_what_does_not_parse(&mut harness, "to_volts");
+    move_to(&mut harness, "read_volts");
+    choose_entry(&mut harness, "meas");
+    click(&mut harness, "Move both");
+    assert!(announced(&harness).iter().any(|said| said.starts_with("to_volts.lcf: ")), "{:?}", announced(&harness));
+    assert_eq!(sent(&harness, "library.move"), 1);
+    assert_eq!(of(&harness, &BENCH), before(&BENCH));
 }
 
 /// Forty libraries in a small window: the list scrolls, and `New library…` stays in sight.
 #[test]
 fn a_long_list_of_libraries_scrolls() {
     let many: Vec<String> = (10..50).map(|at| format!("/p/library_{at}/labcraft.toml")).collect();
-    let files: Vec<(&str, &str)> = many.iter().map(|path| (path.as_str(), "version = \"0.1.0\"\n")).chain([("/p/library_10/a.lcf", "labcraft 1\n\nfn a(x: f64) -> (y: f64) {\n    y = x\n}\n")]).collect();
+    let files: Vec<(&str, &str)> = many
+        .iter()
+        .map(|path| (path.as_str(), "version = \"0.1.0\"\n"))
+        .chain([("/p/library_10/a.lcf", "labcraft 1\n\nfn a(x: f64) -> (y: f64) {\n    y = x\n}\n")])
+        .collect();
     let mut harness = harness(fake_with(&files));
     harness.set_size(egui::vec2(640.0, 400.0));
     run_in_palette(&mut harness, "view.toggle_panel {\"panel\": \"project\", \"on\": true}");

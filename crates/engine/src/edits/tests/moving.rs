@@ -564,6 +564,14 @@ fn a_library_that_cannot_be_made_or_filled_leaves_nothing() {
         refused_with(&mut session, &memory, "library.move", json!({ "files": ["within.lcf"], "folder": "limits", "create": true }), "name.taken");
     assert!(error.message.contains("`check_charger.lcf`") && error.message.contains("`limits`"), "{}", error.message);
     assert_eq!(error.parameter.as_deref(), Some("folder"), "another name for the library mends it");
+    // The name of the library that the file leaves, and has to use from there: no other name for the new one would do.
+    let reads = READ_VOLTS.replace("(raw", "(meas");
+    let (mut session, memory) =
+        project(&[("meas/labcraft.toml", MANIFEST), ("meas/read_volts.lcf", reads.as_str()), ("meas/to_volts.lcf", TO_VOLTS)]);
+    let params = json!({ "files": ["meas/read_volts.lcf"], "folder": "limits", "create": true });
+    let error = refused_with(&mut session, &memory, "library.move", params, "name.taken");
+    assert!(error.message.contains("`meas`"), "{}", error.message);
+    assert_eq!(error.parameter.as_deref(), Some("files"));
 }
 
 // What is open, and what the system refuses.

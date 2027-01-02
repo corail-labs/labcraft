@@ -90,7 +90,7 @@ pub struct Step {
     /// The functions and the types renamed or moved by this step (`function.rename`, `type.rename`, `library.move`): what the
     /// tabs and the windows follow when it is undone or done again.
     pub renamed: Vec<Renamed>,
-    /// What the step did to a folder (`library.create`, `library.rename`).
+    /// What the step did to a folder (`library.create`, `library.rename`, `library.move` into a library that it makes).
     pub folder: Option<FolderChange>,
 }
 

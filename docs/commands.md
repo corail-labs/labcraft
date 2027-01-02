@@ -69,7 +69,7 @@ name, `a.b_c` and `a_b.c` ([mcp.md](mcp.md), section 2).
   as `no-instrument.toml` may be, is one. The name `labcraft.toml` is refused whatever it holds, since it
   names the manifest of a library. So `Cargo.toml`, `pyproject.toml` and the manifests of the shipped
   libraries are out of reach, and so is a user library's manifest. The commands
-  of a library write it, each its part: `library.create`, `library.set_manifest`, `library.set_private`, `library.rename`,
+  of a library write it, each its part: `library.create`, `library.move` for the library that it makes, `library.set_manifest`, `library.set_private`, `library.rename`,
   `library.set_mask`, and those of its table `dependencies`, `library.add`, `library.copy_into_project`, `library.set_folder` and
   `library.unlink` (6.7). `function.rename`, `type.rename`, `file.delete` and `library.move` keep its list `private` right (6.2, 6.7).
 - **On every system**, these are refused before any call to the file system, as SolidCraft does on Windows, then

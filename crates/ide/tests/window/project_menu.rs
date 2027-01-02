@@ -39,7 +39,8 @@ pub(super) fn open_menu(harness: &mut Harness<'_, State>, name: &str) {
 
 /// The entries of the menu open, from the top: the name with its key, and whether it can be chosen.
 fn entries(harness: &Harness<'_, State>) -> Vec<(String, bool)> {
-    const NAMES: [&str; 11] = ["Run", "Open", "Rename…", "Move to", "Delete", "New function…", "New type", "Open in a window", "Dock", "Find every use", "Help"];
+    const NAMES: [&str; 11] =
+        ["Run", "Open", "Rename…", "Move to", "Delete", "New function…", "New type", "Open in a window", "Dock", "Find every use", "Help"];
     let last = harness.query_all_by_label("New type").last().map(|node| node.rect()).expect("no menu is open");
     let mut found: Vec<(f32, String, bool)> = harness
         .query_all_by_role(Role::Button)

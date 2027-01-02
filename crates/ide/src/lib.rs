@@ -4919,17 +4919,15 @@ impl Ide {
     /// `Move to ▸` of a line of `Project`, the field of its `New library…`, or its dialog.
     fn ask_move_to(&mut self, asked: moving::Move, host: Option<&dyn Host>, view: &Published) {
         let in_field = self.new_function.waits_for(&asked);
-        let why = match host {
-            None => says!("open a project first"),
-            Some(host) => match asked.files.iter().find_map(|file| self.diagram_locked(view, file, false)) {
-                None => {
-                    if !self.moving.send(host, asked) && in_field {
-                        self.new_function.close();
-                    }
-                    return;
-                }
-                Some(why) => why,
-            },
+        // The file is named: the dialog adds some that the user did not choose.
+        let locked = |file: &String| self.diagram_locked(view, file, false).map(|why| says!("{file}: {why}", file, why));
+        let why = match (host, asked.files.iter().find_map(locked)) {
+            (None, _) => says!("open a project first"),
+            (_, Some(why)) => why,
+            (Some(host), None) => {
+                self.moving.send(host, asked);
+                return;
+            }
         };
         if in_field {
             self.new_function.refused(why);

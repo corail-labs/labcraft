@@ -95,8 +95,7 @@ pub(crate) fn move_files(session: &mut Session, author: &Author, command: &Comma
     let moved_names: Vec<String> = moved.iter().filter_map(|file| project.name_of(*file)).map(str::to_owned).collect();
     let made_public: Vec<String> =
         moved_names.iter().filter(|name| project.is_private(project.left, name) || project.is_private(project.to, name)).cloned().collect();
-    // What takes the name of a library that is made is mended by another name for it.
-    let named_by = if made.is_some() { "folder" } else { "files" };
+    let new_library = made.is_some().then_some(to.called.as_str());
     let (mut changes, folders_made) = match made {
         Some(made) => (vec![made.manifest], Some(FolderChange::Made(made.folders))),
         None => (Vec::new(), None),
@@ -144,7 +143,7 @@ pub(crate) fn move_files(session: &mut Session, author: &Author, command: &Comma
             changes.push(Change { path: program.path, shown: program.shown, before: Some(old), after: Some(new) });
         }
     }
-    judge_after(session_now, &changes, &expected, &renamed, named_by)?;
+    judge_after(session_now, &changes, &expected, &renamed, new_library)?;
 
     let library = project.names_itself(&to);
     let files: Vec<String> = renamed.iter().map(|moved| moved.to_file.clone()).collect();
@@ -672,23 +671,27 @@ fn key_of(library: &DeclaredLibrary) -> LibraryKey {
 }
 
 /// Checks the project as it would be, and refuses the move when a file would get a diagnostic that it did not have, when a `use` would
-/// find another library, or when a name would mean something else. `named_by`: the parameter that gives the name then taken.
+/// find another library, or when a name would mean something else. `new_library`: the name of the one that the move makes, which another name mends when it is
+/// what is taken.
 fn judge_after(
     session: &Session,
     changes: &[Change],
     expected: &HashMap<String, Expected>,
     renamed: &[Renamed],
-    named_by: &'static str,
+    new_library: Option<&str>,
 ) -> Result<(), CommandError> {
     let compared = Compared::of(session, changes)?;
     let old_name: HashMap<&str, &str> = renamed.iter().map(|moved| (moved.to_file.as_str(), moved.from_file.as_str())).collect();
     // A cycle is said once, on its first file: the plan of the move told already whether one is new.
     let new = compared.new_ones(session, |file| old_name.get(file).map(|old| (*old).to_owned()))?;
+    // The message of a diagnostic quotes the name that is taken.
+    let quotes = |text: &str| new_library.is_some_and(|called| called.split('.').any(|name| text.contains(&format!("`{name}`"))));
+    let named_by = |is_new: bool| if is_new { "folder" } else { "files" };
     let mut other = None;
     for diagnostic in new.into_iter().filter(|diagnostic| diagnostic.code() != Code::Lc2021) {
         let why = format!("in `{}`, {}", diagnostic.file, diagnostic.message);
         match diagnostic.code() {
-            Code::Lc2013 | Code::Lc2014 | Code::Lc2022 => return Err(CommandError::of("name.taken", named_by, why)),
+            Code::Lc2013 | Code::Lc2014 | Code::Lc2022 => return Err(CommandError::of("name.taken", named_by(quotes(&diagnostic.message)), why)),
             Code::Lc2004 => return Err(CommandError::of("library.missing", "files", why)),
             code => _ = other.get_or_insert_with(|| format!("the move would give a new `{}`: {why}", code.as_str())),
         }
@@ -703,7 +706,7 @@ fn judge_after(
             let found = own.and_then(|own| own.imports.get(name)).and_then(|found| after.libraries.get(*found as usize));
             if !found.is_some_and(|found| key_of(found) == *library) {
                 let message = format!("`{name}` would name another library in `{}` than the one that it uses", file.shown);
-                return Err(CommandError::of("name.taken", named_by, message));
+                return Err(CommandError::of("name.taken", named_by(new_library == Some(name.as_str())), message));
             }
         }
         let mut meant: Vec<(LibraryKey, String)> = written
@@ -716,7 +719,7 @@ fn judge_after(
         let mut meant = meant.iter();
         if let Some((_, lost)) = wanted.names.iter().find(|wanted| !meant.any(|name| name == *wanted)) {
             let message = format!("in `{}`, `{lost}` would mean something else after the move: a name there hides it", file.shown);
-            return Err(CommandError::of("name.taken", named_by, message));
+            return Err(CommandError::of("name.taken", "files", message));
         }
     }
     other.map_or(Ok(()), |why| Err(CommandError::of("params.invalid", "files", why)))

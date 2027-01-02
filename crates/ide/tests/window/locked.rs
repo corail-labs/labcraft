@@ -70,7 +70,7 @@ pub(super) fn execute(harness: &mut Harness<'_, State>, id: &str, params: &Value
 }
 
 /// `fn (` typed at the end of the text of `function`, in its view `Text`.
-fn types_what_does_not_parse(harness: &mut Harness<'_, State>, function: &str) {
+pub(super) fn types_what_does_not_parse(harness: &mut Harness<'_, State>, function: &str) {
     execute(harness, "view.set_view", &json!({ "function": function, "view": "text" }));
     let field = format!("Text of {function}.lcf");
     harness.get_by_label(&field).click();

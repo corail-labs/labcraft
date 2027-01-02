@@ -594,7 +594,10 @@ fn a_change_that_the_system_refuses_leaves_nothing_half_done() {
         ("function.rename", json!({ "file": "meas/to_volts.lcf", "name": "from_counts" }), 5),
         // The list `private` and the file.
         ("file.delete", json!({ "path": "meas/to_volts.lcf" }), 2),
+        // The folder and its manifest, the type removed and written, and `check_charger`.
+        ("library.move", json!({ "files": ["meas/Range.lct"], "folder": "limits", "create": true }), 5),
     ] {
+        let makes_a_folder = id == "library.create" || params["create"] == json!(true);
         let memory = bench().1;
         memory.put("/p/meas/labcraft.toml", format!("private = [\"to_volts\"]\n{MANIFEST}"));
         memory.put("/p/meas/named.lcf", "labcraft 1\n\nfn named(x: f64) -> (y: f64) {\n    y = to_volts(raw: x)\n}\n");
@@ -608,7 +611,7 @@ fn a_change_that_the_system_refuses_leaves_nothing_half_done() {
         ok(&mut session, id, params);
         let after = all(&memory);
         // Undo removes the folders it made without a word when they are empty: only its files count.
-        let back = if id == "library.create" { 1 } else { changes };
+        let back = if makes_a_folder { changes - 1 } else { changes };
         for at in 1..=back {
             refusing.refuse(at);
             refused_with(&mut session, &memory, "history.undo", json!({}), "file.unwritable");

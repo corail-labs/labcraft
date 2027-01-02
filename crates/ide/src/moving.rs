@@ -69,14 +69,10 @@ impl Moving {
         self.questions.clear();
     }
 
-    /// Sends the move, but for a file whose move has no answer yet: whether it was sent.
-    pub fn send(&mut self, host: &dyn Host, asked: Move) -> bool {
-        if self.sent.iter().any(|(sent, _)| sent.files.iter().any(|file| asked.files.contains(file))) {
-            return false;
-        }
+    /// Sends the move.
+    pub fn send(&mut self, host: &dyn Host, asked: Move) {
         let reply = host.send("library.move", json!({ "files": asked.files, "folder": asked.folder, "create": asked.create }));
         self.sent.push((asked, reply));
-        true
     }
 
     /// Every move has its answer.
@@ -221,9 +217,13 @@ mod tests {
     #[test]
     fn a_sentence_names_the_first_ones_and_counts_the_others() {
         let files = |count: usize| (1..=count).map(|at| format!("meas/f{at}.lcf")).collect::<Vec<_>>();
-        for (count, expected) in
-            [(1, "`f1`"), (2, "`f1` and `f2`"), (4, "`f1`, `f2`, `f3` and `f4`"), (5, "`f1`, `f2`, `f3` and 2 others"), (256, "`f1`, `f2`, `f3` and 253 others")]
-        {
+        for (count, expected) in [
+            (1, "`f1`"),
+            (2, "`f1` and `f2`"),
+            (4, "`f1`, `f2`, `f3` and `f4`"),
+            (5, "`f1`, `f2`, `f3` and 2 others"),
+            (256, "`f1`, `f2`, `f3` and 253 others"),
+        ] {
             assert_eq!(names(&files(count)).english(), expected);
         }
         assert_eq!(named("meas/Range.lct").english(), "type `Range`");

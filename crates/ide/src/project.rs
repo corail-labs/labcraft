@@ -31,7 +31,7 @@ const IN_ITS_WINDOW: &str = en!("Open in a window of its own");
 /// What the padlock of a line means (spec 4.4).
 const PRIVATE: &str = en!("Private: only its library can use it");
 /// The entry that opens the page of a library, and its key, which its line reads.
-const OPEN_ITS_PAGE: &str = en!("Open its page");
+const OPEN_PAGE: &str = en!("Open");
 const PAGE_KEY: &str = "Enter";
 /// The width of `Move to ▸`, at most: a longer folder is cut, and whole on hover.
 const MOVE_TO: f32 = 320.0;
@@ -834,7 +834,7 @@ impl Tree {
                 let folder = folder_of(&held.what).unwrap_or_default();
                 response.context_menu(|ui| {
                     if let Some(tab) = &tab {
-                        if named(ui, kit_i18n::text(OPEN_ITS_PAGE), Some(PAGE_KEY), Ok(())) {
+                        if named(ui, kit_i18n::text(OPEN_PAGE), Some(PAGE_KEY), Ok(())) {
                             asked.push(Asked::Enter(tab.clone()));
                         }
                         asked.extend(window_entry(ui, tab, detached, view));
@@ -849,7 +849,7 @@ impl Tree {
             What::Linked(at) => {
                 if let Some((library, tab)) = view.linked.get(*at).zip(tab.as_ref()) {
                     response.context_menu(|ui| {
-                        if named(ui, kit_i18n::text(OPEN_ITS_PAGE), Some(PAGE_KEY), Ok(())) {
+                        if named(ui, kit_i18n::text(OPEN_PAGE), Some(PAGE_KEY), Ok(())) {
                             asked.push(Asked::Enter(tab.clone()));
                         }
                         asked.extend(window_entry(ui, tab, detached, view));

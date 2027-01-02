@@ -320,7 +320,7 @@ the background and on the panels, in each look and theme. The close button of th
 
 **The language of the window.** English or French, by the setting `Language`: `Auto`, the default, takes that of the system when the window
 speaks it, else English. A change applies at once, in every window, and a language is listed by its own name. What is code stays as it is in every language: the names
-of the project, the keywords, the ids of the commands and the codes; so do the messages of the diagnostics and what a command answers, in English. French keeps
+of the project, the keywords, the ids of the commands and the codes; so do the messages of the diagnostics and what a command answers, in English, but for what stops the move of a function to a library. French keeps
 the words of the language in English (`node`, `wire`, `loop`, `carry`) and translates the words that every software has (`file`, `value`, `search`).
 
 **The `Settings` dialog**, opened by the gear of the top bar, `File > Settings` and the start page, is modal over the
@@ -818,7 +818,7 @@ not read opens on `Text`.
 
 **The page of a library.** A library of the project opens in a tab, as a function does, named by the library, with two views, `Page` and
 `Text`, the text of its manifest `labcraft.toml`. A click on its line in `Project` folds it, as that of any folder; a double click, Enter or
-`Open its page` opens the page. A library without a manifest has its page too: the first field written makes one.
+`Open`, in the menu of its line, opens the page. A library without a manifest has its page too: the first field written makes one.
 
 - **The head**: `Name`, `Description`, `Version`, `Licence`, and `Blocks`, the band and the colour of its mask. Each
   field is written when it is left, one step of undo, and changes its own key alone (`library.set_manifest`, `library.set_mask`);
@@ -1104,7 +1104,7 @@ not read opens on `Text`.
   `New function…` does; Enter makes the library (`library.create`) and opens its page. No function is made in it, and it has its line
   while it is empty. A name that is taken, that is one of LabCraft or that no library can have is said under the field as it is typed, and
   Enter writes nothing then.
-- The menu of a library has `Open its page` (Enter) and `Open in a window` (`Dock` for one that has a window of its own) first.
+- The menu of a library has `Open` (Enter), which opens its page, and `Open in a window` (`Dock` for one that has a window of its own) first.
 - A private function or type is in weak text, with a padlock after its name; what the padlock means is on hover, and said to a screen reader.
 - **`Move to ▸`**, in the menu of a function or a type of the project, lists the libraries of the project, then its root, and ends with
   `New library…`. The one that holds it already is greyed. A choice moves the file and every call follows, in one step (`library.move`): no
@@ -1116,12 +1116,12 @@ not read opens on `Text`.
     says why, names what has to move too, and offers `Move both` (`Move all 3`), or `Cancel`. Past four names it gives the first three and how many
     others there are, over a list of all the files. What `Move both` sends is judged again: when the project has changed since, the dialog comes back with what
     it needs now. When no move of more files would do, there is no dialog: the status bar says why.
-  - Any other refusal is in the status bar, or under the field of `New library…` while it is open.
+  - A name that the new library cannot have is refused under its field, where another can be typed. Any other refusal is in the status bar.
 
 - **`Added libraries`**, a group between the project and `Shipped libraries`, there when the project has some, open at first: a line
   for each library of `dependencies`, with its version and `linked`, or in red `not found`, or `not linked` when the project cannot use it
   for another reason. Under it, its functions and its types, read
-  only, as those of a shipped library, the private ones too, then its sub-libraries. Its menu: `Open its page` (Enter), `Open in a window`,
+  only, as those of a shipped library, the private ones too, then its sub-libraries. Its menu: `Open` (Enter), `Open in a window`,
   `Edit the original in its window`, `Copy into the project`, `Choose another folder…`, `Remove the link`, `Help`. What needs the
   library is greyed for one that is not found or not linked, with why.
 - **`Edit the original in its window`** opens the nearest folder above the library that a session opened once (it

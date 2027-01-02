@@ -165,7 +165,7 @@ fn the_page_of_a_linked_library_is_read_only() {
     let mut harness = bench();
     open_menu(&mut harness, MEAS_LINE);
     shot(&mut harness, "linked-menu");
-    choose_entry(&mut harness, "Open its page Enter");
+    choose_entry(&mut harness, "Open Enter");
     steps(&mut harness, 6);
     assert_eq!(harness.state().host.snapshot().view.main.library.as_deref(), Some(PAGE));
     for text in ["library of another folder: read only", "../bench_a/meas", "Voltage readings and limits for our benches", "0.1.0", "Near enough."] {
@@ -478,7 +478,7 @@ fn a_library_whose_name_is_taken_says_it() {
     let mut harness = bench_with(&[("/p/labcraft.toml", LINK), ("/p/main.lcf", ALONE), ("/p/meas/within.lcf", WITHIN)]);
     open_menu(&mut harness, "meas  not linked");
     assert!(menu_entry(&harness, "Copy into the project").accesskit_node().is_disabled());
-    choose_entry(&mut harness, "Open its page Enter");
+    choose_entry(&mut harness, "Open Enter");
     steps(&mut harness, 4);
     for text in ["The library meas is not linked:", "`meas` is the name of a folder of the project too: one name is one library"] {
         assert!(shows(&harness, text), "{text}: {:?}", texts(&harness));
@@ -539,7 +539,7 @@ fn the_page_of_a_library_that_is_not_found_says_what_to_do() {
     for entry in ["Copy into the project", "Edit the original in its window"] {
         assert!(menu_entry(&harness, entry).accesskit_node().is_disabled(), "{entry}: there is nothing there");
     }
-    choose_entry(&mut harness, "Open its page Enter");
+    choose_entry(&mut harness, "Open Enter");
     steps(&mut harness, 4);
     for text in ["The library meas is not at ../gone/meas.", "Not found", "A library of another folder that this project cannot use now."] {
         assert!(shows(&harness, text), "{text}: {:?}", texts(&harness));

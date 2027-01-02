@@ -2028,7 +2028,7 @@ text that does not read is `internal`, a bug of `edit`, which the fuzzing looks 
   rename of the case alone, where the system compares names without their case, takes the old name for missing when
   the system reaches it only through the new one. In `labcraft-cli`, which runs one command per process, there is no
   history (commands.md 9.5).
-- **A folder in a step** (`engine::edits::folders`). `library.create` makes folders and `library.rename` renames one, so a step
+- **A folder in a step** (`engine::edits::folders`). `library.create`, and `library.move` into a library that it makes, make folders and `library.rename` renames one, so a step
   can hold a change of a folder beside those of its files (`history::FolderChange`), done before them and taken back after them.
   `Workspace::rename` moves a folder at once, with what LabCraft does not read, and the session moves what it knew of its files
   with it, so that they are no external write. The changes of the step name its files under the new name; redo looks for them
@@ -2534,7 +2534,7 @@ and the two apps:
   `Said` by itself, so that a text that nobody translated does not compile.
 - What the session returns and the window says as its own (a step of the history, the note of a drawing, why the canvas refuses a gesture) goes
   through `message`, which finds the sentence by its template, and shows the English when it has none. The refusal of a command stays in English:
-  it is kept by `Said::as_it_is`. The label that the window gives to a batch is marked with `en!`, since the history shows it.
+  it is kept by `Said::as_it_is`; but that of a library moved, added or copied, whose dialogs say it as their own, goes through `message` too. The label that the window gives to a batch is marked with `en!`, since the history shows it.
 - The names of the project, the text of a file, the id of a command, a type, a key of the settings and a diagnostic stay as they are.
 - No code compares a shown text, and the id of a widget never comes from one: both would change with the language.
 
