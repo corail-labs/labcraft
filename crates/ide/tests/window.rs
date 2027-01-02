@@ -6342,6 +6342,8 @@ mod dialogs;
 mod discs;
 #[path = "window/edited_preview.rs"]
 mod edited_preview;
+#[path = "window/empty_panel.rs"]
+mod empty_panel;
 #[path = "window/entering.rs"]
 mod entering;
 #[path = "window/export.rs"]

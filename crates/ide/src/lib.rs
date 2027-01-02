@@ -3425,14 +3425,12 @@ impl Ide {
         });
         ui.separator();
         let Some(elements) = elements else {
-            ui.centered_and_justified(|ui| {
-                let why = tf!("This function does not draw now: see {problems} in the window of the project", problems = tl!("Problems"));
-                ui.label(RichText::new(why).weak())
-            });
+            let why = tf!("This function does not draw now: see {problems} in the window of the project", problems = tl!("Problems"));
+            centred(ui, egui::Label::new(RichText::new(why).weak()));
             return asked;
         };
         if elements.is_empty() {
-            ui.centered_and_justified(|ui| ui.label(RichText::new(tl!("No element on the panel.")).weak()));
+            centred(ui, egui::Label::new(RichText::new(tl!("No element on the panel.")).weak()));
             return asked;
         }
         // While the run goes, and after it until every change it made is read.
@@ -7819,6 +7817,14 @@ fn status_panel(
         .show(ui, |ui| kit_shell::status::show(ui, left, middle, right))
 }
 
+/// `label` in the middle of the room left in `ui`, each of its lines centred. `Ui::centered_and_justified` and
+/// `Ui::put` justify the lines too, which spreads the words apart once the text wraps (#1452).
+fn centred(ui: &mut egui::Ui, label: egui::Label) {
+    let middle = egui::Align::Center;
+    let layout = egui::Layout::top_down(middle).with_main_align(middle).with_main_justify(true);
+    ui.with_layout(layout, |ui| ui.add(label));
+}
+
 /// The mark of LabCraft: the filled icon of the logo (ATTRIBUTION.md), on the top bar and on the bar of a detached
 /// window.
 fn brand_mark() -> egui::ImageSource<'static> {
@@ -8709,13 +8715,13 @@ impl Content<'_> {
         let marks = Arc::new(self.ide.marks_of(view, function, kit_shell::theme::Tokens::of(ui.ctx()).found_edge));
         let covered = self.ide.find.as_ref().filter(|find| find.is_over(function)).and_then(|find| find.place);
         let Some(drawn) = self.ide.drawn.get_mut(function) else {
-            ui.centered_and_justified(|ui| ui.label(RichText::new(tl!("Click to show this function")).weak()));
+            centred(ui, egui::Label::new(RichText::new(tl!("Click to show this function")).weak()));
             return KeysAt::awaited(coming);
         };
         if drawn.canvas.drawing().is_none() {
             let text =
                 if coming { tl!("Drawing…").to_owned() } else { tf!("This function is not drawn now: see {problems}", problems = tl!("Problems")) };
-            ui.centered_and_justified(|ui| ui.label(RichText::new(text).weak()));
+            centred(ui, egui::Label::new(RichText::new(text).weak()));
             return KeysAt::awaited(coming);
         }
         self.land(function);
@@ -9240,12 +9246,12 @@ impl Content<'_> {
     /// The view `Block` (ide.md 3): the block of the drawing of the function, and the commands of the block it sends.
     fn block(&mut self, ui: &mut egui::Ui, function: &str, file: Option<&str>, theme: Theme) {
         let Some(drawing) = self.ide.drawn.get(function).and_then(|drawn| drawn.canvas.drawing().cloned()) else {
-            ui.centered_and_justified(|ui| ui.label(RichText::new(tl!("Click to show this function")).weak()));
+            centred(ui, egui::Label::new(RichText::new(tl!("Click to show this function")).weak()));
             return;
         };
         let Some(own) = drawing.block.as_deref() else {
             let why = tf!("This function has no block to show now: see {problems}", problems = tl!("Problems"));
-            ui.centered_and_justified(|ui| ui.label(RichText::new(why).weak()));
+            centred(ui, egui::Label::new(RichText::new(why).weak()));
             return;
         };
         let diagnostics = match (&self.view.report, file) {
@@ -9271,7 +9277,7 @@ impl Content<'_> {
     /// gesture. `diagram`: where the diagram is, in a split that shows it, for an element dragged onto it.
     fn panel(&mut self, ui: &mut egui::Ui, function: &str, diagram: Option<egui::Rect>, theme: Theme) -> KeysAt {
         let Some(drawing) = self.ide.drawn.get(function).and_then(|drawn| drawn.canvas.drawing().cloned()) else {
-            ui.centered_and_justified(|ui| ui.label(RichText::new(tl!("Click to show this function")).weak()));
+            centred(ui, egui::Label::new(RichText::new(tl!("Click to show this function")).weak()));
             return KeysAt::awaited(self.view.window_of(function).is_some_and(|window| !window.kept));
         };
         // The session gives the panel of the file now even when the function does not draw, on the drawing kept too (ide.md 3,
@@ -9284,12 +9290,12 @@ impl Content<'_> {
                 (false, true) => tl!("Drawing…").to_owned(),
                 (false, false) => tf!("This function is not drawn now: see {problems}", problems = tl!("Problems")),
             };
-            ui.centered_and_justified(|ui| ui.label(RichText::new(text).weak()));
+            centred(ui, egui::Label::new(RichText::new(text).weak()));
             return KeysAt::awaited(drawn && !drawing.panel_failed);
         };
         let editable = self.ide.panel_editable(self.view, function);
         if elements.is_empty() && !editable {
-            ui.centered_and_justified(|ui| ui.label(RichText::new(tl!("No element on the panel.")).weak()));
+            centred(ui, egui::Label::new(RichText::new(tl!("No element on the panel.")).weak()));
             return KeysAt::Nowhere;
         }
         let theme = if theme == Theme::Dark { labcraft_panel::Theme::Dark } else { labcraft_panel::Theme::Light };
@@ -9353,9 +9359,11 @@ impl Content<'_> {
                 egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| pane.edit(ui, shown, theme, (selected, &lit), diagram, menu)).inner;
             // An empty panel says so, and how to fill it (decision 64 of the owner).
             if elements.is_empty() {
-                let hint = egui::Rect::from_center_size(response.rect.center(), egui::vec2(response.rect.width().min(420.0), 24.0));
+                let size = egui::vec2(response.rect.width().min(420.0), response.rect.height());
+                let hint = egui::Rect::from_center_size(response.rect.center(), size);
                 let says = tf!("No element on the panel. Drag one from the {palette}.", palette = tl!("Palette"));
-                ui.put(hint, egui::Label::new(RichText::new(says).weak()).selectable(false));
+                let label = egui::Label::new(RichText::new(says).weak()).selectable(false);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(hint), |ui| centred(ui, label));
             }
             // The panel is the document canvas of the view for the Craft runtime: Tab and the arrows are its own.
             craft_ui_contract::runtime::focus::host_canvas(ui.ctx(), response.id, keys::canvas_keys());
