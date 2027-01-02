@@ -5207,6 +5207,78 @@ fn last_start(harness: &Harness<'_, State>) -> Value {
     sent.iter().rev().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start")
 }
 
+/// #553, ide.md 9: a rename of its function, and its undo, leave the operator window as it is: what the operator set
+/// stays, `Run` gives it, and the window does not come to the front. Opened again after a close, it has nothing set.
+#[test]
+fn the_operator_window_keeps_its_settings_through_a_rename() {
+    let fake = fake_with(&[("/p/soak.lcf", SOAK)]);
+    let mut harness = harness_with(fake, Prefs::default());
+    let execute = |harness: &mut Harness<'_, State>, id: &str, params: Value| {
+        harness.state().host.session.borrow_mut().execute(id, &params).unwrap();
+        steps(harness, 6);
+    };
+    let waits = |harness: &Harness<'_, State>| harness.query_by_label_contains("Run: set `volts` first").is_some();
+    // Another window of the same layer, put in front of it.
+    let other = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("another window"));
+    let front = |harness: &Harness<'_, State>| {
+        let layers: Vec<_> = harness.ctx.memory(|memory| memory.layer_ids().collect());
+        layers.into_iter().rfind(|layer| layer.order == egui::Order::Middle)
+    };
+    execute(&mut harness, "view.operator_window", json!({ "function": "soak" }));
+    assert!(waits(&harness), "nothing set yet");
+    harness.get_by_label("volts").focus();
+    steps(&mut harness, 2);
+    harness.get_by_label("volts").type_text("2");
+    steps(&mut harness, 2);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 2);
+    let set = spoken(&harness, "volts");
+    assert!(set.is_some() && !waits(&harness), "`volts` is set: {set:?}");
+    harness.ctx.move_to_top(other);
+    steps(&mut harness, 2);
+    assert_eq!(front(&harness), Some(other));
+    for (id, params, name) in [
+        ("function.rename", json!({ "file": "soak.lcf", "name": "soak2" }), "soak2"),
+        ("history.undo", json!({}), "soak"),
+        ("history.redo", json!({}), "soak2"),
+    ] {
+        execute(&mut harness, id, params);
+        assert!(harness.query_by_label_contains(&format!("{name}: operator")).is_some(), "{id}: the window follows");
+        assert_eq!(spoken(&harness, "volts"), set, "{id}: `volts` stays set");
+        assert!(!waits(&harness), "{id}: `Run` stays enabled");
+        assert_eq!(front(&harness), Some(other), "{id}: the window stays where it is");
+    }
+    // Asked for, it comes to the front, and still holds what was set.
+    execute(&mut harness, "view.operator_window", json!({ "function": "soak2" }));
+    assert_ne!(front(&harness), Some(other));
+    assert_eq!(spoken(&harness, "volts"), set);
+    // Closed and opened between two frames: another opening, with nothing set.
+    harness.state().host.session.borrow_mut().execute("view.close_operator_window", &json!({})).unwrap();
+    execute(&mut harness, "view.operator_window", json!({ "function": "soak2" }));
+    assert!(waits(&harness), "opened again, nothing is set");
+}
+
+/// The openings of another session count from 0 again: one of the same count is another window,
+/// and nothing set in the project before goes to it.
+#[test]
+fn another_project_forgets_what_the_operator_set() {
+    let fake = fake_with(&[("/p/soak.lcf", SOAK)]);
+    let mut harness = harness_with(fake, Prefs::default());
+    let params = json!({ "function": "soak" });
+    harness.state().host.session.borrow_mut().execute("view.operator_window", &params).unwrap();
+    steps(&mut harness, 6);
+    harness.get_by_label("volts").focus();
+    steps(&mut harness, 2);
+    harness.get_by_label("volts").type_text("2");
+    steps(&mut harness, 2);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label_contains("Run: set `volts` first").is_none());
+    harness.state_mut().host.number += 1;
+    steps(&mut harness, 6);
+    assert!(harness.query_by_label_contains("Run: set `volts` first").is_some());
+}
+
 /// Scenario 1 of 0.6.0 and ide.md 9: the operator window opens with the project that names it; `Run` waits for the input with
 /// no default; its control gives the argument, and the run goes in real time; Stop ends it `ok`; `Run` again runs with the
 /// same settings; `Abort` ends a run `aborted`. Closing the window asks the session, and closes no tab.

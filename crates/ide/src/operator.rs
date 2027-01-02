@@ -30,6 +30,8 @@ const BUTTON: &str = "button";
 pub struct OperatorWindow {
     /// The function shown: what is held below is of it.
     function: Option<String>,
+    /// Which opening of the window by the session it is: a rename of the function leaves it.
+    opened: Option<u64>,
     /// By control, the value the operator set since the last run started.
     set: HashMap<String, Value>,
     /// By control, the value it was given at the start of the last run, or the last value of a run whose values went.
@@ -81,14 +83,17 @@ impl Missing {
 }
 
 impl OperatorWindow {
-    /// The window shows `function`: another function starts with nothing set. Whether it is another.
-    pub fn follow(&mut self, function: &str) -> bool {
-        if self.function.as_deref() == Some(function) {
-            return false;
+    /// The window shows `function`, since the session `opened` it: another opening starts with nothing set, and a
+    /// function renamed keeps what was. Whether it is another opening.
+    pub fn follow(&mut self, opened: u64, function: &str) -> bool {
+        let another = self.opened != Some(opened);
+        if another {
+            *self = OperatorWindow { open: self.open, opened: Some(opened), ..OperatorWindow::default() };
         }
-        *self = OperatorWindow { open: self.open, ..OperatorWindow::default() };
-        self.function = Some(function.to_owned());
-        true
+        if !self.is_of(function) {
+            self.function = Some(function.to_owned());
+        }
+        another
     }
 
     /// Whether the window is open on `function`.
@@ -294,7 +299,7 @@ mod tests {
     #[test]
     fn run_waits_for_each_input_with_no_default() {
         let mut window = OperatorWindow::default();
-        window.follow("soak");
+        window.follow(1, "soak");
         let panel = panel();
         let shown = window.elements(&panel, 0, None);
         assert_eq!(window.missing(&listed(&["volts", "cycles"], &["cycles"]), &shown, None, None), Some(Missing::NotSet("cycles".to_owned())));
@@ -314,7 +319,7 @@ mod tests {
     #[test]
     fn run_gives_the_values_of_the_controls() {
         let mut window = OperatorWindow::default();
-        window.follow("soak");
+        window.follow(1, "soak");
         let panel = panel();
         let shown = window.elements(&panel, 0, None);
         window.operate(&shown, "cycles", Act::Set(json!(3)));
@@ -333,7 +338,7 @@ mod tests {
         );
         let given = window.start(&shown, None);
         assert_eq!(Value::Object(given), json!({ "volts": 5.0, "cycles": 3, "fast": true }), "Run again: the same settings");
-        window.follow("other");
+        window.follow(2, "other");
         assert_eq!(window.elements(&panel, 0, None)[1].value, Some(json!(0)));
     }
 

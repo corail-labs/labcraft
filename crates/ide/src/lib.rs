@@ -2377,6 +2377,8 @@ impl Ide {
         self.history = History::default();
         // The steps of another session count from 1 again.
         self.agent_view.reset();
+        // So do the openings of its operator window.
+        self.operator.close();
         // A run of the project before is not followed into this session, whose runs count from the start again.
         self.running = None;
         self.panel_values = None;
@@ -3351,7 +3353,7 @@ impl Ide {
         let ctx = ui.ctx().clone();
         // Brought to the front again by `view.operator_window`.
         let raised = self.operator.raised != published.raised;
-        let fresh = self.operator.follow(&published.function) || !self.operator.open || raised;
+        let fresh = self.operator.follow(published.opened, &published.function) || !self.operator.open || raised;
         self.operator.raised = published.raised;
         let title = tf!("{function}: operator", function = published.function);
         let system = WindowHost::of(&ctx);

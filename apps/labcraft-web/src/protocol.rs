@@ -149,6 +149,7 @@ pub struct Seen {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeenOperator {
     pub function: String,
+    pub opened: u64,
     /// Given only with a new `generation`, as a drawing goes only when it changes: else the page keeps the panel it has.
     pub panel: Option<Vec<labcraft_diagram::panel::Element>>,
     /// Whether `panel` is given.

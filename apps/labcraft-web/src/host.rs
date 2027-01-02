@@ -287,6 +287,7 @@ fn seen(view: &Published, operator_sent: &mut Option<u64>) -> Seen {
             let with_panel = operator_sent.replace(operator.generation) != Some(operator.generation);
             SeenOperator {
                 function: operator.function.clone(),
+                opened: operator.opened,
                 panel: if with_panel { operator.panel.as_deref().map(<[_]>::to_vec) } else { None },
                 with_panel,
                 generation: operator.generation,

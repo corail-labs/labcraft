@@ -270,6 +270,9 @@ pub struct Published {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Operator {
     pub function: String,
+    /// Changes each time the window opens on a function, and not when that function is renamed (ide.md 9), counted as
+    /// `drawing_generation` is.
+    pub opened: u64,
     /// Its panel, each element with its starting value (ide.md 3), worked out again at each check; none while the
     /// function does not draw, which `check` says why.
     pub panel: Option<Arc<[labcraft_diagram::panel::Element]>>,
@@ -1641,7 +1644,8 @@ pub(crate) fn refresh_operator(view: &mut View) {
 
 /// Opens the operator window on `function`, a function of the folder, with its panel.
 pub(crate) fn open_operator(view: &mut View, function: String) {
-    view.now.operator = Some(Operator { function, panel: None, generation: 0, raised: 0 });
+    let opened = view.count();
+    view.now.operator = Some(Operator { function, opened, panel: None, generation: 0, raised: 0 });
     refresh_operator(view);
 }
 

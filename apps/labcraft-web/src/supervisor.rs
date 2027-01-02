@@ -612,6 +612,7 @@ impl Supervisor {
             in_windows: false,
             operator: seen.operator.as_ref().map(|operator| view::Operator {
                 function: operator.function.clone(),
+                opened: operator.opened,
                 // The panel the page has, unless the worker sent a new one.
                 panel: if operator.with_panel {
                     operator.panel.clone().map(Arc::from)
