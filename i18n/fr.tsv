@@ -17,8 +17,10 @@
 	A control gives a value to the program, an indicator shows one. Its kind and its settings are above.	Un contrôle donne une valeur au programme, un indicateur en montre une. Son genre et ses réglages sont au-dessus.
 	A date and a time.	Une date et une heure.
 	A field of the value	Un champ de la valeur
+	A file of a library of another folder: read only	Un fichier d’une bibliothèque d’un autre dossier : lecture seule
 	A file of a shipped library: read only	Un fichier d’une bibliothèque fournie : lecture seule
 	A function given as a value. `core.call` runs it.	Une fonction donnée comme valeur. `core.call` l’exécute.
+	A function of a library of another folder: read only	Une fonction d’une bibliothèque d’un autre dossier : lecture seule
 	A function of a shipped library: read only	Une fonction d’une bibliothèque fournie : lecture seule
 	A function of the root library, or of a library of primitives, has no band (spec 11.2)	Une fonction de la bibliothèque racine, ou d’une bibliothèque de primitives, n’a pas de bandeau (spec 11.2)
 	A function, a type or a value: 240 V	Une fonction, un type ou une valeur : 240 V
@@ -62,6 +64,7 @@
 	A text.	Un texte.
 	A title holds {most} characters: the rest was cut.	Un titre tient en {most} caractères : le reste a été coupé.
 	A trace comes from a run, which the web page cannot make: runs need the desktop app (D-22)	Une trace vient d’une exécution, que la page web ne peut pas faire : les exécutions demandent l’application de bureau (D-22)
+	A type of a library of another folder: read only	Un type d’une bibliothèque d’un autre dossier : lecture seule
 	A type of a shipped library: read only	Un type d’une bibliothèque fournie : lecture seule
 	A value kept from one turn to the next. Its first value enters at the left edge, and there the body reads the value of this turn. At the right edge, the body gives the value for the next turn; the last one goes out.	Une valeur gardée d’un tour à l’autre. Sa première valeur entre par le bord gauche, et c’est là que le corps lit la valeur de ce tour. Au bord droit, le corps donne la valeur du tour suivant ; la dernière sort.
 	A value that goes from one node to others. Its type is not known yet.	Une valeur qui va d’un node à d’autres. Son type n’est pas encore connu.
@@ -609,6 +612,7 @@
 	List: the list of the structures and the functions. Menu: a menu first, with Add a node and Paste.	Liste : la liste des structures et des fonctions. Menu : d’abord un menu, avec Ajouter un node et Coller.
 	Live: read and written by the diagram	En direct : lu et écrit par le diagramme
 	Look	Style
+	Look at library	Examiner une bibliothèque
 	Look at the file itself, outside LabCraft: its name, its size, whether it can be read.	Examiner le fichier lui-même, hors de LabCraft : son nom, sa taille, s’il peut être lu.
 	Look at the inputs of this node: each one without a default takes one wire or one constant.	Examiner les entrées de ce node : chacune sans valeur par défaut prend un wire ou une constante.
 	Look in the shipped libraries too, but those of primitives, which have no diagram	Chercher aussi dans les bibliothèques fournies, sauf celles des primitives, qui n’ont pas de diagramme
@@ -1038,6 +1042,7 @@
 	Run {function}	Lancer {function}
 	Run {function}: {how}	{function} : {how}
 	Run: `{function}` belongs to a library of LabCraft; run a function of your project that calls it	Lancer : `{function}` appartient à une bibliothèque de LabCraft ; lancer une fonction du projet qui l’appelle
+	Run: `{function}` belongs to a library of another folder; run a function of your project that calls it	Lancer : `{function}` appartient à une bibliothèque d’un autre dossier ; lancer une fonction du projet qui l’appelle
 	Run: here, {why}	Lancer : ici, {why}
 	Run: no function shown	Lancer : aucune fonction affichée
 	Run: open a project first	Lancer : ouvrir d’abord un projet
@@ -1059,6 +1064,7 @@
 	Samples at a regular interval, with the time of the first and the interval.	Des échantillons à intervalle régulier, avec l’instant du premier et l’intervalle.
 	Save	Enregistrer
 	Save the project held in memory as a zip	Enregistrer dans un zip le projet gardé en mémoire
+	Say what a library of another folder holds, and what stops it from being added	Dire ce que contient une bibliothèque d’un autre dossier, et ce qui empêche de l’ajouter
 	Say what a library of the project holds, what it uses and what uses it	Dire ce que contient une bibliothèque du projet, ce qu’elle utilise et ce qui l’utilise
 	Scroll bars	Barres de défilement
 	Search	Rechercher

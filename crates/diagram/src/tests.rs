@@ -7729,8 +7729,8 @@ fn a_terminal_of_the_frame_knows_the_element_it_can_have_on_the_panel() {
 }
 
 /// What the title of the submenu of a node says, and what "Go to definition" opens (notation 2.6): a function of the project
-/// or of a library shipped with LabCraft, by the name that the window lists; not a primitive, nor a function of a folder of
-/// `--lib-path`.
+/// of a library of `dependencies` or of one shipped with LabCraft, by the name that the window lists; not a primitive, nor a function of a
+/// folder of `--lib-path`.
 #[test]
 fn a_call_knows_what_it_calls_and_what_it_opens() {
     struct Beside;
@@ -7742,21 +7742,32 @@ fn a_call_knows_what_it_calls_and_what_it_opens() {
                 _ => return Found::NotFound,
             };
             let mut library = LibrarySource::new(name.to_owned(), format!("<{name}>"), origin);
-            library.files.push(source("own.lcf", "labcraft 1\n\nfn own(x: f64) -> (y: f64) {\n    y = x\n}\n"));
+            library.files.push(source("own.lcf", OWN));
+            Found::Library(Box::new(library))
+        }
+        fn linked(&self, place: &std::path::Path, path: &str) -> labcraft_check::Linked {
+            labcraft_check::Linked::Folder { place: place.join(path), leads_to: path.to_owned() }
+        }
+        fn under(&self, place: &std::path::Path, _: &[&str], shown: &str) -> Found {
+            let mut library = LibrarySource::new("meas".to_owned(), shown.to_owned(), Origin::Project);
+            library.place = place.to_path_buf();
+            library.files.push(source(&format!("{shown}/own.lcf"), OWN));
             Found::Library(Box::new(library))
         }
     }
-    let main = "labcraft 1\n\nuse bench\nuse core\nuse visa\n\nfn main(x: f64) -> (y: f64) {\n    a = visa.own(x)\n    b = bench.own(a)\n    c = core.add(b, 1.0)\n    y = half(c)\n}\n";
+    const OWN: &str = "labcraft 1\n\nfn own(x: f64) -> (y: f64) {\n    y = x\n}\n";
+    let main = "labcraft 1\n\nuse bench\nuse core\nuse meas\nuse visa\n\nfn main(x: f64) -> (y: f64) {\n    a = visa.own(x)\n    b = bench.own(a)\n    c = core.add(b, 1.0)\n    d = meas.own(c)\n    y = half(d)\n}\n";
     let half = "labcraft 1\n\nfn half(x: f64) -> (y: f64) {\n    y = x\n}\n";
     let mut names = Interner::new();
     let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
     root.files.extend([source("main.lcf", main), source("half.lcf", half)]);
+    root.manifest = Some(Ok("[dependencies]\nmeas = { path = \"../meas\" }\n".to_owned()));
     let checked = check(root, &Beside, &mut names, &Limits::default());
     let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
         panic!("not drawn")
     };
     let calls: Vec<(&str, &str)> = drawing.placed.iter().map(|placed| (placed.what.as_str(), placed.opens.as_str())).collect();
-    for expected in [("visa.own", "visa.own"), ("bench.own", ""), ("core.add", ""), ("half", "half")] {
+    for expected in [("visa.own", "visa.own"), ("meas.own", "meas.own"), ("bench.own", ""), ("core.add", ""), ("half", "half")] {
         assert!(calls.contains(&expected), "{expected:?} in {calls:?}");
     }
 }

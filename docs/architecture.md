@@ -2050,7 +2050,12 @@ text that does not read is `internal`, a bug of `edit`, which the fuzzing looks 
   commands and for `library.move`. `engine::edits::dependencies` changes the table in the text of a manifest. Every path written is under
   the root, and undo and redo refuse any step whose folder is now a link (`folders::are_in_place`), so that nothing is written in an original.
   `paths::folder_outside` is the one way to a folder outside, and `session::refuse_to_agents` keeps agents from it; the gate of a window
-  asks it before it asks the user.
+  asks it before it asks the user. `library.look` (`engine::edits::looking`) asks the same judges and writes nothing; what it describes comes from
+  a check of the library as the only folder of a project that is not on the disk.
+- **The files of a library of another folder**, `<linked>/meas/…`, have one way in, `engine::linked::reading::judge`, which finds the folder in the
+  check of the root. `functions.list` parses each library once for what its files hold. A window shows one from a check for a run of a file
+  that uses it, with the `dependencies` of the folder open (`engine::view::originals`), as it shows a shipped library; that check is kept with
+  what it saw while a tab shows something of the library, and made again when the folder is read again and something of it changed.
 - **A rename in the text** (spec 11, commands.md 9.1). `labcraft_edit::follow_renames` takes the bytes of a function
   before and after a write, pairs each name that a line lost with the one another line gained when the two lines are
   the same once those renames are applied (their tokens, comments left out, in the same body), pass by pass, each pass

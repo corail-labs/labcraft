@@ -109,6 +109,12 @@ impl History {
         self.forward.clear();
     }
 
+    /// The tabs where Back and Forward go.
+    pub(super) fn tabs(&self) -> impl Iterator<Item = &Opened> {
+        let left = self.previewed.as_ref().and_then(|(_, from)| from.as_ref());
+        self.back.iter().chain(&self.forward).chain(left).map(|place| &place.tab)
+    }
+
     /// The tab `old` is now `new` (`function.rename`, `type.rename`, their undo).
     pub(super) fn renamed(&mut self, old: &Opened, new: &Opened) {
         let follow = |tab: &mut Opened| {

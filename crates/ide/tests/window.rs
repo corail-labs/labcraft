@@ -6366,6 +6366,8 @@ mod kinds;
 mod language;
 #[path = "window/libraries.rs"]
 mod libraries;
+#[path = "window/linked_libraries.rs"]
+mod linked_libraries;
 #[path = "window/lit.rs"]
 mod lit;
 #[path = "window/locked.rs"]

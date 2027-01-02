@@ -1680,7 +1680,7 @@ pub struct Placed {
     /// what `block.set_terminal` writes when a terminal of its block is moved (notation 2.4). Empty otherwise.
     #[cfg_attr(feature = "serde", serde(default))]
     pub callee: String,
-    /// For a call to a function of the project or of a library shipped with LabCraft, in any view, the name of that function:
+    /// For a call to a function of the project, of a library shipped with LabCraft or of one of `dependencies`, in any view, the name of that function:
     /// what a double click on the body of the node, or "Go to definition", shows in a tab (notation 2.6). Empty for a
     /// primitive, a function of another library and another node. Unlike [`Placed::callee`], its file, given in compact view
     /// only, this is the name that `view.functions` lists.

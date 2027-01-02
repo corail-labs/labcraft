@@ -19,6 +19,7 @@ use super::{dependencies, folders, judge_revisions_of, result, texts};
 use crate::error::{CommandError, Needs};
 use crate::files::{is_simulation, reads_as_simulation};
 use crate::history::{Author, Change, Folder, FolderChange, MAX_BYTES, bytes_of};
+use crate::linked::reading::{is_never_used, linked_in};
 use crate::params::Params;
 use crate::paths;
 use crate::registry::Command;
@@ -39,22 +40,48 @@ const LEADS_NOWHERE: [Code; 2] = [Code::Lc0108, Code::Lc0109];
 pub(crate) fn add_library(session: &mut Session, author: &Author, command: &Command, params: &Params) -> Result<Value, CommandError> {
     judge_revisions_of(session, params, true)?;
     let folder = paths::folder_outside(&*session.ws, &session.root, params.text("from")?, "from")?;
-    let name = name_of(session, &folder)?;
+    let (name, _) = name_of(session, &folder)?;
     let before = session.root_check_document()?;
-    if of_labcraft(session, &name) {
-        return Err(taken("from", format!("`{name}` is the name of a library of LabCraft, which this one would hide")));
-    }
-    let manifest = Manifest::about(session, ".", "from")?;
-    if entries(&manifest)?.contains_key(&name) {
-        let message = format!("`{name}` is in the `dependencies` of the project already: `library.set_folder` gives it another folder");
-        return Err(taken("from", message));
-    }
+    let manifest = joined_by(session, &name)?;
     if params.str("mode") == Some("copy") {
         let copies = Copies::gather(session, "from", vec![(name.clone(), folder)])?;
         let names = json!({ "library": name, "folder": name, "libraries": copies.names });
         return copies.write(session, author, command, &before, names);
     }
     link(session, author, command, manifest, (&name, &folder), dependencies::with_entry)
+}
+
+/// The manifest of the project, which a library of this name can join: one that the project or LabCraft has is refused.
+fn joined_by(session: &Session, name: &str) -> Result<Manifest, CommandError> {
+    if of_labcraft(session, name) {
+        return Err(taken("from", format!("`{name}` is the name of a library of LabCraft, which this one would hide")));
+    }
+    let manifest = Manifest::about(session, ".", "from")?;
+    if entries(&manifest)?.contains_key(name) {
+        let message = format!("`{name}` is in the `dependencies` of the project already: `library.set_folder` gives it another folder");
+        return Err(taken("from", message));
+    }
+    Ok(manifest)
+}
+
+/// What `library.add` would do with a library, each mode judged as the command judges it, and nothing written: `{ "path" }` for a link,
+/// `{ "folder", "libraries", "left_out" }` for a copy, or the `error` of the command. The check of the root was just made.
+pub(super) fn would_add(session: &Session, name: &str, folder: &Path) -> (Value, Value) {
+    let linked = || {
+        let (path, _) = linked_by(session, joined_by(session, name)?, (name, folder), dependencies::with_entry)?;
+        Ok(json!({ "path": path }))
+    };
+    let copied = || {
+        joined_by(session, name)?;
+        let copies = Copies::gather(session, "from", vec![(name.to_owned(), folder.to_path_buf())])?;
+        let mut said = json!({ "folder": name, "libraries": copies.names });
+        if let Some(said) = said.as_object_mut().filter(|_| !copies.left_out.is_empty()) {
+            said.insert("left_out".to_owned(), json!(copies.left_out));
+        }
+        Ok(said)
+    };
+    let said = |judged: Result<Value, CommandError>| judged.unwrap_or_else(|error| error.to_json());
+    (said(linked()), said(copied()))
 }
 
 /// `library.set_folder`.
@@ -114,11 +141,6 @@ fn taken(parameter: &str, message: String) -> CommandError {
     CommandError::of("name.taken", parameter, message)
 }
 
-/// Whether a library of the language, which nothing replaces, has this name: an entry that bears it is never used (`LC0110`).
-fn is_never_used(name: &str) -> bool {
-    PrimitiveLibrary::from_name(name).is_some_and(|library| !library.gives_way())
-}
-
 /// Whether LabCraft has a library of this name, its own or shipped with it.
 pub(super) fn of_labcraft(session: &Session, name: &str) -> bool {
     PrimitiveLibrary::from_name(name).is_some() || session.config.shipped.find(name).is_some()
@@ -152,13 +174,13 @@ fn says_of(session: &Session, folder: &Path) -> Result<Says, CommandError> {
     read.map(|(says, _)| says).map_err(|why| refused("file.unparsed", format!("the manifest of the library is not TOML: {why}")))
 }
 
-/// The name of a library outside the project: that of its manifest, else that of its folder.
-fn name_of(session: &Session, folder: &Path) -> Result<String, CommandError> {
+/// The name of a library outside the project, that of its manifest, else that of its folder, with what its manifest says.
+pub(super) fn name_of(session: &Session, folder: &Path) -> Result<(String, Says), CommandError> {
     let of_folder = || folder.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let name = says_of(session, folder)?.name.unwrap_or_else(of_folder);
-    let name = normalize(&name).into_owned();
+    let says = says_of(session, folder)?;
+    let name = normalize(&says.name.clone().unwrap_or_else(of_folder)).into_owned();
     if is_name(&name) {
-        return Ok(name);
+        return Ok((name, says));
     }
     let message = format!("`{}` is no name that a `use` can write: give the library a `name` in its manifest", labcraft_edit::cut(&name));
     Err(CommandError::of("name.invalid", "from", message))
@@ -175,7 +197,7 @@ fn path_to(session: &Session, folder: &Path) -> Result<String, CommandError> {
 /// A library, told apart from the others in a check: a folder of what is checked, one of `dependencies`, one of a `--lib-path`, or one
 /// shipped with LabCraft; with its name.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum Key {
+pub(super) enum Key {
     Ours(String),
     Linked(String),
     Path(String),
@@ -183,7 +205,7 @@ enum Key {
 }
 
 impl Key {
-    fn of(library: &DeclaredLibrary) -> Key {
+    pub(super) fn of(library: &DeclaredLibrary) -> Key {
         if library.checked {
             Key::Ours(library.name.clone())
         } else if library.linked.is_some() {
@@ -211,7 +233,7 @@ impl Key {
     }
 }
 
-fn first_of(name: &str) -> &str {
+pub(super) fn first_of(name: &str) -> &str {
     name.split('.').next().unwrap_or(name)
 }
 
@@ -223,15 +245,7 @@ fn place_of(checked: &Checked, name: &str) -> Option<PathBuf> {
 
 /// [`place_of`], for a library that an entry of the project gives.
 fn entry_place(now: &Checked, name: &str) -> Option<PathBuf> {
-    let seen = |library: &&DeclaredLibrary| library.seen && library.linked.is_some() && library.called == name;
-    now.libraries.iter().find(seen).map(|library| library.place.clone())
-}
-
-/// The libraries of other folders that `check` read, each once, without their sub-libraries.
-fn linked_of(checked: &Checked) -> impl Iterator<Item = (String, PathBuf)> + '_ {
-    let top = checked.libraries.iter().filter(|library| library.linked.is_some() && !library.called.contains('.'));
-    let top = top.filter(|library| !is_never_used(&library.called));
-    top.map(|library| (library.called.clone(), library.place.clone()))
+    linked_in(now).find(|library| library.seen && library.called == name).map(|library| library.place.clone())
 }
 
 /// A library outside the project, checked where it is, alone: what it finds there is what its files mean.
@@ -430,13 +444,24 @@ fn link(
     (name, folder): (&str, &Path),
     write: fn(&str, &str, &str) -> Result<String, String>,
 ) -> Result<Value, CommandError> {
+    let (path, change) = linked_by(session, manifest, (name, folder), write)?;
+    manifest::finish_saying(session, author, command, change, said(json!({ "library": name, "path": path })))
+}
+
+/// The path that the entry of a library would have, and the change of the manifest, judged.
+fn linked_by(
+    session: &Session,
+    manifest: Manifest,
+    (name, folder): (&str, &Path),
+    write: fn(&str, &str, &str) -> Result<String, String>,
+) -> Result<(String, Option<Change>), CommandError> {
     let path = path_to(session, folder)?;
     let text = write(manifest.text()?, name, &path).map_err(|why| manifest.refused(&why))?;
     let change = manifest.becomes(session, text)?;
     if let Some(change) = &change {
         judge_link(session, &Home::of(session, name, folder, "from")?, change)?;
     }
-    manifest::finish_saying(session, author, command, change, said(json!({ "library": name, "path": path })))
+    Ok((path, change))
 }
 
 /// Refuses a link that leads to no library, whose name is taken, or that lacks a library that it uses.
@@ -559,7 +584,7 @@ impl Copies {
                 }
                 let (files, left_out) = files_of(session, (&name, &folder), parameter, &mut left)?;
                 let home = Home::of(session, &name, &folder, parameter)?;
-                pending.extend(linked_of(&home.checked));
+                pending.extend(linked_in(&home.checked).map(|library| (library.called.clone(), library.place.clone())));
                 // What it lacks and finds by an entry of the project is of another folder too: it comes along.
                 let lacks = home.checked.libraries.iter().flat_map(|library| &library.missing).map(|(_, name)| first_of(name));
                 let given = now.into_iter().flat_map(|now| lacks.clone().filter_map(|name| Some((name.to_owned(), entry_place(now, name)?))));
@@ -765,7 +790,7 @@ fn used_beside(session: &Session, now: &Checked, name: &str) -> BTreeSet<String>
     let targets = of_it.flat_map(|library| library.imports.values()).filter_map(|index| now.libraries.get(*index as usize));
     let mut used: BTreeSet<String> = targets.filter_map(|target| Key::of(target).entry().map(str::to_owned)).collect();
     if let Some(home) = place_of(now, name).and_then(|place| Home::of(session, name, &place, "names").ok()) {
-        used.extend(linked_of(&home.checked).map(|(name, _)| name));
+        used.extend(linked_in(&home.checked).map(|library| library.called.clone()));
     }
     used
 }

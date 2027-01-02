@@ -161,7 +161,7 @@ pub(crate) enum Wanted {
 /// The view `Type` of the tab of one `.lct`.
 pub(crate) struct TypeView {
     file: String,
-    /// A type of a shipped library: shown, read only (ide.md 3).
+    /// A type of a library that the project only reads: shown, read only (ide.md 3).
     read_only: bool,
     /// The view `Text` holds a text not written yet: the form shows the file as it was, read only until it is written.
     unwritten: bool,
@@ -194,7 +194,7 @@ impl TypeView {
     pub fn new(file: &str) -> TypeView {
         TypeView {
             file: file.to_owned(),
-            read_only: labcraft_engine::shipped::is_shipped_file(file),
+            read_only: labcraft_engine::linked::is_read_only_file(file),
             unwritten: false,
             revision: None,
             form: None,
@@ -237,7 +237,7 @@ impl TypeView {
         }
     }
 
-    /// Nothing is changed from the form: a type of a shipped library, or a text of `Text` not written yet.
+    /// Nothing is changed from the form: a type of a library read only, or a text of `Text` not written yet.
     fn fixed(&self) -> bool {
         self.read_only || self.unwritten
     }
@@ -527,7 +527,9 @@ impl TypeView {
         let row = ui.horizontal(|ui| {
             ui.label(RichText::new(form.kind.word()).monospace().weak());
             ui.label(RichText::new(&form.name).heading().strong());
-            if self.read_only {
+            if labcraft_engine::linked::is_linked_file(&self.file) {
+                ui.label(RichText::new(tl!("A type of a library of another folder: read only")).weak());
+            } else if self.read_only {
                 ui.label(RichText::new(tl!("A type of a shipped library: read only")).weak());
             } else if self.unwritten {
                 let view = tl!("Text");

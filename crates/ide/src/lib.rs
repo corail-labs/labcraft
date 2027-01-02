@@ -52,6 +52,7 @@ use kit_shell::toolbar::{self, Look};
 use kit_shell::top_bar::{self, Answer, Bar, Tool};
 use labcraft_editor::{Canvas, ConstantKind, Helped, Intent, Selection, Shown, Step, Theme};
 use labcraft_engine::bug_report::Machine;
+use labcraft_engine::linked::ReadOnlyKind;
 use labcraft_engine::settings::{self as keyed, Stores, Values};
 use labcraft_engine::view::export::{Export, Format};
 use labcraft_engine::view::jumps::{self, Way};
@@ -3906,6 +3907,11 @@ impl Ide {
             return Err(says!("Run: here, {why}", why = Said::message(why.to_owned())).into());
         }
         let Some(function) = function else { return Err(says!("Run: no function shown").into()) };
+        if view.read_only(function) == Some(ReadOnlyKind::Linked) {
+            return Err(
+                says!("Run: `{function}` belongs to a library of another folder; run a function of your project that calls it", function).into()
+            );
+        }
         if view.is_shipped(function) {
             return Err(says!("Run: `{function}` belongs to a library of LabCraft; run a function of your project that calls it", function).into());
         }
@@ -4910,8 +4916,8 @@ impl Ide {
 
     /// Why no gesture edits the diagram of `function` (ide.md 3), if none does.
     fn read_only(&self, view: &Published, function: &str) -> Option<Said> {
-        if view.is_shipped(function) {
-            return Some(Said::kept_english(SHIPPED_READ_ONLY));
+        if let Some(why) = of_a_library(view, function) {
+            return Some(Said::kept_english(why));
         }
         self.diagram_locked(view, &file_of(view, function)?, true)
     }
@@ -5491,13 +5497,13 @@ impl Ide {
     }
 
     /// What shows the function that a call calls, in a tab, not in preview (ide.md 3), or in its window (ide.md 9): one of
-    /// the project, or of a shipped library, read only. Else why none does.
+    /// the project, or of a library read only. Else why none does.
     fn opening(&self, view: &Published, function: String) -> Result<panels::Asked, Said> {
         // The list names a function by its file: one whose file has another name (`LC2023`) has no tab. The session lists
-        // those of a shipped library once one is shown.
+        // those of a library read only once one is shown.
         let listed = view.functions.iter().any(|listed| listed.function == function);
         let of_the_project =
-            || !function.contains('.') || self.callables.list.iter().any(|callable| !callable.shipped() && callable.is_drawn_as(&function));
+            || !function.contains('.') || self.callables.list.iter().any(|callable| callable.of_the_project() && callable.is_drawn_as(&function));
         if !listed && of_the_project() {
             return Err(says!("`{function}` has no tab: no file of the project is named after it", function = &function));
         }
@@ -6094,9 +6100,12 @@ impl Ide {
             self.say(why);
             return;
         }
-        // Nothing of a function of a shipped library is edited (ide.md 4).
-        if edits && on_drawing && shown.as_deref().is_some_and(|function| view.is_shipped(function)) {
-            self.say(Said::kept_english(SHIPPED_READ_ONLY));
+        // Nothing of a function of a library read only is edited (ide.md 4).
+        if edits
+            && on_drawing
+            && let Some(why) = shown.as_deref().and_then(|function| of_a_library(view, function))
+        {
+            self.say(Said::kept_english(why));
             return;
         }
         // The keys of the canvas on the view `Panel` that has the keyboard (ide.md 3).
@@ -7024,6 +7033,16 @@ fn text_locked() -> Said {
 }
 /// The line over a function of a shipped library (ide.md 3 and 4).
 const SHIPPED_READ_ONLY: &str = en!("A function of a shipped library: read only");
+/// The same, for a library of `dependencies`.
+const LINKED_READ_ONLY: &str = en!("A function of a library of another folder: read only");
+
+/// Why nothing of `function` is edited, when it is of a library that the project only reads.
+fn of_a_library(view: &Published, function: &str) -> Option<&'static str> {
+    Some(match view.read_only(function)? {
+        ReadOnlyKind::Shipped => SHIPPED_READ_ONLY,
+        ReadOnlyKind::Linked => LINKED_READ_ONLY,
+    })
+}
 
 /// The height of the band over a canvas.
 const BAND: f32 = 30.0;
@@ -7521,8 +7540,8 @@ fn reads_live(view: &Published, function: &str) -> bool {
 /// Why the operator window cannot open on `function` from its toolbar, when it cannot: no run starts at a function of a shipped
 /// library, and one without a panel has nothing to show an operator (ide.md 3).
 fn no_operator_window(view: &Published, function: &str) -> Option<&'static str> {
-    if view.is_shipped(function) {
-        return Some(SHIPPED_READ_ONLY);
+    if let Some(why) = of_a_library(view, function) {
+        return Some(why);
     }
     let panel = view.functions.iter().any(|listed| listed.function == function && listed.panel);
     (!panel).then_some(en!("This function has no panel to show"))
@@ -8574,10 +8593,11 @@ impl Content<'_> {
         // It no longer draws: its last drawing stays, dimmed and read only, under a band (ide.md 3).
         let kept = window.is_some_and(|window| window.kept);
         // A function of a shipped library is read only, and says so (ide.md 3 and 4).
-        let shipped = view.is_shipped(function);
+        let library = of_a_library(view, function);
+        let shipped = library.is_some();
         shown.words = self.ide.menu_words.clone();
         shown.catalog = self.ide.callables.seen_from(file.as_deref());
-        shown.read_only = shipped.then(|| Said::kept_english(SHIPPED_READ_ONLY));
+        shown.read_only = library.map(Said::kept_english);
         shown.marks = marks;
         if lights {
             shown.elements = panel_selected(view, function).to_vec();
@@ -8595,8 +8615,8 @@ impl Content<'_> {
         if locked {
             ui.label(RichText::new(text_locked().to_string()).color(ui.visuals().warn_fg_color));
         }
-        if shipped {
-            ui.label(RichText::new(kit_i18n::text(SHIPPED_READ_ONLY)).weak());
+        if let Some(why) = library {
+            ui.label(RichText::new(kit_i18n::text(why)).weak());
         }
         // A function of a shipped library is read to be understood: its canvas pans, zooms and selects, its context menus copy
         // a node and open the function of a call, and nothing of what it asks that would edit is sent.
@@ -9099,16 +9119,16 @@ impl Content<'_> {
             _ => Vec::new(),
         };
         // The block of a function of a shipped library is shown, never edited (ide.md 4).
-        let shipped = self.view.is_shipped(function);
-        if shipped {
-            ui.label(RichText::new(kit_i18n::text(SHIPPED_READ_ONLY)).weak());
+        let library = of_a_library(self.view, function);
+        if let Some(why) = library {
+            ui.label(RichText::new(kit_i18n::text(why)).weak());
         }
         let pane = self.ide.blocks.entry(function.to_owned()).or_default();
         for asked in pane.show(ui, &drawing, theme, &diagnostics) {
-            match asked {
-                block::Asked::Command(..) if shipped => self.ide.say(Said::kept_english(SHIPPED_READ_ONLY)),
-                block::Asked::Command(id, params) => self.ide.send_edit(self.host, self.view, function, id, params),
-                block::Asked::Say(text) => self.ide.say(text),
+            match (asked, library) {
+                (block::Asked::Command(..), Some(why)) => self.ide.say(Said::kept_english(why)),
+                (block::Asked::Command(id, params), None) => self.ide.send_edit(self.host, self.view, function, id, params),
+                (block::Asked::Say(text), _) => self.ide.say(text),
             }
         }
     }

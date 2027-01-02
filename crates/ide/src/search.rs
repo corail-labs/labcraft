@@ -131,16 +131,21 @@ impl Sought {
     }
 }
 
-/// The name of the type of a `.lct`, of the project or of a shipped library: `bench/Step.lct` is `bench.Step`.
+/// The path of a file below what holds the libraries that the project only reads: `visa/open.lcf` for `<labcraft>/visa/open.lcf`.
+fn below(file: &str) -> &str {
+    labcraft_engine::linked::read_only_path(file).map_or(file, |(_, below)| below)
+}
+
+/// The name of the type of a `.lct`, of the project or of a library read only: `bench/Step.lct` is `bench.Step`.
 pub(crate) fn type_of_file(file: &str) -> String {
-    let file = file.strip_prefix(labcraft_engine::shipped::PREFIX).unwrap_or(file);
+    let file = below(file);
     file.strip_suffix(".lct").unwrap_or(file).replace('/', ".")
 }
 
 /// What `name`, written in `file`, names: a function or a type of the library of the file, else from the root of the project. None for
 /// anything else.
 pub(crate) fn named(name: &str, file: &str, view: &Published, callables: &[Callable]) -> Option<Sought> {
-    let library = library_of(file.strip_prefix(labcraft_engine::shipped::PREFIX).unwrap_or(file));
+    let library = library_of(below(file));
     let beside = (!library.is_empty() && !name.contains('.')).then(|| format!("{library}.{name}"));
     let known = |name: &str| {
         if view.functions.iter().any(|listed| listed.function == name) {

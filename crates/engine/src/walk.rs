@@ -43,6 +43,9 @@ pub struct Walked {
     pub refused: Vec<Refused>,
     /// The folders, without links, that hold a [`MANIFEST`]: each is a library, whatever else it holds (spec 4.2).
     pub manifests: Vec<PathBuf>,
+    /// How many folders it went through, and the bytes of the files that are to be read: what it costs.
+    pub folders: usize,
+    pub bytes: u64,
     pub report: Report,
 }
 
@@ -154,10 +157,20 @@ pub fn walk_alone(ws: &dyn Workspace, folder: &Path, current: Option<&Path>, lim
 /// As [`walk_alone`], of a folder known without links, its files shown under `shown`: for a library of another folder, which
 /// reports name by the name that a `use` gives it (`docs/cli.md`, 3).
 pub fn walk_as(ws: &dyn Workspace, folder: &Path, shown: &str, limits: &Limits) -> Walked {
-    let mut walked = Walked { files: Vec::new(), refused: Vec::new(), manifests: Vec::new(), report: Report::for_limits(limits) };
+    walk_named(ws, folder, shown, limits, Bounds { alone: true, ..BOUNDS })
+}
+
+/// As [`walk_as`], with the folders below: the library and its sub-libraries, no more than `files` files and as many folders.
+pub fn walk_whole_as(ws: &dyn Workspace, folder: &Path, shown: &str, limits: &Limits, files: usize) -> Walked {
+    walk_named(ws, folder, shown, limits, Bounds { files: files.min(BOUNDS.files), ..BOUNDS })
+}
+
+fn walk_named(ws: &dyn Workspace, folder: &Path, shown: &str, limits: &Limits, bounds: Bounds) -> Walked {
+    let mut walked =
+        Walked { files: Vec::new(), refused: Vec::new(), manifests: Vec::new(), folders: 0, bytes: 0, report: Report::for_limits(limits) };
     let mut said = Said { paths: HashSet::new(), in_walks: false };
     let given = Given { path: folder, shown, current: None, through_a_link: false };
-    walk_root(ws, &given, limits, Bounds { alone: true, ..BOUNDS }, &mut said, &mut walked);
+    walk_root(ws, &given, limits, bounds, &mut said, &mut walked);
     walked
 }
 
@@ -248,7 +261,8 @@ pub fn walk_within(ws: &dyn Workspace, paths: &[PathBuf], current: Option<&Path>
     });
     let mut said = Said { paths: HashSet::new(), in_walks };
     let mut folders = HashSet::new();
-    let mut walked = Walked { files: Vec::new(), refused: Vec::new(), manifests: Vec::new(), report: Report::for_limits(limits) };
+    let mut walked =
+        Walked { files: Vec::new(), refused: Vec::new(), manifests: Vec::new(), folders: 0, bytes: 0, report: Report::for_limits(limits) };
     for Named { given, shown, real } in named {
         let (real, metadata) = match real.and_then(|real| ws.metadata(&real).map(|metadata| (real, metadata))) {
             Ok(found) => found,
@@ -354,7 +368,8 @@ fn walk_root(ws: &dyn Workspace, given: &Given<'_>, limits: &Limits, bounds: Bou
     };
     root.folder(given.path, given.shown, 1);
     walked.manifests.extend_from_slice(&root.manifests);
-    root.finish(given.shown, &mut walked.files, &mut walked.refused);
+    walked.folders += root.folders;
+    walked.bytes = walked.bytes.saturating_add(root.finish(given.shown, &mut walked.files, &mut walked.refused));
 }
 
 /// Keeps what comes first, however the list was made: a folder can hold millions, so a caller calls this as soon as
@@ -461,10 +476,11 @@ impl Root<'_> {
         }
     }
 
-    /// What comes first in the order of the paths stays, and is either to read or refused.
-    fn finish(mut self, shown: &str, files: &mut Vec<Found>, refused: &mut Vec<Refused>) {
+    /// What comes first in the order of the paths stays, and is either to read or refused; the bytes of what stays.
+    fn finish(mut self, shown: &str, files: &mut Vec<Found>, refused: &mut Vec<Refused>) -> u64 {
         self.too_many_files |= keep_first(&mut self.entries, self.bounds.files);
         let too_many_bytes = self.keep_within_the_bytes();
+        let bytes = self.entries.iter().fold(0_u64, |total, entry| total.saturating_add(entry.size));
         let left_out = [
             (self.too_many_files, format!("files left out: over the limit of {} files in a folder", self.bounds.files)),
             (self.too_many_folders, format!("folders left out: over the limit of {} folders, the one given included", self.bounds.files)),
@@ -491,6 +507,7 @@ impl Root<'_> {
                 }
             }
         }
+        bytes
     }
 
     fn keep_within_the_bytes(&mut self) -> bool {

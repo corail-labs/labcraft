@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 use super::members::{self, MAX_USES};
 use crate::error::{CommandError, did_you_mean};
 use crate::files::{bytes_of, text_of};
+use crate::linked::reading::judge_kept;
 use crate::params::Params;
 use crate::paths::{self, Place, Wanted};
 use crate::session::Session;
@@ -45,7 +46,7 @@ fn of_type(session: &mut Session, ty: &str, limit: usize) -> Result<Value, Comma
         error.parameter = Some("type".to_owned());
         error
     };
-    let place = paths::judge(&*session.ws, &session.root, &file, "type", Wanted::File, true)?;
+    let place = judge_kept(session, &file, "type", Wanted::File)?;
     let mut found = members::uses_in(session, &place, None, limit, true).map_err(about)?;
     if let Some(found) = found.as_object_mut() {
         // Of a member alone.
@@ -56,7 +57,7 @@ fn of_type(session: &mut Session, ty: &str, limit: usize) -> Result<Value, Comma
 
 /// What a type asked by its name is.
 enum Named {
-    /// That of a file of the project, or of a shipped library that nothing imports.
+    /// That of a file of the project, or of a library read only that nothing imports.
     Of(String),
     /// That of a library that the project imports: a shipped one, or one of a `--lib-path`.
     Dependency(TypeName),
@@ -84,9 +85,8 @@ fn named_type(session: &Session, ty: &str) -> Result<Named, CommandError> {
     }
     // A library that the project imports under this name has no such type.
     let imported = checked.is_some_and(|(checked, _)| checked.library_called(library).is_some());
-    let shipped = format!("{PREFIX}{file}");
-    if !imported && session.config.shipped.file(&shipped).is_some() {
-        return Ok(Named::Of(shipped));
+    if let Some(read_only) = read_only_file(session, &file).filter(|_| !imported) {
+        return Ok(Named::Of(read_only));
     }
     let of_library = |found: &labcraft_check::DeclaredLibrary, names: &Interner| -> Vec<String> {
         found.types.keys().map(|name| joined(&found.called, names.resolve(*name))).collect()
@@ -117,6 +117,16 @@ pub(super) fn listed(mut unread: Vec<String>) -> (Vec<String>, bool) {
     (unread, cut)
 }
 
+/// The file of this path in a library that the project only reads, `<linked>/meas/raw/twice.lcf` before `<labcraft>/visa/open.lcf`.
+fn read_only_file(session: &Session, file: &str) -> Option<String> {
+    let linked = format!("{}{file}", labcraft_check::LINKED);
+    if matches!(judge_kept(session, &linked, "file", Wanted::File), Ok(Place::Linked { exists: true, .. })) {
+        return Some(linked);
+    }
+    let shipped = format!("{PREFIX}{file}");
+    session.config.shipped.file(&shipped).is_some().then_some(shipped)
+}
+
 fn of_function(session: &mut Session, function: &str, element: Option<&str>, limit: usize) -> Result<Value, CommandError> {
     let root = session.root.clone();
     session.checked(&root)?;
@@ -133,8 +143,8 @@ fn of_function(session: &mut Session, function: &str, element: Option<&str>, lim
                 let why = format!("`{file}` does not read, so its uses cannot be found: mend it first (`library.check` says what)");
                 return Err(CommandError::of("file.unparsed", "function", why));
             }
-            // A function of a shipped library that nothing imports has no use.
-            if element.is_some() || session.config.shipped.file(&format!("{PREFIX}{file}")).is_none() {
+            // A function of a library read only that nothing imports has no use.
+            if element.is_some() || read_only_file(session, &file).is_none() {
                 return Err(unknown("function", function, kept.map(|(checked, names)| functions(checked, names)).unwrap_or_default()));
             }
             Uses::default()
@@ -251,7 +261,7 @@ impl Texts {
 
     fn read(&mut self, session: &Session, shown: &str) -> Option<()> {
         if self.file != shown {
-            let place = paths::judge(&*session.ws, &session.root, shown, "file", Wanted::File, true).ok()?;
+            let place = judge_kept(session, shown, "file", Wanted::File).ok()?;
             let (bytes, _) = bytes_of(session, &place, "file").ok()?;
             self.text = text_of(bytes, "file", shown).ok()?;
             shown.clone_into(&mut self.file);

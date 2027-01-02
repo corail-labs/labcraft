@@ -17,6 +17,40 @@ use crate::session::Session;
 use crate::settings::toml_in_project;
 use crate::workspace::Workspace;
 
+pub(crate) mod reading;
+
+/// What a library is that the project only reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadOnlyKind {
+    /// Shipped with LabCraft: its files never change.
+    Shipped,
+    /// Of another folder, by `dependencies`.
+    Linked,
+}
+
+/// What holds a file that the project only reads, by its path as reports and commands give it, and the path below that:
+/// `visa/open.lcf` for `<labcraft>/visa/open.lcf`. None for a file of the project.
+pub fn read_only_path(path: &str) -> Option<(ReadOnlyKind, &str)> {
+    let shipped = path.strip_prefix(crate::shipped::PREFIX).map(|below| (ReadOnlyKind::Shipped, below));
+    shipped.or_else(|| path.strip_prefix(LINKED).map(|below| (ReadOnlyKind::Linked, below)))
+}
+
+/// The library of `dependencies`, or the sub-library of one, that holds this file: `meas.raw` for `<linked>/meas/raw/twice.lcf`.
+pub(crate) fn library_of_file(file: &str) -> Option<String> {
+    let (folder, _) = file.strip_prefix(LINKED)?.rsplit_once('/')?;
+    Some(labcraft_types::normalize(folder).replace('/', "."))
+}
+
+/// Whether a path, as reports and commands give it, is a file of a library of `dependencies` (`<linked>/meas/read_volts.lcf`).
+pub fn is_linked_file(path: &str) -> bool {
+    path.starts_with(LINKED)
+}
+
+/// Whether it is a file that the project only reads: of a library of `dependencies`, or of a shipped one.
+pub fn is_read_only_file(path: &str) -> bool {
+    read_only_path(path).is_some()
+}
+
 /// The file, from the root.
 const FILE: &str = ".labcraft/libraries.toml";
 /// At most this many bytes of it are read: 256 libraries hold far less.

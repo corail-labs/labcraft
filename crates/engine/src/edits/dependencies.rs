@@ -91,7 +91,7 @@ fn judged(after: String, meant: &BTreeMap<&str, Option<&str>>) -> Result<String,
 }
 
 /// The manifest with an entry more: `name = { path = "…" }`, after the others.
-pub(super) fn with_entry(text: &str, name: &str, path: &str) -> Result<String, String> {
+pub(crate) fn with_entry(text: &str, name: &str, path: &str) -> Result<String, String> {
     let document = parsed(text)?;
     let line = line_ending(text);
     let entry = format!("{} = {{ path = {} }}", key(name), quoted(path));

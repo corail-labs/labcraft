@@ -399,7 +399,7 @@ enum Read {
 fn read_sim(session: &Session, given: &str, max_nesting: u32) -> Result<Read, CommandError> {
     let place = paths::judge(&*session.ws, &session.root, given, "sim", Wanted::Simulation, true)?;
     let shown = match &place {
-        Place::Project { shown, .. } => shown.clone(),
+        Place::Project { shown, .. } | Place::Linked { shown, .. } => shown.clone(),
         Place::Shipped(shown) => shown.clone(),
     };
     let _ = max_nesting;
@@ -1094,7 +1094,7 @@ fn serves(session: &Session, native: &str, library: &str) -> bool {
 /// How a simulation file is shown: from the root, or as a shipped file.
 fn sim_shown(session: &Session, given: &str) -> String {
     match paths::judge(&*session.ws, &session.root, given, "sim", Wanted::Simulation, true) {
-        Ok(Place::Project { shown, .. } | Place::Shipped(shown)) => shown,
+        Ok(Place::Project { shown, .. } | Place::Linked { shown, .. } | Place::Shipped(shown)) => shown,
         Err(_) => slashed(std::path::Path::new(given)),
     }
 }

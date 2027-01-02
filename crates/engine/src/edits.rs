@@ -20,11 +20,12 @@ use labcraft_types::{Diagnostic, Interner, Report, Severity, Ty, WireName};
 use serde_json::{Map, Value, json};
 
 mod compared;
-mod dependencies;
+pub(crate) mod dependencies;
 mod described;
 mod folders;
 mod library;
 mod linking;
+mod looking;
 mod manifest;
 mod mask;
 mod members;
@@ -36,6 +37,7 @@ pub(crate) use described::describe_library;
 pub use library::new_library_refused;
 pub(crate) use library::{create_library, rename_library};
 pub(crate) use linking::{add_library, copy_libraries, set_folder, unlink};
+pub(crate) use looking::look_at_library;
 pub(crate) use manifest::{set_manifest, set_private};
 pub(crate) use mask::set_mask;
 pub(crate) use members::MAX_USES;
@@ -886,7 +888,7 @@ struct Drawings(Rc<RefCell<VecDeque<Pictured>>>);
 /// is the one on the disk.
 type Typed = (String, String, Option<Arc<FoldersChecked>>);
 
-/// A check that a judge reads: that of the root, or that of a shipped library, which its window keeps.
+/// A check that a judge reads: that of the root, or that of a library that the project only reads, which its window keeps.
 #[derive(Clone, Copy)]
 struct Kept<'a> {
     checked: Option<(&'a Checked, &'a Interner)>,
@@ -909,7 +911,7 @@ impl<'a> From<&'a Loaded> for Kept<'a> {
 struct SessionJudge<'a> {
     session: &'a Session,
     /// The check of the root before the command, with the texts of a batch when it changed another file (`Texts::judged`);
-    /// for a file of a shipped library, the check of that library.
+    /// for a file of a shipped library or of a linked one, the check of that library.
     kept: Kept<'a>,
     /// The texts of a batch not written yet.
     memory: &'a BTreeMap<PathBuf, Vec<u8>>,
@@ -952,10 +954,10 @@ impl SessionJudge<'_> {
         self.kept.checked
     }
 
-    /// Whether `kept` is the check of these texts, those of `file` among them: each is the one on the disk. A file of a
-    /// shipped library never changes.
+    /// Whether `kept` is the check of these texts, those of `file` among them: each is the one on the disk. A file that
+    /// the project only reads is never written.
     fn keeps(&self, file: &str, files: &BTreeMap<PathBuf, Vec<u8>>) -> bool {
-        crate::shipped::is_shipped_file(file)
+        crate::linked::is_read_only_file(file)
             || files.iter().all(|(path, bytes)| bytes_now(self.session, path).ok().flatten().as_deref() == Some(bytes.as_slice()))
     }
 
@@ -1246,7 +1248,7 @@ impl Judge for SessionJudge<'_> {
     }
 
     fn shipped_library(&self, file: &str) -> Option<labcraft_edit::OwnLibrary> {
-        let (checked, names) = self.checked().filter(|_| crate::shipped::is_shipped_file(file))?;
+        let (checked, names) = self.checked().filter(|_| crate::linked::is_read_only_file(file))?;
         let found = checked.files.iter().find(|found| found.shown == file)?;
         let library = checked.libraries.get(found.library as usize)?;
         let declares = library.functions.keys().chain(library.types.keys()).map(|name| names.resolve(*name).to_owned()).collect();
@@ -1671,7 +1673,7 @@ pub(crate) fn still_selectable(session: &mut Session, file: &str, selection: &mu
 }
 
 /// What reads the file `file` with the judge of the check that has it, writing nothing: `view.select`, `fragment.copy` and the
-/// labels that a batch gives first. A file of the project, or of a shipped library, which the window shows read only. `read`
+/// labels that a batch gives first. A file of the project, or of a library that the window shows read only. `read`
 /// takes the file as `edit` reads it, its name as shown, the judge and the limits.
 fn reading<T>(
     session: &mut Session,
@@ -1679,10 +1681,11 @@ fn reading<T>(
     read: impl FnOnce(&Files, &str, &SessionJudge, &labcraft_types::Limits) -> Result<T, EditError>,
 ) -> Result<T, CommandError> {
     let loaded;
-    let (shown, text, kept) = if crate::shipped::is_shipped_file(file) {
-        let place = paths::judge(&*session.ws, &session.root, file, "file", Wanted::File, true)?;
+    let (shown, text, kept) = if crate::linked::is_read_only_file(file) {
+        let place = crate::linked::reading::judge(session, file, "file", Wanted::File)?;
         let (bytes, shown) = bytes_of(session, &place, "file")?;
-        loaded = crate::view::shipped_of(session, file).ok_or_else(|| no_function_file(&shown))?;
+        let holds_it = |loaded: &std::sync::Arc<Loaded>| loaded.functions.iter().any(|function| function.shown == file);
+        loaded = crate::view::read_only_of(session, file).filter(holds_it).ok_or_else(|| no_function_file(&shown))?;
         (shown.clone(), text_of(bytes, "file", &shown)?, Kept::from(&*loaded))
     } else {
         let target = target(session, file)?;

@@ -59,7 +59,7 @@ pub(crate) fn not_simulation(parameter: &str, shown: &str, what: &str, why: &str
     )
 }
 
-/// The bytes of a file of the project or of a shipped library, bounded by `--max-file-size`.
+/// The bytes of a file of the project or of a library that it only reads, bounded by `--max-file-size`.
 pub(crate) fn bytes_of(session: &Session, place: &Place, parameter: &str) -> Result<(Cow<'static, [u8]>, String), CommandError> {
     match place {
         Place::Shipped(shown) => {
@@ -70,7 +70,7 @@ pub(crate) fn bytes_of(session: &Session, place: &Place, parameter: &str) -> Res
                 .ok_or_else(|| CommandError::of("path.not_found", parameter, format!("`{shown}` is no shipped file")))?;
             Ok((Cow::Borrowed(bytes), shown.clone()))
         }
-        Place::Project { path, shown, exists } => {
+        Place::Project { path, shown, exists } | Place::Linked { path, shown, exists } => {
             if !exists {
                 return Err(CommandError::of("path.not_found", parameter, format!("`{shown}` does not exist")));
             }
@@ -104,10 +104,10 @@ fn project_file(session: &Session, params: &Params, parameter: &str, wanted: Wan
 
 /// `file.read`.
 pub fn read(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
-    let place = paths::judge(&*session.ws, &session.root, params.text("path")?, "path", Wanted::File, true)?;
+    let place = crate::linked::reading::judge(session, params.text("path")?, "path", Wanted::File)?;
     let (bytes, shown) = bytes_of(session, &place, "path")?;
     let text = text_of(bytes, "path", &shown)?;
-    if let Place::Project { path, .. } = &place
+    if let Place::Project { path, .. } | Place::Linked { path, .. } = &place
         && is_simulation(path)
         && let Err(why) = reads_as_simulation(session, &text)
     {

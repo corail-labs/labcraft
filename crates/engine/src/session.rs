@@ -59,6 +59,8 @@ pub struct Session {
     pub(crate) view: crate::view::View,
     /// The shipped libraries that a tab showed or that a search looked in, by their name, each checked once (`view::check_shipped`).
     pub(crate) checked_shipped: std::collections::HashMap<String, Arc<crate::drawings::Loaded>>,
+    /// What `functions.list` gives of each library of another folder (`linked::reading::entries`).
+    pub(crate) linked_lists: crate::linked::reading::Lists,
     /// The first check of the root, made in the background when the session starts.
     #[cfg(not(target_arch = "wasm32"))]
     first: Option<std::thread::JoinHandle<Option<Kept>>>,
@@ -110,6 +112,7 @@ impl Session {
             runs,
             view: crate::view::View::default(),
             checked_shipped: std::collections::HashMap::new(),
+            linked_lists: crate::linked::reading::Lists::new(),
             #[cfg(not(target_arch = "wasm32"))]
             first: None,
             history: crate::history::History::default(),
@@ -533,6 +536,7 @@ impl Session {
             "project.uses" => crate::edits::project_uses(self, params),
             "project.search" => crate::edits::project_search(self, params),
             "library.add" => crate::edits::add_library(self, author, command, params),
+            "library.look" => crate::edits::look_at_library(self, params),
             "library.copy_into_project" => crate::edits::copy_libraries(self, author, command, params),
             "library.set_folder" => crate::edits::set_folder(self, author, command, params),
             "library.unlink" => crate::edits::unlink(self, author, command, params),
@@ -681,7 +685,7 @@ pub(crate) fn written(shown: &str) -> Value {
 }
 
 /// The commands that read a folder outside the project, which only the user names (commands.md 9.12).
-const USER_ALONE: [&str; 3] = ["library.add", "library.copy_into_project", "library.set_folder"];
+const USER_ALONE: [&str; 4] = ["library.add", "library.copy_into_project", "library.look", "library.set_folder"];
 
 /// Refuses an agent a command that is the user's alone, with a window or without: a host asks before it asks the user about the call.
 pub fn refuse_to_agents(author: &Author, id: &str) -> Result<(), CommandError> {

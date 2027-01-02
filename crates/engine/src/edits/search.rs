@@ -62,6 +62,13 @@ pub(crate) fn project_search(session: &mut Session, params: &Params) -> Result<V
     if shipped.is_none() {
         session.checked(&root)?;
     }
+    // A file of a library of another folder, which nothing else of the project holds.
+    let linked = match only.as_deref().filter(|file| crate::linked::is_linked_file(file)) {
+        None => None,
+        // By the check of the project as it is now: the view can still show a library whose entry is gone.
+        Some(file) if crate::linked::reading::judge_kept(session, file, "file", crate::paths::Wanted::File).is_err() => return Err(no_file(file)),
+        Some(file) => Some(crate::view::read_only_of(session, file).ok_or_else(|| no_file(file))?),
+    };
     let clock = std::sync::Arc::clone(&session.config.clock);
     let mut search = Search {
         sought,
@@ -74,7 +81,12 @@ pub(crate) fn project_search(session: &mut Session, params: &Params) -> Result<V
         found: Vec::new(),
         stopped: None,
     };
-    let (unread, cut) = if shipped.is_some() {
+    let (unread, cut) = if let Some(loaded) = &linked {
+        if let Some(checked) = &loaded.checked {
+            search.files(session, checked, &loaded.names, wanted);
+        }
+        (Vec::new(), false)
+    } else if shipped.is_some() {
         (Vec::new(), false)
     } else {
         let session = &*session;
@@ -120,7 +132,7 @@ pub(crate) fn project_search(session: &mut Session, params: &Params) -> Result<V
 }
 
 fn no_file(file: &str) -> CommandError {
-    CommandError::of("params.invalid", "file", format!("no program `{file}` in the project or the shipped libraries"))
+    CommandError::of("params.invalid", "file", format!("no program `{file}` in the project or the libraries it reads"))
 }
 
 /// Where `text` says `sought`, compared as `project.search` compares, line by line and in code points from its start: the first `most`,

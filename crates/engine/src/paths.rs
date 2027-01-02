@@ -41,6 +41,9 @@ pub enum Place {
     Project { path: PathBuf, shown: String, exists: bool },
     /// A file of a shipped library, `<labcraft>/visa/open.lcf`, read only.
     Shipped(String),
+    /// A file of a library of another folder, `<linked>/meas/read_volts.lcf`, read only too: where it is, and how reports show it. Only
+    /// `linked::reading::judge` gives one.
+    Linked { path: PathBuf, shown: String, exists: bool },
 }
 
 /// What a file of a command may be.
@@ -120,7 +123,7 @@ pub fn in_project(ws: &dyn Workspace, root: &Path, given: &str, parameter: &str,
     match judge(ws, root, given, parameter, wanted, false)? {
         Place::Project { path, shown, exists } => Ok((path, shown, exists)),
         // Never reached, as `judge` refuses a shipped file first; said in the same words all the same.
-        Place::Shipped(_) => Err(outside(parameter, "a shipped library is never written")),
+        Place::Shipped(_) | Place::Linked { .. } => Err(outside(parameter, "a shipped library is never written")),
     }
 }
 
@@ -185,6 +188,51 @@ pub(crate) fn folder_outside(ws: &dyn Workspace, root: &Path, given: &str, param
         return Err(CommandError::of("params.invalid", parameter, message));
     }
     Ok(found)
+}
+
+/// What names a file of a library of `dependencies`, `<linked>/meas/raw/twice.lcf`: the library, `meas`, and the path below its folder.
+pub(crate) fn linked_parts(given: &str, parameter: &str) -> Result<(String, String), CommandError> {
+    refuse_unbounded(given, parameter)?;
+    let rest = given.strip_prefix(labcraft_check::LINKED).unwrap_or(given).replace('\\', "/");
+    refuse_windows_forms(&rest, parameter)?;
+    let split = rest.split_once('/').filter(|_| !rest.split('/').any(|name| matches!(name, "" | "." | "..")));
+    let Some((library, below)) = split else {
+        return Err(invalid(parameter, format!("`{given}` is not the name of a file of a library of `dependencies`")));
+    };
+    Ok((labcraft_types::normalize(library).into_owned(), below.to_owned()))
+}
+
+/// A file of the library `name` of `dependencies`, whose folder is `place`, without links: read, never written. A hidden name is out
+/// of reach, `.labcraft` too, which is that of the project where the library lives, and a link counts by its target, which must be in the folder.
+pub(crate) fn in_linked(
+    ws: &dyn Workspace,
+    place: &Path,
+    (name, below): (&str, &str),
+    parameter: &str,
+    wanted: Wanted,
+) -> Result<Place, CommandError> {
+    let shown = |below: &str| format!("{}{name}/{below}", labcraft_check::LINKED);
+    let refuse_hidden = |below: &str| match below.split('/').find(|name| name.starts_with('.')) {
+        Some(name) => Err(outside(parameter, format!("`{name}` is hidden: files and folders whose name starts with `.` are out of reach"))),
+        None => Ok(()),
+    };
+    refuse_hidden(below)?;
+    let path: PathBuf = place.join(below.split('/').collect::<PathBuf>());
+    let (path, below, exists) = match ws.canonicalize(&path) {
+        Ok(real) => {
+            let Ok(inside) = real.strip_prefix(place) else {
+                return Err(outside(parameter, format!("`{}` leads out of the library through a link", shown(below))));
+            };
+            let inside = crate::walk::slashed(inside);
+            refuse_windows_forms(&inside, parameter)?;
+            refuse_hidden(&inside)?;
+            (real, inside, true)
+        }
+        Err(_) => (path, below.to_owned(), false),
+    };
+    let shown = shown(&below);
+    judge_kind(ws, &path, &shown, exists, parameter, wanted)?;
+    Ok(Place::Linked { path, shown, exists })
 }
 
 /// Whether a path without links is on a network share or a device that is not that of the project.

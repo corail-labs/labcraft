@@ -689,7 +689,11 @@ pub fn operator_window(session: &mut Session, params: &Params) -> Result<Value, 
     known(view, &function)?;
     // A window of the run: never of a shipped function, which no run starts at.
     if !view.now.functions.iter().any(|listed| listed.function == function) {
-        return Err(CommandError::of("params.invalid", "function", format!("`{function}` is a function of a shipped library: no run starts there")));
+        return Err(CommandError::of(
+            "params.invalid",
+            "function",
+            format!("`{function}` is a function of a library that is read only here: no run starts there"),
+        ));
     }
     match &mut view.now.operator {
         // Open already: it comes to the front.

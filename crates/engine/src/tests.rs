@@ -1428,7 +1428,7 @@ fn diagram_export_writes_a_function_of_a_shipped_library_that_no_window_has_show
     assert_eq!(shown(&session), before);
     // A name that the library does not have, and one of no library.
     for name in ["tool.none", "none.f"] {
-        let unknown = format!("unknown function `{name}`: not a function of the folder open nor of a shipped library");
+        let unknown = format!("unknown function `{name}`: not a function of the folder open nor of a library it can read");
         assert_eq!(export(&mut session, name, "none.svg"), Err(("params.invalid", unknown)));
     }
     // The picture is the one that it gives once the window shows the function.

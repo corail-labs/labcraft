@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
-use labcraft_check::{Checked, MemberPlaces, TypeName, TypeUses, UnresolvedPlaces};
+use labcraft_check::{Checked, DeclaredLibrary, MemberPlaces, TypeName, TypeUses, UnresolvedPlaces};
 use labcraft_types::Interner;
 use serde_json::{Value, json};
 
@@ -12,8 +12,9 @@ use super::command_error;
 use super::uses::written;
 use crate::error::CommandError;
 use crate::files::{bytes_of, text_of};
+use crate::linked::{ReadOnlyKind, read_only_path};
 use crate::params::Params;
-use crate::paths::{self, Place, Wanted};
+use crate::paths::{Place, Wanted};
 use crate::session::Session;
 
 /// At most this many uses in a result, this many unresolved places and this many files, then `truncated` (commands.md 6.7,
@@ -85,9 +86,9 @@ pub(super) fn unread_under(session: &Session, folder: &PathBuf, checked: Option<
     unread
 }
 
-/// `type.uses`: what uses a type of the project or of a shipped library, or one of its members, in the project.
+/// `type.uses`: what uses a type of the project or of a library that it only reads, or one of its members, in the project.
 pub(crate) fn uses(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
-    let place = paths::judge(&*session.ws, &session.root, params.text("file")?, "file", Wanted::File, true)?;
+    let place = crate::linked::reading::judge(session, params.text("file")?, "file", Wanted::File)?;
     uses_in(session, &place, params.str("member"), MAX_USES, false)
 }
 
@@ -122,12 +123,12 @@ pub(super) fn uses_in(session: &mut Session, place: &Place, member: Option<&str>
     let of = match place {
         Place::Project { .. } => type_of(checked, &shown),
         Place::Shipped(_) if replaced => None,
-        Place::Shipped(_) => shipped_type(checked, names, &shown),
+        Place::Shipped(_) | Place::Linked { .. } => read_only_type(checked, names, &shown),
     };
     let of = match (of, place) {
         (Some(of), _) if members.is_none() || checked.knows_members_of(of) => Some(of),
-        // A shipped type whose library nothing imports has no use.
-        (None, Place::Shipped(_)) => None,
+        // A type of a library read only that nothing imports has no use.
+        (None, Place::Shipped(_) | Place::Linked { .. }) => None,
         _ => return Err(command_error(labcraft_edit::uses_unknown(&shown, fault(checked, names, &shown).as_deref()))),
     };
     let found = match (of, member.map(|member| names.find(member))) {
@@ -150,12 +151,17 @@ fn replaces(session: &Session, shown: &str) -> bool {
     session.config.lib_paths.iter().any(|root| is_folder(root.join(&folder)))
 }
 
-/// The type of a shipped file, `<labcraft>/visa/Session.lct`, among the dependencies of the check: the file bears its name
+/// The type of a file that the project only reads, `<labcraft>/visa/Session.lct`, among the dependencies of the check: the file bears its name
 /// (R-22).
-fn shipped_type(checked: &Checked, names: &Interner, shown: &str) -> Option<TypeName> {
-    let (folder, file) = shown.strip_prefix(crate::shipped::PREFIX)?.rsplit_once('/')?;
+fn read_only_type(checked: &Checked, names: &Interner, shown: &str) -> Option<TypeName> {
+    let (kind, below) = read_only_path(shown)?;
+    let (folder, file) = below.rsplit_once('/')?;
     let name = names.find(file.strip_suffix(".lct")?)?;
-    let library = folder.replace('/', ".");
-    let index = checked.libraries.iter().position(|found| found.shipped && found.name == library && found.types.contains_key(&name))?;
+    let library = labcraft_types::normalize(folder).replace('/', ".");
+    let is_it = |found: &DeclaredLibrary| match kind {
+        ReadOnlyKind::Shipped => found.shipped && found.name == library,
+        ReadOnlyKind::Linked => found.linked.is_some() && found.called == library,
+    };
+    let index = checked.libraries.iter().position(|found| is_it(found) && found.types.contains_key(&name))?;
     Some(TypeName { library: u32::try_from(index).ok()?, name })
 }

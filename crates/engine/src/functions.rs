@@ -30,16 +30,24 @@ const MAX_ARRAYS: usize = 16;
 pub(crate) struct Entry {
     library: String,
     pub(crate) name: String,
-    /// Its file as reports show it (`<labcraft>/visa/open.lcf` for a shipped one); none for a primitive.
-    file: Option<String>,
-    kind: &'static str,
+    /// Its file as reports show it (`<labcraft>/visa/open.lcf` for a shipped one, `<linked>/meas/within.lcf` for one of another folder); none
+    /// for a primitive.
+    pub(crate) file: Option<String>,
+    pub(crate) kind: &'static str,
     signature: String,
     always: bool,
     /// Only the files directly in the folder of its library can name it (spec 4.4).
-    private: bool,
+    pub(crate) private: bool,
     categories: Vec<String>,
-    doc: Vec<String>,
+    pub(crate) doc: Vec<String>,
     typed: Typed,
+}
+
+impl Entry {
+    /// How many inputs and outputs a block of it has.
+    pub(crate) fn terminals(&self) -> usize {
+        self.typed.inputs.len() + self.typed.outputs.len()
+    }
 }
 
 /// Its name only: [`Shipped`] keeps every entry of the shipped libraries, and its `Debug` should not print them all.
@@ -469,7 +477,13 @@ fn qualify(ty: &mut TypeExpr, library: &[labcraft_types::Name], own: &dyn Fn(lab
 
 /// The entries of the files of one library, named `library.name`, its own types qualified; each file with its name in
 /// reports. `private` says what the library keeps for itself.
-fn entries_of(library: &str, files: &[(&File, &str)], names: &mut Interner, manifest: Option<&Manifest>, private: &HashSet<String>) -> Vec<Entry> {
+pub(crate) fn entries_of(
+    library: &str,
+    files: &[(&File, &str)],
+    names: &mut Interner,
+    manifest: Option<&Manifest>,
+    private: &HashSet<String>,
+) -> Vec<Entry> {
     let segments: Vec<labcraft_types::Name> =
         if library.is_empty() { Vec::new() } else { library.split('.').map(|segment| names.intern(segment)).collect() };
     let own_types: Vec<labcraft_types::Name> = files
@@ -519,6 +533,11 @@ fn entries_of(library: &str, files: &[(&File, &str)], names: &mut Interner, mani
     entries
 }
 
+/// The names that a library keeps for itself (spec 4.4).
+pub(crate) fn private_of(manifest: &Manifest) -> HashSet<String> {
+    manifest.private.iter().map(|(name, _)| labcraft_types::normalize(name).into_owned()).collect()
+}
+
 /// The shipped libraries, from their files as the checks of the session take them: read once, with the limits that
 /// `check` gives a shipped file, not those of the user (#439). [`Shipped::entries`] keeps them. A file that did not read
 /// lists nothing: `check` says why on it.
@@ -529,8 +548,7 @@ pub(crate) fn shipped_entries(shipped: &Shipped) -> Vec<Entry> {
         let shown: Vec<String> = library.files.iter().map(|file| library.shown_file(file.name)).collect();
         let files: Vec<(&File, &str)> = read.iter().zip(&shown).filter_map(|(file, shown)| Some((file.file()?, shown.as_str()))).collect();
         let manifest = Manifest::read(library.manifest).ok().map(|(manifest, _)| manifest);
-        let kept = manifest.iter().flat_map(|manifest| &manifest.private);
-        let private = kept.map(|(name, _)| labcraft_types::normalize(name).into_owned()).collect();
+        let private = manifest.as_ref().map(private_of).unwrap_or_default();
         // What another library keeps for itself is of no use to the project (commands.md 9.12).
         entries.extend(entries_of(library.name, &files, &mut names, manifest.as_ref(), &private).into_iter().filter(|entry| !entry.private));
     }
@@ -586,10 +604,12 @@ pub fn list(session: &mut Session, params: &Params) -> Result<Value, CommandErro
     // section 3, rule 1); the entries of that library come after.
     all.retain(|entry| PrimitiveLibrary::from_name(&entry.library).is_none_or(|library| !replaced.contains(&library)));
     all.extend(project);
+    let (linked, cut) = crate::linked::reading::entries(session);
+    all.extend(linked);
     follow_aliases(&mut all);
     let kept: Vec<Entry> =
         all.into_iter().filter(|entry| library.is_none_or(|library| entry.library == library) && entry.name.contains(filter)).collect();
-    let truncated = kept.len() > MAX_ENTRIES;
+    let truncated = cut || kept.len() > MAX_ENTRIES;
     let entries: Vec<Value> = kept
         .into_iter()
         .take(MAX_ENTRIES)

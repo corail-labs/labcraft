@@ -148,7 +148,7 @@ fn limit(description: &str) -> Value {
     json!({ "type": ["integer", "null"], "description": description, "minimum": 1, "maximum": 9_223_372_036_854_775_807_u64 })
 }
 
-const PATH_RULES: &str = "Paths are relative to the root of the project, written with `/`; a shipped library reads as `<labcraft>/visa/open.lcf`.";
+const PATH_RULES: &str = "Paths are relative to the root of the project, written with `/`; a shipped library reads as `<labcraft>/visa/open.lcf`, and one of `dependencies` as `<linked>/meas/read_volts.lcf`.";
 
 /// `jump` of `view.show_function` and `view.show_file`.
 const JUMP: &str = "For the window: the user goes there from another tab, to which `view.back` then goes back. It names the tab left, `{ \"function\" }` or `{ \"file\" }`; `{}` is that of the window of the project. Without it, the tab is shown as by a click on its title. What an agent shows is never a jump.";
@@ -215,7 +215,7 @@ fn catalog() -> Vec<Command> {
             id: "functions.list",
             label: "List functions",
             summary: "List every function and type the project can call, as signatures of the language",
-            description: "Every function and type the project can call: the primitives (`core`, `string`, `array`, `errors`, `time`, `ui`, `bytes`, `queue`, `notifier`), the shipped libraries (`visa`, `scpi`, `net`, `serial`, `file`, `csv`, `console`) and the project's own, each as a signature written in the language, with `always`, its error categories and the first line of its documentation (with `docs`, all of it and the description of each input and output). The project's own entries come from the last check of the root. At most 1,000 entries, primitives and shipped libraries first; `library` or `filter` narrow it. Call it once before writing a first program.",
+            description: "Every function and type the project can call: the primitives (`core`, `string`, `array`, `errors`, `time`, `ui`, `bytes`, `queue`, `notifier`), the shipped libraries (`visa`, `scpi`, `net`, `serial`, `file`, `csv`, `console`), the project's own and those of the libraries of its `dependencies`, each as a signature written in the language, with `always`, its error categories and the first line of its documentation (with `docs`, all of it and the description of each input and output). The project's own entries come from the last check of the root. At most 1,000 entries, primitives and shipped libraries first, those of `dependencies` last; `library` or `filter` narrow it. Call it once before writing a first program.",
             params: object(
                 &[
                     ("library", string("Only this library: `core`, `visa`, `dmm_driver`.")),
@@ -454,7 +454,7 @@ fn catalog() -> Vec<Command> {
                     (
                         "file",
                         string(
-                            "Look in this program alone (`main.lcf`), or in one of a shipped library (`<labcraft>/visa/open.lcf`), whatever `libraries` says.",
+                            "Look in this program alone (`main.lcf`), or in one of a shipped library (`<labcraft>/visa/open.lcf`) or of `dependencies` (`<linked>/meas/within.lcf`), whatever `libraries` says.",
                         ),
                     ),
                     ("limit", integer("The most results to return.", 1, crate::edits::MOST_USES, Some(crate::edits::MAX_USES as u64))),
@@ -828,7 +828,12 @@ fn catalog() -> Vec<Command> {
             description: "Draws it in the viewer, as its file gives it, and returns its entry of `diagrams` in `labcraft-diagram/1`.",
             params: object(
                 &[
-                    ("function", string("A function of the open folder, or of a shipped library (`scpi.query_f64`), shown read only.")),
+                    (
+                        "function",
+                        string(
+                            "A function of the open folder, or of a shipped library (`scpi.query_f64`) or one of `dependencies` (`meas.read_volts`), shown read only.",
+                        ),
+                    ),
                     (
                         "preview",
                         json!({ "type": "boolean", "description": "Open its tab as a preview, which the next preview replaces.", "default": false }),
@@ -851,13 +856,13 @@ fn catalog() -> Vec<Command> {
             id: "view.show_file",
             label: "Show file",
             summary: "Show a function, a type or a library of the open folder in its tab",
-            description: "Shows the function or the type of a file of the open folder, or of a shipped library read only, in its tab: a function as `view.show_function` shows it, a type in the view it had while its tab was open, else in its form, the view `type`, or in `text` when its file does not read, and the library of a manifest in the same way, on its view `page`. Returns, for a function, its entry of `diagrams` in `labcraft-diagram/1`; for a type, `{ \"type\", \"file\" }`; for a library, `{ \"library\", \"file\" }`.",
+            description: "Shows the function or the type of a file of the open folder, or of a shipped library or one of `dependencies` read only, in its tab: a function as `view.show_function` shows it, a type in the view it had while its tab was open, else in its form, the view `type`, or in `text` when its file does not read, and the library of a manifest in the same way, on its view `page`. Returns, for a function, its entry of `diagrams` in `labcraft-diagram/1`; for a type, `{ \"type\", \"file\" }`; for a library, `{ \"library\", \"file\" }`.",
             params: object(
                 &[
                     (
                         "file",
                         string(
-                            "A `.lcf` or a `.lct` of the open folder, from its root, its folders joined by `/`; or of a shipped library (`<labcraft>/visa/Address.lct`), shown read only; or the `labcraft.toml` of a library of the folder, there or not.",
+                            "A `.lcf` or a `.lct` of the open folder, from its root, its folders joined by `/`; or of a shipped library (`<labcraft>/visa/Address.lct`) or one of `dependencies` (`<linked>/meas/Range.lct`), shown read only; or the `labcraft.toml` of a library of the folder, there or not.",
                         ),
                     ),
                     (

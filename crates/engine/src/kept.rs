@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use labcraft_types::{Code, Limits, Report};
+use labcraft_types::{Code, Limits, Report, normalize};
 
 use crate::folders::{FoldersChecked, Under, holders, linked_folder, locate, readable_lib_paths};
 use crate::walk::{self, ContentStamp, Walked, read_program_stamped};
@@ -50,6 +50,31 @@ impl Seen {
         listing.sort();
         let said = walked.report.diagnostics().iter().map(|diagnostic| (diagnostic.code(), diagnostic.file.clone())).collect();
         Seen { listing, said, ..Seen::default() }
+    }
+
+    /// The programs directly in the folder of a library looked for by `dependencies`, read or not, as reports name them: `shown` is that of
+    /// the folder, `<linked>/meas`.
+    pub fn programs_in(&self, shown: &str) -> Vec<String> {
+        let mut programs = Vec::new();
+        for (under, located) in &self.under {
+            let Ok(Some((folder, listing, _))) = located else { continue };
+            if normalize(&under.shown_at(folder)) == shown {
+                let directly = listing.iter().filter(|path| path.parent() == Some(folder) && walk::has_program_extension(path));
+                programs.extend(directly.map(|path| under.shown_at(path)));
+            }
+        }
+        programs
+    }
+
+    /// Whether all that this saw of the libraries outside the folder given is so in `now`, which looked at these and maybe at more.
+    pub fn is_still_in(&self, now: &Seen) -> bool {
+        fn holds<K: Ord, V: PartialEq>(before: &BTreeMap<K, V>, now: &BTreeMap<K, V>) -> bool {
+            before.iter().all(|(key, saw)| now.get(key) == Some(saw))
+        }
+        holds(&self.libraries, &now.libraries)
+            && holds(&self.links, &now.links)
+            && holds(&self.under, &now.under)
+            && holds(&self.contents, &now.contents)
     }
 }
 
@@ -136,25 +161,41 @@ fn look_again(ws: &dyn Workspace, folder: &Path, lib_paths: &[PathBuf], before: 
     let read: Vec<PathBuf> = walked.files.into_iter().map(|found| found.path).collect();
     let mut scratch = Report::for_limits(limits);
     seen.lib_paths = readable_lib_paths(ws, std::slice::from_ref(&folder.to_path_buf()), lib_paths, current, &mut scratch);
-    for name in before.libraries.keys() {
-        let (found, stamps) = look_for(ws, &seen.lib_paths, name, current, limits);
-        seen.contents.extend(stamps);
-        seen.libraries.insert(name.clone(), found);
-    }
-
-    for (place, path) in before.links.keys() {
-        seen.links.insert((place.clone(), path.clone()), linked_folder(ws, place, path, current));
-    }
-    for under in before.under.keys() {
-        let (found, stamps) = look_under(ws, under, limits);
-        seen.contents.extend(stamps);
-        seen.under.insert(under.clone(), found);
-    }
+    let lib_paths = std::mem::take(&mut seen.lib_paths);
+    look_at_libraries_again(ws, &lib_paths, before, current, limits, &mut seen);
+    seen.lib_paths = lib_paths;
     for path in read {
         let stamp = read_program_stamped(ws, &path, limits).1;
         seen.contents.insert(path, stamp);
     }
     seen
+}
+
+/// Looks again, into `seen`, at the libraries that a check looked for outside the folder given: under `lib_paths`, and by `dependencies`.
+/// One that `seen` holds already is not looked at twice.
+pub fn look_at_libraries_again(ws: &dyn Workspace, lib_paths: &[PathBuf], before: &Seen, current: Option<&Path>, limits: &Limits, seen: &mut Seen) {
+    for name in before.libraries.keys() {
+        if seen.libraries.contains_key(name) {
+            continue;
+        }
+        let (found, stamps) = look_for(ws, lib_paths, name, current, limits);
+        seen.contents.extend(stamps);
+        seen.libraries.insert(name.clone(), found);
+    }
+    for (place, path) in before.links.keys() {
+        if seen.links.contains_key(&(place.clone(), path.clone())) {
+            continue;
+        }
+        seen.links.insert((place.clone(), path.clone()), linked_folder(ws, place, path, current));
+    }
+    for under in before.under.keys() {
+        if seen.under.contains_key(under) {
+            continue;
+        }
+        let (found, stamps) = look_under(ws, under, limits);
+        seen.contents.extend(stamps);
+        seen.under.insert(under.clone(), found);
+    }
 }
 
 /// A check kept, and what it saw.

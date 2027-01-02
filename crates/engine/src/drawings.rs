@@ -4,7 +4,7 @@
 //! drawable, and the report `labcraft-diagram/1`.
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
@@ -170,12 +170,12 @@ fn with_a_page(root: &LibrarySource) -> Vec<ListedLibrary> {
     found
 }
 
-/// A shipped library as the window shows it, read only (ide.md 4): its functions and its types, from `checked`, a check
-/// for a run of a root that uses it, which holds the files of every library it uses. `folder`: the folder of the library
-/// in reports (`<labcraft>/scpi`), whose files alone are its own, not those of a sub-library (`<labcraft>/visa/sim/…`); a
-/// function is named from `<labcraft>/` by the path of its file (`scpi.query_f64`), the blocks of the primitives left out,
-/// as [`load`] leaves them out.
-pub fn shipped_loaded(mut checked: Checked, names: Interner, folder: &str, limits: &Limits) -> Loaded {
+/// A library that the project only reads, shipped or of another folder, as the window shows it (ide.md 4): its functions and its
+/// types, from `checked`, a check for a run of a root that uses it, which holds the files of every library it uses. `folder`:
+/// the folder of the library in reports (`<labcraft>/scpi`, `<linked>/meas`), whose files alone are its own, not those of a
+/// sub-library (`<labcraft>/visa/sim/…`); a function is named from `<labcraft>/` or `<linked>/` by the path of its file
+/// (`scpi.query_f64`), the blocks of the primitives left out, as [`load`] leaves them out. `programs`: its files that may not read.
+pub fn read_only_loaded(mut checked: Checked, names: Interner, folder: &str, programs: Vec<String>, limits: &Limits) -> Loaded {
     // The library is a dependency of the root that uses it: what reading and declaring it says is there, and what its
     // bodies say apart.
     let mut report = Report::for_limits(limits);
@@ -185,20 +185,21 @@ pub fn shipped_loaded(mut checked: Checked, names: Interner, folder: &str, limit
     }
     report.merge(std::mem::replace(&mut checked.bodies, Report::for_limits(limits)));
     report.finish();
-    let ours =
-        |shown: &str| shown.rsplit_once('/').is_some_and(|(parent, _)| parent == folder) && !checked.block_files.iter().any(|block| block == shown);
-    let mut functions: Vec<Function> = checked
-        .files
+    let ours = |shown: &str| {
+        shown.rsplit_once('/').is_some_and(|(parent, _)| normalize(parent) == folder) && !checked.block_files.iter().any(|block| block == shown)
+    };
+    let files: BTreeSet<String> = checked.files.iter().map(|file| file.shown.clone()).chain(programs).filter(|shown| ours(shown)).collect();
+    let mut functions: Vec<Function> = files
         .iter()
-        .filter(|file| ours(&file.shown))
-        .filter_map(|file| {
-            let path = file.shown.strip_prefix(crate::shipped::PREFIX)?.strip_suffix(".lcf")?;
+        .filter_map(|shown| {
+            let (_, below) = crate::linked::read_only_path(shown)?;
+            let path = below.strip_suffix(".lcf")?;
             let relative = PathBuf::from(format!("{path}.svg"));
-            Some(Function { name: path.replace('/', "."), shown: file.shown.clone(), source: file.shown.clone(), relative })
+            Some(Function { name: normalize(path).replace('/', "."), shown: shown.clone(), source: shown.clone(), relative })
         })
         .collect();
     functions.sort_by(|a, b| a.name.cmp(&b.name));
-    let type_files = checked.files.iter().filter(|file| ours(&file.shown) && file.shown.ends_with(".lct")).map(|file| file.shown.clone()).collect();
+    let type_files = files.into_iter().filter(|shown| shown.ends_with(".lct")).collect();
     let counts = checked.counts;
     Loaded { report, counts, checked: Some(checked), names, functions, type_files, libraries: Vec::new(), root: None, hashes: Vec::new() }
 }

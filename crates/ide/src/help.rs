@@ -193,7 +193,7 @@ impl<'a> Subject<'a> {
         if placed.constant.is_some() {
             return says(placed.what.as_str(), help_texts::constant(placed.box_size.is_some()));
         }
-        let shipped = published.is_shipped(function);
+        let shipped = published.read_only(function) == Some(labcraft_engine::linked::ReadOnlyKind::Shipped);
         // A variant is of its type: `Mode.Every` of `Mode`.
         let of_variant = || callables.called(placed, title.rsplit_once('.').filter(|_| !placed.calls)?.0, shipped);
         match callables.called(placed, title, shipped).or_else(of_variant) {

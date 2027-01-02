@@ -398,7 +398,8 @@ pub struct Callable {
     pub doc: Option<String>,
     /// The session left its documentation out of an answer too long: the window does not know it.
     pub doc_left_out: bool,
-    /// Its file as reports show it (`<labcraft>/visa/open.lcf` for a shipped one); none for a primitive.
+    /// Its file as reports show it (`<labcraft>/visa/open.lcf` for a shipped one, `<linked>/meas/within.lcf` for one of another folder); none
+    /// for a primitive.
     pub file: Option<String>,
     /// Only the files directly in the folder of its library can name it (spec 4.4).
     pub private: bool,
@@ -413,9 +414,10 @@ impl Callable {
     }
 
     /// Whether a drawing, and the tab of a function, name it `name`: by its folder, where the list names its library as a `use`
-    /// does, `meas.raw` for the folder `raw` of a project that its manifest names `meas` (spec 4.2).
+    /// does, `meas.raw` for the folder `raw` of a project that its manifest names `meas` (spec 4.2). One of a library that the project only
+    /// reads is drawn by the name that a `use` gives it.
     pub(crate) fn is_drawn_as(&self, name: &str) -> bool {
-        let Some(file) = self.file.as_deref().filter(|_| !self.shipped()) else { return self.name == name };
+        let Some(file) = self.file.as_deref().filter(|_| self.of_the_project()) else { return self.name == name };
         let (library, own) = name.rsplit_once('.').unwrap_or(("", name));
         own_name(&self.name) == own && normalize(&library_of(file)) == library
     }
@@ -438,6 +440,11 @@ impl Callable {
     /// Of a shipped library, read only (ide.md 4): a primitive, which has no file, or a file under `<labcraft>/`.
     pub fn shipped(&self) -> bool {
         !self.library.is_empty() && self.file.as_deref().is_none_or(labcraft_engine::shipped::is_shipped_file)
+    }
+
+    /// In a file of the project, not of a library that it only reads.
+    pub fn of_the_project(&self) -> bool {
+        self.file.as_deref().is_some_and(|file| !labcraft_engine::linked::is_read_only_file(file))
     }
 
     /// Its help, as a line of the tree shows it on hover: its signature, then its documentation, then its file.

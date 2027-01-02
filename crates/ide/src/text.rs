@@ -270,8 +270,8 @@ pub struct Editing {
     unparsed: bool,
     /// The file is over [`MAX_EDIT`]: shown, not written.
     pub too_large: bool,
-    /// A file of a shipped library (`<labcraft>/visa/open.lcf`): shown, never written (ide.md 4).
-    shipped: bool,
+    /// A file of a library that the project only reads (`<labcraft>/visa/open.lcf`, `<linked>/meas/within.lcf`): shown, never written (ide.md 4).
+    of_a_library: bool,
     /// The rest was not read: past [`MAX_TEXT`].
     pub cut: bool,
     pub failure: Option<String>,
@@ -347,7 +347,7 @@ impl Editing {
             adopt: false,
             unparsed: false,
             too_large: false,
-            shipped: labcraft_engine::shipped::is_shipped_file(file),
+            of_a_library: labcraft_engine::linked::is_read_only_file(file),
             cut: false,
             failure: None,
             recovered: None,
@@ -364,9 +364,9 @@ impl Editing {
         }
     }
 
-    /// Shown, not written: too large, or of a shipped library.
+    /// Shown, not written: too large, or of a library read only.
     fn read_only(&self) -> bool {
-        self.too_large || self.shipped
+        self.too_large || self.of_a_library
     }
 
     fn why_read_only(&self) -> Option<Kept> {
@@ -375,8 +375,10 @@ impl Editing {
         } else if self.too_large {
             let (size, view) = (MAX_EDIT / 1024 / 1024, says!("Text"));
             Some(says!("This file is over {size} MiB: the {view} view shows it, read only", size, view))
+        } else if labcraft_engine::linked::is_linked_file(&self.file) {
+            Some(says!("A file of a library of another folder: read only"))
         } else {
-            self.shipped.then(|| says!("A file of a shipped library: read only"))
+            self.of_a_library.then(|| says!("A file of a shipped library: read only"))
         }
     }
 

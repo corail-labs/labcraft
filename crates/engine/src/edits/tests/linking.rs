@@ -9,24 +9,24 @@ use super::members::project;
 use super::*;
 
 const TO_VOLTS: &str = "labcraft 1\n\nfn to_volts(raw: f64) -> (volts: f64) {\n    volts = raw\n}\n";
-const READ_VOLTS: &str =
+pub(super) const READ_VOLTS: &str =
     "labcraft 1\n\nuse meas.raw\n\nfn read_volts(raw: f64) -> (volts: f64) {\n    twice = meas.raw.twice(raw)\n    volts = to_volts(twice)\n}\n";
 /// Its ends of lines are those of Windows, and a copy keeps them.
-const WITHIN: &str = "labcraft 1\r\n\r\nfn within(x: f64) -> (y: f64) {\r\n    y = x\r\n}\r\n";
-const TWICE: &str = "labcraft 1\n\nfn twice(x: f64) -> (y: f64) {\n    y = x\n}\n";
+pub(super) const WITHIN: &str = "labcraft 1\r\n\r\nfn within(x: f64) -> (y: f64) {\r\n    y = x\r\n}\r\n";
+pub(super) const TWICE: &str = "labcraft 1\n\nfn twice(x: f64) -> (y: f64) {\n    y = x\n}\n";
 const MEAS: &str =
     "# ours\nname = \"meas\" # the bench\nversion = \"1.2.0\"\ndescription = \"Readings\"\nprivate = [\"to_volts\"]\n\n[mask]\nband = \"M\"\n";
 /// The same once copied from `../bench_a/meas` into the project.
 const MEAS_COPIED: &str = "# ours\nname = \"meas\" # the bench\nversion = \"1.2.0\"\ndescription = \"Readings\"\nprivate = [\"to_volts\"]\ncopied_from = { path = \"../../bench_a/meas\", version = \"1.2.0\" }\n\n[mask]\nband = \"M\"\n";
-const CHECK_SUPPLY: &str = "labcraft 1\n\nuse meas\n\nfn check_supply(raw: f64) -> (volts: f64) {\n    volts = meas.read_volts(raw)\n}\n";
-const LINK: &str = "[dependencies]\nmeas = { path = \"../bench_a/meas\" }\n";
+pub(super) const CHECK_SUPPLY: &str = "labcraft 1\n\nuse meas\n\nfn check_supply(raw: f64) -> (volts: f64) {\n    volts = meas.read_volts(raw)\n}\n";
+pub(super) const LINK: &str = "[dependencies]\nmeas = { path = \"../bench_a/meas\" }\n";
 
 /// A function `name` that calls `callee` of `library`.
-fn caller(name: &str, library: &str, callee: &str) -> String {
+pub(super) fn caller(name: &str, library: &str, callee: &str) -> String {
     format!("labcraft 1\n\nuse {library}\n\nfn {name}(x: f64) -> (y: f64) {{\n    y = {library}.{callee}(x)\n}}\n")
 }
 
-fn leaf(name: &str) -> String {
+pub(super) fn leaf(name: &str) -> String {
     TWICE.replace("twice", name)
 }
 
@@ -51,14 +51,14 @@ fn put_meas(memory: &Memory) {
 }
 
 /// The project `bench_b`, and `meas` outside it.
-fn bench_b(files: &[(&str, &str)]) -> (Session, Arc<Memory>) {
+pub(super) fn bench_b(files: &[(&str, &str)]) -> (Session, Arc<Memory>) {
     let (session, memory) = project(&[&[("check_supply.lcf", CHECK_SUPPLY)], files].concat());
     put_meas(&memory);
     (session, memory)
 }
 
 /// Every file outside the project.
-fn outside(memory: &Memory) -> Vec<(PathBuf, u128, Vec<u8>)> {
+pub(super) fn outside(memory: &Memory) -> Vec<(PathBuf, u128, Vec<u8>)> {
     let files = memory.files("/").into_iter().filter(|(path, _)| !path.starts_with("/p"));
     files.map(|(path, modified)| (path.clone(), modified, memory.get(&path).unwrap_or_default())).collect()
 }
@@ -148,7 +148,7 @@ fn a_copy_without_a_manifest_gets_one_that_says_where_it_comes_from() {
 }
 
 /// `meas` uses `dsp` by its own manifest, `lacks` uses `tools`, which the project gives it, and `filters` uses `dsp` too.
-fn chain() -> (Session, Arc<Memory>) {
+pub(super) fn chain() -> (Session, Arc<Memory>) {
     let (session, memory) = bench_b(&[]);
     memory.put("/bench_a/meas/labcraft.toml", "name = \"meas\"\n\n[dependencies]\ndsp = { path = \"../../shared/dsp\" }\n");
     memory.put("/bench_a/meas/smooth.lcf", caller("smooth", "dsp", "gain"));

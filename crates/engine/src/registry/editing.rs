@@ -265,6 +265,20 @@ const MOVING_ERRORS: &[&str] = &[
     "internal",
 ];
 
+/// What reads a library of another folder and writes nothing.
+const LOOKING_ERRORS: &[&str] = &[
+    "agent.not_allowed",
+    "params.unknown",
+    "params.missing",
+    "params.invalid",
+    "path.not_found",
+    "path.invalid",
+    "file.unreadable",
+    "file.unparsed",
+    "name.invalid",
+    "internal",
+];
+
 /// The commands of a library of another folder: what stops it is said before anything is written.
 const LINKING_ERRORS: &[&str] = &[
     "agent.not_allowed",
@@ -1372,6 +1386,31 @@ pub(super) fn catalog() -> Vec<Command> {
             LINKING_ERRORS,
             false,
         ),
+        Command {
+            id: "library.look",
+            label: "Look at library",
+            summary: "Say what a library of another folder holds, and what stops it from being added",
+            description: "What the library of a folder outside the project holds, and what `library.add` would do with it, before anything is written. `link` and `copy` each give what the command would: `path` for a link, `folder`, `libraries` and `left_out` for a copy; or its `error`, with its `code` and its `message`. A folder that `library.add` cannot read as a library gives its error here too: `params.invalid` when it holds none, `file.unparsed` when its manifest does not read. `functions` and `types` are those directly in its folder, 5,000 of each at most, then `truncated`; `uses` the libraries that it uses, each with where it comes from: `linked`, `project`, `labcraft`, `lib_path` or `missing`. Only the user calls it: an agent gets `agent.not_allowed`.",
+            params: object(
+                &[
+                    ("from", string(FROM)),
+                    (
+                        "blocks",
+                        super::boolean("The block of each of the first 64 public functions, as `functions.block` draws it, in `block`.", false),
+                    ),
+                ],
+                &["from"],
+            ),
+            result: "a small object: `name`, `folder`, `version`, `description`, `functions`, `types`, `uses`, `truncated`, `link`, `copy`",
+            errors: LOOKING_ERRORS,
+            effects: &[],
+            long: false,
+            planned: None,
+            undoable: false,
+            at_once: false,
+            direct: false,
+            window: false,
+        },
         editing(
             "library.copy_into_project",
             "Copy into the project",
@@ -2173,7 +2212,10 @@ pub(super) fn catalog() -> Vec<Command> {
                 "Returns where a type, or one of its members, is used in the project: each function, its file and the node, 200 at most, then `truncated`. Each node comes once, named as an editing command names it, `@N` when its name does not tell it apart; `value` takes the place of `node` for a line that reads a field and draws no node (`k = step.low`), `terminal` (`input x`) or `element` for a use in the signature or in the panel, and an entry with `type` is another type that names it. `line` is where it starts in the file. A type of a shipped library is taken too, `<labcraft>/visa/Session.lct`. With `member`, `unresolved` lists the lines that name it after a value whose type nothing tells; `unread` lists the programs that do not read, whose uses are not known: 200 at most of each, then `truncated`. A type of the project that has an error, or that holds a type with one, is `params.invalid`. It changes nothing.",
                 object(
                     &[
-                        ("file", string("The `.lct` of the type, of the project or of a shipped library, written with `/`.")),
+                        (
+                            "file",
+                            string("The `.lct` of the type, of the project, of a shipped library or of one of `dependencies`, written with `/`."),
+                        ),
                         ("member", string("One of its fields or variants; without it, every use of the type.")),
                     ],
                     &["file"],

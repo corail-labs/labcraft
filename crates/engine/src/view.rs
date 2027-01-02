@@ -10,6 +10,7 @@
 //! the session; the app watches them and calls [`Session::files_changed`], and a command of the session that writes
 //! marks the view stale, so that the next `view.*` command reads the folder again (decisions of the owner, 2026-11-11).
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -24,7 +25,8 @@ use serde_json::{Map, Value, json};
 use crate::drawings::{self, Function, Loaded, TracePart};
 use crate::error::CommandError;
 use crate::history::{Author, Folder, path_moved, shown_moved};
-use crate::linked::{self, Links};
+use crate::kept::Seen;
+use crate::linked::{self, Links, ReadOnlyKind};
 use crate::params::Params;
 use crate::paths::{self, Wanted};
 use crate::session::Session;
@@ -34,9 +36,11 @@ use crate::workspace::Workspace;
 pub mod export;
 pub mod jumps;
 mod open_tabs;
+mod originals;
 pub mod window;
 
 pub use open_tabs::{OpenTab, OpenTabs};
+use originals::{LinkedFrom, Original, linked_from, open_linked, open_linked_now, read_linked_again};
 pub use window::{Opened, Selection, Tab, VIEWS_OF_A_FUNCTION, ViewKind, views_of};
 
 /// The view state of a function that its file does not hold (notation 2.1), kept for the session only, by its file,
@@ -197,8 +201,9 @@ pub struct Published {
     pub types: Vec<ListedType>,
     /// The libraries of the folder that have a page, one without a program included, in the order of their folders.
     pub libraries: Vec<ListedLibrary>,
-    /// The functions of the shipped libraries that a tab or a window asked for, each library whole, read only (ide.md 4):
-    /// named by their library (`scpi.query_f64`), each file as reports show it (`<labcraft>/scpi/query_f64.lcf`).
+    /// The functions of the libraries that the project only reads, shipped or of another folder, that a tab or a window asked
+    /// for, each library whole (ide.md 4): named by their library (`scpi.query_f64`), each file as reports show it
+    /// (`<labcraft>/scpi/query_f64.lcf`, `<linked>/meas/within.lcf`).
     pub shipped: Vec<Listed>,
     /// Their types, the same way (`<labcraft>/visa/Address.lct`).
     pub shipped_types: Vec<ListedType>,
@@ -266,9 +271,15 @@ impl Published {
         self.detached.iter().any(|shown| shown.function.as_deref() == Some(function))
     }
 
-    /// Whether the function is one of a shipped library, and not of the folder: shown read only (ide.md 4).
+    /// Whether the function is one of a shipped library or of a linked one, and not of the folder: shown read only (ide.md 4).
     pub fn is_shipped(&self, function: &str) -> bool {
         !self.functions.iter().any(|listed| listed.function == function) && self.shipped.iter().any(|listed| listed.function == function)
+    }
+
+    /// What the library of the function is, when the project only reads it: none for a function of the folder.
+    pub fn read_only(&self, function: &str) -> Option<ReadOnlyKind> {
+        let listed = self.shipped.iter().find(|listed| listed.function == function).filter(|_| self.is_shipped(function))?;
+        linked::read_only_path(&listed.file).map(|(kind, _)| kind)
     }
 
     /// The library of this manifest, when it has a page.
@@ -278,7 +289,7 @@ impl Published {
         self.libraries.get(at)
     }
 
-    /// The tab of a file of the folder, or of a shipped library read: the function it gives, its type, or the library of this
+    /// The tab of a file of the folder, or of a library read only: the function it gives, its type, or the library of this
     /// manifest.
     pub fn tab_of_file(&self, file: &str) -> Option<Opened> {
         if let Some(listed) = self.functions.iter().chain(&self.shipped).find(|listed| listed.file == file) {
@@ -363,6 +374,8 @@ pub struct View {
     /// Each shipped library that a tab or a window asked for, by its name, checked once for the session: its files never
     /// change.
     shipped: BTreeMap<String, Arc<Loaded>>,
+    /// Each library of another folder, or sub-library of one, that a tab or a window asked for, by its name.
+    linked: BTreeMap<String, Original>,
     /// The report of the check of the folder, as `load` published it: what the window shows when no window adds to it.
     checked: Option<Arc<Report>>,
     views: HashMap<String, ViewOf>,
@@ -439,17 +452,22 @@ impl View {
         &self.snapshot
     }
 
-    /// The functions of the folder, then those of the shipped libraries asked for (ide.md 4).
+    /// The functions of the folder, then those of the libraries read only asked for (ide.md 4).
     fn all_listed(&self) -> impl Iterator<Item = &Listed> {
         self.now.functions.iter().chain(&self.now.shipped)
     }
 
-    /// The folder as it was checked that holds `file`: the folder open, or for `<labcraft>/…` its shipped library.
+    /// The folder as it was checked that holds `file`: the folder open, or for `<labcraft>/…` and `<linked>/…` its library.
     fn loaded_of(&self, file: &str) -> Option<&Arc<Loaded>> {
-        if !crate::shipped::is_shipped_file(file) {
+        if !linked::is_read_only_file(file) {
             return self.loaded.as_ref();
         }
-        self.shipped.iter().find(|(_, loaded)| loaded.functions.iter().any(|function| function.shown == file)).map(|(_, loaded)| loaded)
+        self.read_only().find(|loaded| loaded.functions.iter().any(|function| function.shown == file))
+    }
+
+    /// The libraries that the project only reads, each as it was checked.
+    fn read_only(&self) -> impl Iterator<Item = &Arc<Loaded>> {
+        self.shipped.values().chain(self.linked.values().map(|original| &original.loaded))
     }
 
     /// The file of the function that this window shows: two files can give one name.
@@ -818,7 +836,7 @@ fn show_a_function(view: &mut View, name: &str, preview: bool) -> Value {
 pub fn show_file(session: &mut Session, author: &Author, params: &Params) -> Result<Value, CommandError> {
     let file = params.text("file")?;
     read_again_if_stale(session);
-    open_library_of(session, &Opened::Type(file.to_owned()));
+    open_library_of_file(session, file);
     let view = &mut session.view;
     let tab = window::named(view, params)?;
     let preview = params.bool("preview");
@@ -932,25 +950,54 @@ pub fn function_block(session: &mut Session, params: &Params) -> Result<Value, C
     }
 }
 
-/// A check of one file that uses `library`, with the libraries of the session (`--lib-path`, then the shipped ones):
-/// where a call of a library that the folder does not use yet is drawn, as `node.add` would write it with its `use`. None
-/// when the check holds no such library.
+/// A check of one file that uses `library`, with the libraries of the session (those of `dependencies`, then of `--lib-path`, then
+/// the shipped ones): where a call of a library that the folder does not use yet is drawn, as `node.add` would write it with
+/// its `use`. None when the check holds no such library.
 fn using(session: &Session, library: &str) -> Option<(labcraft_check::Checked, labcraft_types::Interner)> {
-    using_for(session, library, false, &session.config.limits)
+    let from = linked_from(session, library);
+    using_for(session, library, false, &session.config.limits, from.as_ref(), None)
 }
 
 /// [`using`], with a check for a run when `for_run`: then the files of every library it uses are in `files`, each
-/// resolved and typed as a file of the folder is, which is what draws one.
+/// resolved and typed as a file of the folder is, which is what draws one. `from`: the folder that gives the library by its
+/// `dependencies`. What the check looks for is noted in `seen`.
 fn using_for(
     session: &Session,
     library: &str,
     for_run: bool,
     limits: &labcraft_types::Limits,
+    from: Option<&LinkedFrom>,
+    seen: Option<&RefCell<Seen>>,
 ) -> Option<(labcraft_check::Checked, labcraft_types::Interner)> {
+    let mut root = ghost_using(library);
+    if let Some(from) = from {
+        root.place.clone_from(&from.folder);
+        root.manifest = Some(Ok(from.manifest.clone()));
+    }
+    let (checked, names) = check_alone(session, root, for_run, limits, seen)?;
+    checked.libraries.iter().any(|declared| declared.called == library).then_some((checked, names))
+}
+
+/// The file of [`ghost_using`].
+pub(crate) const GHOST: &str = "ghost.lcf";
+
+/// A folder that is not on the disk, with one file, that uses `library`.
+pub(crate) fn ghost_using(library: &str) -> labcraft_check::LibrarySource {
     use labcraft_check::{Content, LibrarySource, Origin, SourceFile};
     let text = format!("labcraft 1\n\nuse {library}\n\nfn ghost() -> () {{}}\n");
     let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
-    root.files.push(SourceFile { shown: "ghost.lcf".to_owned(), content: Content::Bytes(std::borrow::Cow::Owned(text.into_bytes())) });
+    root.files.push(SourceFile { shown: GHOST.to_owned(), content: Content::Bytes(std::borrow::Cow::Owned(text.into_bytes())) });
+    root
+}
+
+/// A check of a folder that is not on the disk, with the libraries of the session.
+pub(crate) fn check_alone(
+    session: &Session,
+    root: labcraft_check::LibrarySource,
+    for_run: bool,
+    limits: &labcraft_types::Limits,
+    seen: Option<&RefCell<Seen>>,
+) -> Option<(labcraft_check::Checked, labcraft_types::Interner)> {
     let in_the_walk = std::collections::HashSet::new();
     let host = crate::folders::Host {
         ws: &*session.ws,
@@ -959,7 +1006,7 @@ fn using_for(
         in_the_walk: &in_the_walk,
         current: Some(&session.root),
         limits,
-        seen: None,
+        seen,
         hashes: None,
         links: None,
     };
@@ -968,7 +1015,20 @@ fn using_for(
         if for_run { labcraft_check::check_for_run(root, &host, &mut names, limits) } else { labcraft_check::check(root, &host, &mut names, limits) }
     };
     let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok()?;
-    checked.libraries.iter().any(|declared| declared.called == library).then_some((checked, names))
+    Some((checked, names))
+}
+
+/// The drawing of a call of `name` alone in `checked.files[file]`, with the settings of the session, as `functions.block` with `names`
+/// draws it; none when it gives no block or fails to draw.
+pub(crate) fn block_alone(
+    session: &Session,
+    checked: &labcraft_check::Checked,
+    file: usize,
+    names: &labcraft_types::Interner,
+    name: &str,
+) -> Option<Value> {
+    let (state, style) = session.view.state_of("");
+    call_drawn(checked, file, names, labcraft_diagram::Called { name, outside: false }, (&state, &style), false).ok().flatten()
 }
 
 /// The shipped library `library`, checked once for the session; none when it is no shipped library, or does not check. The
@@ -981,31 +1041,47 @@ pub(crate) fn check_shipped(session: &mut Session, library: &str) -> Option<Arc<
     // Each file keeps the first diagnostics of its picture, as for the folder (`drawings::load`).
     let mut limits = session.config.limits.clone();
     limits.keep_per_file = labcraft_diagram::MAX_LINES;
-    let (checked, names) = using_for(session, library, true, &limits)?;
-    let loaded = Arc::new(drawings::shipped_loaded(checked, names, &folder, &limits));
+    let (checked, names) = using_for(session, library, true, &limits, None, None)?;
+    let loaded = Arc::new(drawings::read_only_loaded(checked, names, &folder, Vec::new(), &limits));
     session.checked_shipped.insert(library.to_owned(), Arc::clone(&loaded));
     Some(loaded)
 }
 
-/// The shipped library of `file` (`<labcraft>/visa/open.lcf`), checked once for the session, as the window that shows it
-/// draws it; none when the file declares no function of it.
-pub(crate) fn shipped_of(session: &mut Session, file: &str) -> Option<Arc<Loaded>> {
-    let library = session.config.shipped.library_of_file(file)?.name;
-    open_shipped(session, library);
-    session.view.loaded_of(file).cloned()
+/// The library of `file`, one that the project only reads (`<labcraft>/visa/open.lcf`, `<linked>/meas/within.lcf`), checked as the
+/// window that shows it draws it, and as its files are now; none when it holds no such file.
+pub(crate) fn read_only_of(session: &mut Session, file: &str) -> Option<Arc<Loaded>> {
+    read_again_if_stale(session);
+    match linked::library_of_file(file) {
+        Some(library) => drop(open_linked_now(session, &library)),
+        None => open_library_of_file(session, file),
+    }
+    let holds =
+        |loaded: &&Arc<Loaded>| loaded.functions.iter().any(|function| function.shown == file) || loaded.type_files.iter().any(|of| of == file);
+    session.view.read_only().find(holds).cloned()
 }
 
-/// Checks the shipped library of what a tab shows, when it shows something of one.
+/// Checks the library of what a tab shows, when the project only reads it: a shipped one, or one of another folder.
 fn open_library_of(session: &mut Session, tab: &Opened) {
-    let library = match tab {
-        // A function of the folder first: a shipped library is checked only for one of its own.
-        Opened::Function(name) if !session.view.now.functions.iter().any(|listed| listed.function == *name) => {
-            name.rsplit_once('.').map(|(library, _)| library)
+    match tab {
+        Opened::Function(name) => {
+            // A function of the folder first: a library is checked only for one of its own.
+            let of_the_folder = session.view.now.functions.iter().any(|listed| listed.function == *name);
+            let Some((library, _)) = name.rsplit_once('.').filter(|_| !of_the_folder) else { return };
+            // A library of `dependencies` takes the place of a shipped one of its name (spec 4.3).
+            if !open_linked(session, library) {
+                open_shipped(session, library);
+            }
         }
-        Opened::Function(_) | Opened::Library(_) => None,
-        Opened::Type(file) => session.config.shipped.library_of_file(file).map(|library| library.name),
-    };
-    if let Some(library) = library {
+        Opened::Library(_) => {}
+        Opened::Type(file) => open_library_of_file(session, file),
+    }
+}
+
+/// [`open_library_of`], by a file of the library, of a function or of a type.
+fn open_library_of_file(session: &mut Session, file: &str) {
+    if let Some(library) = linked::library_of_file(file) {
+        open_linked(session, &library);
+    } else if let Some(library) = session.config.shipped.library_of_file(file).map(|library| library.name) {
         open_shipped(session, library);
     }
 }
@@ -1018,13 +1094,18 @@ fn open_shipped(session: &mut Session, library: &str) {
         return;
     }
     let Some(loaded) = check_shipped(session, library) else { return };
-    let view = &mut session.view;
-    view.now.shipped.extend(listed(&loaded));
+    list_read_only(&mut session.view, library, &loaded);
+    session.view.shipped.insert(library.to_owned(), loaded);
+}
+
+/// Lists the functions and the types of a library that the project only reads.
+fn list_read_only(view: &mut View, library: &str, loaded: &Loaded) {
+    // One of `dependencies` takes the place of a shipped one of its name (spec 4.3): the first of a name is the one shown.
+    let is_linked = loaded.functions.iter().any(|function| linked::is_linked_file(&function.shown));
+    let at = if is_linked { 0 } else { view.now.shipped.len() };
+    view.now.shipped.splice(at..at, listed(loaded));
     // A type named by its library, as `functions.list` names it (`visa.Address`).
-    view.now
-        .shipped_types
-        .extend(listed_types(&loaded).into_iter().map(|listed| ListedType { name: format!("{library}.{}", listed.name), ..listed }));
-    view.shipped.insert(library.to_owned(), loaded);
+    view.now.shipped_types.extend(listed_types(loaded).into_iter().map(|listed| ListedType { name: format!("{library}.{}", listed.name), ..listed }));
     view.publish();
 }
 
@@ -1363,10 +1444,10 @@ fn look_at_trace_in(ws: &dyn Workspace, view: &mut View, window: &mut Window) ->
 /// added (`LC7005`) and what reading its trace added.
 fn compose_report(view: &mut View) {
     let Some(checked) = view.checked.clone() else { return };
-    // What a function of a shipped library adds is no diagnostic of the folder.
+    // What a function of a library read only adds is no diagnostic of the folder.
     let added: Vec<&Report> = std::iter::once(&view.main)
         .chain(&view.detached)
-        .filter(|window| !window.file.as_deref().is_some_and(|file| file.starts_with(crate::shipped::PREFIX)))
+        .filter(|window| !window.file.as_deref().is_some_and(linked::is_read_only_file))
         .flat_map(|window| [&window.drawing_report, &window.trace_report])
         .flatten()
         .filter(|added| !is_empty(added))
@@ -1451,7 +1532,7 @@ pub fn files_changed(session: &mut Session) {
     let view = &mut session.view;
     // A function whose file went away is no longer shown; what was kept of a file gone goes too.
     let exists = |name: &String, functions: &[Listed]| functions.iter().any(|listed| listed.function == *name);
-    // The shipped functions and types stay: their files never change.
+    // Those of the libraries read only stay while their library is there.
     let functions: Vec<Listed> = view.all_listed().cloned().collect();
     let types: BTreeSet<String> = view.now.types.iter().chain(&view.now.shipped_types).map(|listed| listed.file.clone()).collect();
     let libraries: BTreeSet<String> = view.now.libraries.iter().map(|listed| listed.file.clone()).collect();
@@ -1584,6 +1665,7 @@ fn load(session: &mut Session) -> Vec<String> {
     view.now.warnings = loaded.report.warnings();
     view.loaded = Some(Arc::new(loaded));
     view.publish();
+    read_linked_again(session);
     changed
 }
 
@@ -1594,7 +1676,7 @@ pub(crate) fn file_for<'a>(functions: &'a [Listed], name: &str) -> Option<&'a st
     matching().find(|listed| listed.drawable).or_else(|| matching().next()).map(|listed| listed.file.as_str())
 }
 
-/// The file that shows the function of this name, as [`file_for`] gives it: of the folder, else of a shipped library.
+/// The file that shows the function of this name, as [`file_for`] gives it: of the folder, else of a library read only.
 pub(crate) fn file_named<'a>(view: &'a View, name: &str) -> Option<&'a str> {
     file_for(&view.now.functions, name).or_else(|| file_for(&view.now.shipped, name))
 }
@@ -1641,7 +1723,7 @@ fn known(view: &View, name: &str) -> Result<(), CommandError> {
     Err(CommandError::of(
         "params.invalid",
         "function",
-        format!("unknown function `{name}`: not a function of the folder open nor of a shipped library"),
+        format!("unknown function `{name}`: not a function of the folder open nor of a library it can read"),
     )
     .expecting(&names))
 }

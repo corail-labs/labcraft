@@ -814,7 +814,7 @@ not read opens on `Text`.
 - **A change that breaks uses** is done at once, without a dialog: the column said how many there are, the status bar says
   what broke ("Removed `low`: 2 uses are now unknown. Ctrl+Z puts it back."), `Problems` lists it, and undo puts it back.
   A rename breaks nothing, since every use follows.
-- **A type of a shipped library** shows in the same view, read only.
+- **A type of a shipped library**, or of one of `dependencies`, shows in the same view, read only.
 
 **The page of a library.** A library of the project opens in a tab, as a function does, named by the library, with two views, `Page` and
 `Text`, the text of its manifest `labcraft.toml`. A click on its line in `Project` folds it, as that of any folder; a double click, Enter or

@@ -501,7 +501,7 @@ mod tests {
         ("functions", "list block"),
         ("project", "describe uses search"),
         ("file", "read write rename delete format"),
-        ("library", "add check copy_into_project describe move rename set_folder set_manifest set_private set_mask unlink"),
+        ("library", "add check copy_into_project describe look move rename set_folder set_manifest set_private set_mask unlink"),
         ("simulation", "describe"),
         ("run", "start wait status panel set_element abort trace queues"),
         ("diagram", "svg export"),

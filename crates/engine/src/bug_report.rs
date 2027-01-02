@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::error::CommandError;
 use crate::files::{bytes_of, text_of};
 use crate::params::Params;
-use crate::paths::{self, Wanted};
+use crate::paths::Wanted;
 use crate::session::Session;
 use crate::workspace::Workspace;
 
@@ -321,11 +321,11 @@ fn names_private_setting(line: &str) -> bool {
 }
 
 /// `diagnostics.bug_report`. `agent`: an agent asks.
-pub(crate) fn command(session: &Session, params: &Params, agent: bool) -> Result<Value, CommandError> {
+pub(crate) fn command(session: &mut Session, params: &Params, agent: bool) -> Result<Value, CommandError> {
     let text = |name: &str| params.str(name).unwrap_or_default();
     let mut attached = Vec::new();
     if let Some(file) = params.str("file") {
-        let place = paths::judge(&*session.ws, &session.root, file, "file", Wanted::File, true)?;
+        let place = crate::linked::reading::judge(session, file, "file", Wanted::File)?;
         if !Path::new(file).extension().is_some_and(|extension| extension == "lcf" || extension == "lct") {
             return Err(CommandError::of("path.invalid", "file", format!("`{file}` is no `.lcf` nor `.lct` file")));
         }
