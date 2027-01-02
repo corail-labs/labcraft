@@ -1226,6 +1226,23 @@ fn a_function_with_its_own_outline_is_not_judged_against_the_mask_outline() {
     assert_eq!(judged_with_manifest(manifest, &[("f.lcf", own)]), []);
 }
 
+#[test]
+fn a_native_function_with_an_outline_that_names_no_terminal_is_a_warning_on_its_item() {
+    // `zz` names no terminal of `nat` (11.4, guards); an `extern` is judged as a function is (spec 7.2).
+    let nat = "extern rust(\"k\") fn nat(x: f64) -> (y: f64, err: error)\n\noutline {\n    path (0, 0) (w, zz) (w, h) (0, h)\n}";
+    assert_eq!(judged_files(&[("nat.lcf", nat)]), [("nat.lcf".to_owned(), "LC5017")]);
+}
+
+#[test]
+fn a_native_function_under_a_mask_outline_that_breaks_a_guard_is_said_once_in_the_manifest() {
+    // The mask outline of the library applies to the natives too (11.3): `zz` names no terminal of `nat` or `nat2`, so
+    // the item is said once in `labcraft.toml` (line 3), whatever the number of native functions.
+    let manifest = "[mask]\noutline = '''\npath (0, 0) (w, zz) (w, h) (0, h)\n'''\n";
+    let nat = "extern rust(\"k\") fn nat(x: f64) -> (y: f64, err: error)";
+    let nat2 = "extern rust(\"k\") fn nat2(x: f64) -> (y: f64, err: error)";
+    assert_eq!(judged_with_manifest(manifest, &[("nat.lcf", nat), ("nat2.lcf", nat2)]), [("labcraft.toml".to_owned(), 3, "LC5017")]);
+}
+
 // The arguments and the direction of an element, against the table of the kinds (10).
 
 /// Inputs `on`, `level`, `m` and `e`, outputs `ok`, `shown`, `grid` and `err`: one of each type that a kind shows.

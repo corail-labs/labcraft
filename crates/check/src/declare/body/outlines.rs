@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use labcraft_format::block::Section;
-use labcraft_graph::{Decl, Id};
+use labcraft_graph::{Decl, Id, Signature};
 use labcraft_types::{Code, Name, cut_text};
 
 use super::super::Pass;
@@ -19,6 +19,15 @@ use crate::manifest::shown as manifest_shown;
 use crate::outline::{CHAMFER, Frame, Problem, Read, draw, read};
 use crate::places::{Block, places, section_of, signed};
 use crate::resolved::{Meaning, Resolved, Terminal};
+
+/// The name and the signature of a function or of a native `extern` (spec 7.2): both have a block.
+fn callable_of(decl: &Decl) -> Option<(Name, &Signature)> {
+    match decl {
+        Decl::Function(function) => Some((function.name, &function.signature)),
+        Decl::Extern(external) => Some((external.name, &external.signature)),
+        Decl::Type(_) => None,
+    }
+}
 
 /// What a block of its own is judged on: its outline when it draws one, its section, whether its lines are judged at each
 /// size (a `terminals` section without `left`), and its variadic parameters, by index.
@@ -40,18 +49,18 @@ impl<'a> Pass<'a> {
             let Ok(index) = u32::try_from(library) else { continue };
             for file in &source.files {
                 let Some(model) = &file.model else { continue };
-                let Decl::Function(function) = &model.file.decl else { continue };
+                let Some((name, signature)) = callable_of(&model.file.decl) else { continue };
                 let mask = &source.manifest.mask;
                 if model.file.outline.is_none() && model.file.terminals.is_none() && mask.outline.is_none() {
                     continue;
                 }
-                let Some(found) = declared.get(library).and_then(|found| found.functions.get(&function.name)) else { continue };
+                let Some(found) = declared.get(library).and_then(|found| found.functions.get(&name)) else { continue };
                 // Its own outline, else that of the mask (11.4).
                 let masked = model.file.outline.is_none() && mask.outline.is_some();
                 let outline =
                     mask.outline_of(model.file.outline.as_ref()).map(|outline| read(outline, self.names).0).filter(|outline| *outline != Read::Block);
-                let inputs: Vec<Name> = function.signature.params.iter().map(|param| param.name).collect();
-                let outputs: Vec<Name> = function.signature.outputs.iter().map(|output| output.name).collect();
+                let inputs: Vec<Name> = signature.params.iter().map(|param| param.name).collect();
+                let outputs: Vec<Name> = signature.outputs.iter().map(|output| output.name).collect();
                 let section = section_of(model.file.terminals.as_ref(), &inputs, &outputs, self.names);
                 let lines_grow = model.file.terminals.is_some() && section.left_places.is_none();
                 if outline.is_none() && !lines_grow {
@@ -59,7 +68,7 @@ impl<'a> Pass<'a> {
                 }
                 let variadic: Vec<u32> =
                     found.params.iter().enumerate().filter(|(_, param)| param.variadic).filter_map(|(at, _)| u32::try_from(at).ok()).collect();
-                judged.insert((index, function.name), Judged { outline, masked, section, lines_grow, variadic });
+                judged.insert((index, name), Judged { outline, masked, section, lines_grow, variadic });
             }
         }
         // The values that each call gives to their variadic parameters: one walk of the arguments of each call to one of them.
@@ -91,10 +100,10 @@ impl<'a> Pass<'a> {
             let manifest = manifest_shown(&source.shown);
             for file in &source.files {
                 let Some(model) = &file.model else { continue };
-                let Decl::Function(function) = &model.file.decl else { continue };
-                let key = (index, function.name);
+                let Some((name, _)) = callable_of(&model.file.decl) else { continue };
+                let key = (index, name);
                 let Some(block) = judged.get(&key) else { continue };
-                let Some(found) = declared.get(library).and_then(|found| found.functions.get(&function.name)) else { continue };
+                let Some(found) = declared.get(library).and_then(|found| found.functions.get(&name)) else { continue };
                 // The size of the section first, one value for each variadic parameter, then those of the calls.
                 let mut counts: Vec<Vec<u32>> = vec![vec![1; block.variadic.len()]];
                 if let Some(called) = sizes.get(&key) {
@@ -108,12 +117,12 @@ impl<'a> Pass<'a> {
                             if said_of_mask.insert(id) {
                                 let mut diagnostic = labcraft_types::Diagnostic::new(code, message, manifest.as_str());
                                 diagnostic.span = mask.span(id);
-                                diagnostic.function = Some(cut_text(self.names.resolve(function.name)).into_owned());
+                                diagnostic.function = Some(cut_text(self.names.resolve(name)).into_owned());
                                 self.push(library, diagnostic);
                             }
                         } else if said.insert(id) {
                             let mut diagnostic = at(code, message, &file.shown, &model.source_map, id);
-                            diagnostic.function = Some(cut_text(self.names.resolve(function.name)).into_owned());
+                            diagnostic.function = Some(cut_text(self.names.resolve(name)).into_owned());
                             self.push(library, diagnostic);
                         }
                     }
