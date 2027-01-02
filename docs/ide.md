@@ -857,7 +857,7 @@ not read opens on `Text`.
   primitive library (`core`, `string`…) has no file to open: its line gives its help on hover, and no click opens it. The types of a folder follow its functions, a line each
   (`type Step`), its file on hover. Its right click
   has the commands of its file (more below). `New function…` opens a field in place in the tree, in the folder clicked, at the root of the project from
-  the root line or the room under the tree; Enter writes the function (`function.create`) and opens it. `New
+  the root line, the room under the tree or the command palette; Enter writes the function (`function.create`) and opens it. `New
   type ▸` has `Struct…`, `Enum…` and `Alias…` (`New struct type…`, `New enum type…` and `New type alias…` in the command palette, which
   write at the root): each opens the same field, for the name of the type. Enter writes `struct { value: f64 }` or
   `enum { Pass, Fail }` (`type.create`) and opens the type on its form, which changes its members (section 3); for an alias, it opens the list of

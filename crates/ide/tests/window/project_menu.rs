@@ -410,6 +410,22 @@ fn the_other_entries_of_the_menu() {
     assert!(there(&harness, "/p/psu/fresh.lcf"), "in the folder of the line");
 }
 
+/// `New function…` of the command palette is the field in the tree too, at the root; a call typed there has its parameters.
+#[test]
+fn the_palette_opens_the_field_of_a_new_function() {
+    let mut harness = bench();
+    // A line of a folder has the keyboard: the field is at the root all the same.
+    choose(&mut harness, "level");
+    from_palette(&mut harness, "New function");
+    assert_eq!(sent(&harness, "function.create"), 0);
+    harness.event(egui::Event::Text("fresh".to_owned()));
+    steps(&mut harness, 1);
+    press(&mut harness, Key::Enter);
+    assert_eq!(file(&harness, "/p/fresh.lcf").as_deref(), Some("labcraft 1\n\nfn fresh() -> () {}\n"));
+    from_palette(&mut harness, "function.create {\"path\": \"psu/station.lcf\"}");
+    assert!(there(&harness, "/p/psu/station.lcf"));
+}
+
 /// The function of the line runs, though the place of each function changed in the frame of the key.
 #[test]
 fn f5_runs_the_function_of_the_line_when_the_folder_changes_under_it() {
