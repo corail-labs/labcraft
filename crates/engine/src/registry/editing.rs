@@ -545,7 +545,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "wire.disconnect",
             "Disconnect wire",
             "Remove a wire, and its entry of layout",
-            "Removes the wire `value -> node` or `value -> node.input` and its entry in `layout`. Its input goes back to its default, is unwired, or gets a hole `?` where the text cannot leave it out. A value unwired from an output of the function takes back the name of its node, and `renamed` says so. `value -> total.value` is also the wire to a notch that nothing inside `total` reads (`wire.enter`): its entry goes. `value -> ?` is an open wire of that value (`wire.leave`): with several, `at` says which, and without it they are `edit.ambiguous`.",
+            "Removes the wire `value -> node` or `value -> node.input` and its entry in `layout`. Its input goes back to its default, is unwired, or gets a hole `?` where the text cannot leave it out. A value unwired from an output of the function takes the name of another output it still gives, or else takes back the name of its node, and `renamed` says so. `value -> total.value` is also the wire to a notch that nothing inside `total` reads (`wire.enter`): its entry goes. `value -> ?` is an open wire of that value (`wire.leave`): with several, `at` says which, and without it they are `edit.ambiguous`.",
             object(
                 &[
                     ("file", string(FILE)),

@@ -1382,6 +1382,76 @@ fn a_value_unwired_from_an_output_takes_back_the_name_of_its_node() {
     gives("fn f(x: f64) -> (y: f64) {\n    y = x\n}\n", disconnect("x -> output y"), "fn f(x: f64) -> (y: f64) {}\n");
 }
 
+/// #1544 (diagram-editing.md 2.4): unwiring a value from the output whose name it carries promotes another output it
+/// still gives (first in signature order), drops that alias line, updates readers and `layout`, and keeps the exception
+/// for an output that is also an input when the value has other readers.
+#[test]
+fn a_value_unwired_from_one_of_its_outputs_takes_the_name_of_the_other() {
+    let two = "use core\n\nfn check(raw: f64) -> (ok: f64, volts: f64, volts2: f64) {\n    volts2 = core.abs(raw)\n    ok = core.add(volts2, 1.0)\n    volts = volts2\n}\n";
+    let edited = gives(
+        two,
+        disconnect("volts2 -> volts2"),
+        "use core\n\nfn check(raw: f64) -> (ok: f64, volts: f64, volts2: f64) {\n    volts = core.abs(raw)\n    ok = core.add(volts, 1.0)\n}\n",
+    );
+    assert_eq!(edited.renamed.first().map(|renamed| (renamed.from.as_str(), renamed.to.as_str())), Some(("volts2", "volts")));
+    // Unwiring the second name instead keeps the first name, as before.
+    gives(
+        two,
+        disconnect("volts2 -> volts"),
+        "use core\n\nfn check(raw: f64) -> (ok: f64, volts: f64, volts2: f64) {\n    volts2 = core.abs(raw)\n    ok = core.add(volts2, 1.0)\n}\n",
+    );
+    // With three outputs left, the first in signature order (`first`) becomes the node's name and `third` stays an alias.
+    let three = "use core\n\nfn f(raw: f64) -> (first: f64, second: f64, third: f64) {\n    second = core.abs(raw)\n    third = second\n    first = second\n}\n";
+    gives(
+        three,
+        disconnect("second -> second"),
+        "use core\n\nfn f(raw: f64) -> (first: f64, second: f64, third: f64) {\n    first = core.abs(raw)\n    third = first\n}\n",
+    );
+    // Exception (2.4): an output that is also an input is not folded when the value has other readers.
+    let shared_with_reader = "use core\n\nfn f(x: f64) -> (x: f64, y: f64, z: f64) {\n    y = core.abs(x)\n    z = core.add(y, 1.0)\n    x = y\n}\n";
+    gives(
+        shared_with_reader,
+        disconnect("y -> y"),
+        "use core\n\nfn f(x: f64) -> (x: f64, y: f64, z: f64) {\n    abs = core.abs(x)\n    z = core.add(abs, 1.0)\n    x = abs\n}\n",
+    );
+    // Without other readers, an output that is also an input can take the name cleanly.
+    let shared_alone = "use core\n\nfn f(x: f64) -> (x: f64, y: f64) {\n    y = core.abs(x)\n    x = y\n}\n";
+    gives(shared_alone, disconnect("y -> y"), "use core\n\nfn f(x: f64) -> (x: f64, y: f64) {\n    x = core.abs(x)\n}\n");
+    // Layout entries on the node and its kept wires follow the promoted output name; the unwired output's route goes.
+    let with_layout = "use core
+
+fn check(raw: f64) -> (ok: f64, volts: f64, volts2: f64) {
+    volts2 = core.abs(raw)
+    ok = core.add(volts2, 1.0)
+    volts = volts2
+}
+
+layout {
+    node volts2 at (160, 80)
+    wire volts2 -> ok.a via (240, 80)
+    wire volts2 -> volts via (240, 120)
+    wire volts2 -> volts2 via (240, 60)
+}
+";
+    gives(
+        with_layout,
+        disconnect("volts2 -> volts2"),
+        "use core
+
+fn check(raw: f64) -> (ok: f64, volts: f64, volts2: f64) {
+    volts = core.abs(raw)
+    ok = core.add(volts, 1.0)
+}
+
+layout {
+    node volts at (160, 80)
+    wire volts -> ok.a via (240, 80)
+    wire volts -> volts via (240, 120)
+}
+",
+    );
+}
+
 /// The node takes back its name with the readers of the value; a unit (R-5) and an element of the panel (R-1) are none.
 #[test]
 fn a_value_unwired_from_an_output_leaves_the_unit_of_its_name() {

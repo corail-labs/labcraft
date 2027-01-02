@@ -368,3 +368,75 @@ fn an_asked_output_and_its_wire_are_one_step() {
     ok(&mut session, "history.undo", json!({}));
     assert_eq!(text(&memory, "/p/h.lcf"), SUM);
 }
+
+/// #1544 (diagram-editing.md 2.4): unwiring a value from the output whose name it carries promotes another output it
+/// still gives (first in signature order), updates readers and `layout`, and `history.undo` gives the file back byte
+/// for byte (`makes`).
+#[test]
+fn a_value_unwired_from_one_of_its_outputs_promotes_the_other_and_undoes() {
+    let two = "labcraft 1\n\nuse core\n\nfn h(raw: f64 = 500.0) -> (ok: f64, volts: f64, volts2: f64) {\n    volts2 = core.abs(raw)\n    ok = core.add(volts2, 1.0)\n    volts = volts2\n}\n";
+    let (after, _) = makes(two, "wire.disconnect", json!({ "wire": "volts2 -> volts2" }));
+    assert_eq!(
+        after,
+        "labcraft 1\n\nuse core\n\nfn h(raw: f64 = 500.0) -> (ok: f64, volts: f64, volts2: f64) {\n    volts = core.abs(raw)\n    ok = core.add(volts, 1.0)\n}\n"
+    );
+    // Only the unwired output `volts2` is unbound (`LC4002`, R-2).
+    assert_eq!(codes(&check(&after)), ["LC4002"]);
+
+    // Unwiring the second name instead keeps the first name, as before.
+    let (after, _) = makes(two, "wire.disconnect", json!({ "wire": "volts2 -> volts" }));
+    assert_eq!(
+        after,
+        "labcraft 1\n\nuse core\n\nfn h(raw: f64 = 500.0) -> (ok: f64, volts: f64, volts2: f64) {\n    volts2 = core.abs(raw)\n    ok = core.add(volts2, 1.0)\n}\n"
+    );
+    assert_eq!(codes(&check(&after)), ["LC4002"]);
+
+    // Three outputs left: first in signature order (`first`) becomes the name; `third` stays an alias.
+    let three = "labcraft 1\n\nuse core\n\nfn h(raw: f64) -> (first: f64, second: f64, third: f64) {\n    second = core.abs(raw)\n    third = second\n    first = second\n}\n";
+    let (after, _) = makes(three, "wire.disconnect", json!({ "wire": "second -> second" }));
+    assert_eq!(
+        after,
+        "labcraft 1\n\nuse core\n\nfn h(raw: f64) -> (first: f64, second: f64, third: f64) {\n    first = core.abs(raw)\n    third = first\n}\n"
+    );
+    assert_eq!(codes(&check(&after)), ["LC4002"]);
+
+    // Single output: takes back the node name, as before.
+    let one = "labcraft 1\n\nuse core\n\nfn h(raw: f64) -> (volts: f64) {\n    volts = core.abs(raw)\n}\n";
+    let (after, _) = makes(one, "wire.disconnect", json!({ "wire": "volts -> volts" }));
+    assert_eq!(after, "labcraft 1\n\nuse core\n\nfn h(raw: f64) -> (volts: f64) {\n    abs = core.abs(raw)\n}\n");
+    assert_eq!(codes(&check(&after)), ["LC4002"]);
+
+    // Output that is also an input: kept as alias when the value has other readers, folded when it has none.
+    let shared_with_reader =
+        "labcraft 1\n\nuse core\n\nfn h(x: f64) -> (x: f64, y: f64, z: f64) {\n    y = core.abs(x)\n    z = core.add(y, 1.0)\n    x = y\n}\n";
+    let (after, _) = makes(shared_with_reader, "wire.disconnect", json!({ "wire": "y -> y" }));
+    assert_eq!(
+        after,
+        "labcraft 1\n\nuse core\n\nfn h(x: f64) -> (x: f64, y: f64, z: f64) {\n    abs = core.abs(x)\n    z = core.add(abs, 1.0)\n    x = abs\n}\n"
+    );
+    assert_eq!(codes(&check(&after)), ["LC4002"]);
+    let shared_alone = "labcraft 1\n\nuse core\n\nfn h(x: f64) -> (x: f64, y: f64) {\n    y = core.abs(x)\n    x = y\n}\n";
+    let (after, _) = makes(shared_alone, "wire.disconnect", json!({ "wire": "y -> y" }));
+    assert_eq!(after, "labcraft 1\n\nuse core\n\nfn h(x: f64) -> (x: f64, y: f64) {\n    x = core.abs(x)\n}\n");
+    assert_eq!(codes(&check(&after)), ["LC4002"]);
+
+    // Layout entries on the node and its kept wires follow the promoted output name; the unwired wire's entry goes.
+    let laid = with(
+        two,
+        &[
+            "node volts2 at (160, 80)",
+            "wire volts2 -> ok.a via (240, 80)",
+            "wire volts2 -> volts via (240, 120)",
+            "wire volts2 -> volts2 via (240, 60)",
+        ],
+    );
+    let (after, _) = makes(&laid, "wire.disconnect", json!({ "wire": "volts2 -> volts2" }));
+    assert_eq!(
+        after,
+        with(
+            "labcraft 1\n\nuse core\n\nfn h(raw: f64 = 500.0) -> (ok: f64, volts: f64, volts2: f64) {\n    volts = core.abs(raw)\n    ok = core.add(volts, 1.0)\n}\n",
+            &["node volts at (160, 80)", "wire volts -> ok.a via (240, 80)", "wire volts -> volts via (240, 120)"],
+        )
+    );
+    assert_eq!(codes(&check(&after)), ["LC4002"]);
+}

@@ -953,11 +953,41 @@ pub(crate) fn disconnect(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Op
             edit.body_function_mut()?.body.statements.remove(index);
             Ok(())
         }
-        Found::Bound { output, value } => {
-            let back = node_name_of(edit, judge, &function, &value, &taken_for_a_value(edit, judge));
-            let back_name = edit.intern(&back);
-            rename(edit, judge, &value, back_name)?;
-            edited.renamed.push(Renamed { file: edit.path.clone(), from: output, to: back });
+        Found::Bound { output, mut value } => {
+            // Remove the route entry for the unwired output wire before renaming so it cannot collide with a kept one.
+            if let Some(layout) = &mut edit.file.layout {
+                let before = layout.items.len();
+                layout.items.retain(|item| {
+                    !matches!(
+                        &item.kind,
+                        LayoutKind::Wire { from, to, .. }
+                            if !from.node.is_label
+                                && from.node.name == value.name
+                                && !to.node.is_label
+                                && to.node.name == value.name
+                                && to.terminal.is_none()
+                    )
+                });
+                if layout.items.len() != before {
+                    crate::layout::drop_empty(edit);
+                }
+            }
+            let (to_text, to_name) = if let Some((alias_index, next_output)) = other_output_alias(edit, judge, &function, &value) {
+                edit.body_function_mut()?.body.statements.remove(alias_index);
+                if let Bound::Line(loc, _) = &mut value.bound
+                    && loc.body.is_empty()
+                    && loc.index > alias_index
+                {
+                    loc.index -= 1;
+                }
+                (edit.text(next_output).to_owned(), next_output)
+            } else {
+                let back = node_name_of(edit, judge, &function, &value, &taken_for_a_value(edit, judge));
+                let back_name = edit.intern(&back);
+                (back, back_name)
+            };
+            rename(edit, judge, &value, to_name)?;
+            edited.renamed.push(Renamed { file: edit.path.clone(), from: output, to: to_text });
             Ok(())
         }
         // The source of an arm is written in the arm, not wired (9.2).
@@ -1508,6 +1538,46 @@ fn alias_of(edit: &Edit, function: &Function, output: &str) -> Option<(usize, Na
         }
         _ => None,
     })
+}
+
+/// Another output of `function` that `value` still gives via an alias `other = value`, eligible to replace `value`'s
+/// name when `value` is unwired from its current output (diagram-editing.md 2.4): the first such output in signature
+/// order, excluding any output that is also an input when `value` has other readers (or an open wire) or any output
+/// name already bound elsewhere in `function`.
+fn other_output_alias(edit: &Edit, judge: &dyn Judge, function: &Function, value: &Value) -> Option<(usize, Name)> {
+    if scope::binds_the_output_of_an_input(function, value) {
+        return None;
+    }
+    let Bound::Line(loc, _) = &value.bound else { return None };
+    if !loc.body.is_empty() {
+        return None;
+    }
+    let all_values = scope::values(function);
+    let value_readers = crate::delete::readers(edit, judge, function, value, &[]);
+    let has_open = crate::open::leaves(edit, value.name);
+    for output in &function.signature.outputs {
+        if output.name == value.name {
+            continue;
+        }
+        let Some((alias_index, held)) = alias_of(edit, function, edit.text(output.name)) else { continue };
+        if held != value.name {
+            continue;
+        }
+        let alias_loc = Loc { body: Vec::new(), index: alias_index };
+        let is_input = function.signature.params.iter().any(|param| param.name == output.name);
+        let has_other_readers = has_open || value_readers.iter().any(|reader| reader.loc() != &alias_loc);
+        if is_input && has_other_readers {
+            continue;
+        }
+        let hidden = all_values.iter().any(|other| {
+            other.name == output.name && !matches!(&other.bound, Bound::Input) && !matches!(&other.bound, Bound::Line(at, _) if at == &alias_loc)
+        });
+        if hidden {
+            continue;
+        }
+        return Some((alias_index, output.name));
+    }
+    None
 }
 
 /// The line that binds an output by its name, other than `o = v`: `voltage = core.with_unit(…)`.
