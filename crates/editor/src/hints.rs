@@ -204,7 +204,7 @@ const NOT_HINTED: &[(&str, &str)] = &[
     ("Click", "the empty canvas, a wire started"),
     ("Double-click", "the empty canvas, a wire started"),
     ("Alt+click", "a wire"),
-    ("Drop", "a wire from a terminal of a node that holds nothing"),
+    ("Drop", "a wire from a terminal of a node or of a structure"),
     ("Drag", "a terminal, the right edge, the bottom edge or their corner, of the block"),
     ("Double-click, or F2", "the name of a node"),
     ("Double-click", "the box of a constant"),

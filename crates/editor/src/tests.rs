@@ -41,6 +41,7 @@ mod squares;
 mod struct_fields;
 mod structure_constants;
 mod to_outputs;
+mod to_the_edge;
 
 struct Nothing;
 
@@ -3001,7 +3002,9 @@ fn a_terminal_of_a_node_that_holds_nothing_becomes_one_of_the_function() {
             from: "v".to_owned(),
             to: "r.v".to_owned(),
             arm: None,
-            default: None
+            default: None,
+            replace: false,
+            y: None,
         })
     );
     // The output `r`, read by nothing, keeps its own name.
@@ -3014,7 +3017,9 @@ fn a_terminal_of_a_node_that_holds_nothing_becomes_one_of_the_function() {
             from: "r".to_owned(),
             to: "output r".to_owned(),
             arm: None,
-            default: None
+            default: None,
+            replace: false,
+            y: None,
         })
     );
     // `k` holds its default: it holds nothing, and its name is free.
@@ -3107,6 +3112,8 @@ fn made(terminal: &str, ty: &str, to: &str, arm: Option<&str>, default: Option<&
         to: to.to_owned(),
         arm: arm.map(str::to_owned),
         default: default.map(str::to_owned),
+        replace: default.is_some(),
+        y: None,
     })
 }
 

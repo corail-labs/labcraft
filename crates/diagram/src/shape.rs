@@ -892,6 +892,10 @@ pub struct Port {
     pub caption: String,
     /// Its type, by its index in [`Drawing::types`]; none when `check` does not know it, which takes anything.
     pub ty: Option<usize>,
+    /// For an input that holds a wire or a constant and has no `ty`, since another wire could settle its type variable (`core.neg(2.0)`): the type of
+    /// what it holds, by its index in [`Drawing::types`]. None for another terminal, or when `check` does not know it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub held: Option<usize>,
     /// The unit of its type, as its name shows it (`V`); none without one.
     #[cfg_attr(feature = "serde", serde(default))]
     pub unit: Option<String>,

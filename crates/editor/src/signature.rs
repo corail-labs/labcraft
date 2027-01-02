@@ -6,8 +6,8 @@
 use std::collections::BTreeSet;
 
 use egui::{Pos2, Vec2};
-use kit_i18n::{Said, says};
-use labcraft_diagram::{Drawing, Holds, Port, Shape};
+use kit_i18n::{Said, en, says};
+use labcraft_diagram::{Drawing, Holds, Port, Refusal, Shape};
 // For a value, `taken` comes from `names_taken`; `signature.add` and `constant.add` judge the name again.
 pub use labcraft_format::fresh;
 
@@ -54,7 +54,7 @@ pub fn own_name(function: &str) -> &str {
 }
 
 /// The frame of the function, in units: its left, top, right and bottom.
-fn function_frame(drawing: &Drawing) -> Option<(f32, f32, f32, f32)> {
+pub(crate) fn function_frame(drawing: &Drawing) -> Option<(f32, f32, f32, f32)> {
     let body = drawing.bodies.first()?;
     let (x, y, width, height) = body.frame;
     Some((x as f32 / 100.0, y as f32 / 100.0, (x + width) as f32 / 100.0, (y + height) as f32 / 100.0))
@@ -207,20 +207,87 @@ pub(crate) fn make(drawing: &Drawing, at: usize) -> Option<Intent> {
     let (input, ty) = in_the_menu(drawing, at)?;
     let ty = ty.filter(|_| !cut_constant(drawing, at))?;
     let port = drawing.ports.get(at)?;
+    Some(made(drawing, port, input, ty))
+}
+
+/// The terminal of the function of type `ty` that `port` becomes: an input when `input`, else an output. What the input holds is replaced, and its
+/// constant becomes the default.
+fn made(drawing: &Drawing, port: &Port, input: bool, ty: String) -> Intent {
     let mut taken = names_taken(drawing);
-    // The value of an output is the one the output takes: its own name is free for it.
-    if !input {
+    // The value of an output is the one the output takes: its own name is free for it, unless it gives an output of the function already.
+    let given = || drawing.ports.iter().any(|other| of_the_function(other) && other.caption == port.value);
+    if !input && !given() {
         taken.remove(&port.value);
     }
     let name = fresh(base_name(made_base(port, input), "value"), &taken);
-    Some(if input {
+    if input {
         let default = matches!(port.holds, Holds::Constant(_)).then(|| port.literal.clone());
-        let arm = crate::fields::arm_of(port);
-        Intent::MakeTerminal { terminal: format!("input {name}"), ty, from: name, to: port.name.clone(), arm, default }
+        let (arm, replace) = (crate::fields::arm_of(port), holds_something(port));
+        Intent::MakeTerminal { terminal: format!("input {name}"), ty, from: name, to: port.name.clone(), arm, default, replace, y: None }
     } else {
-        let to = format!("output {name}");
-        Intent::MakeTerminal { terminal: format!("output {name}"), ty, from: port.name.clone(), to, arm: None, default: None }
-    })
+        let (terminal, from) = (format!("output {name}"), crate::wiring::start_name(drawing, port));
+        Intent::MakeTerminal { to: terminal.clone(), terminal, ty, from, arm: None, default: None, replace: false, y: None }
+    }
+}
+
+/// Whether an input holds a wire or a constant, which a new wire replaces.
+fn holds_something(port: &Port) -> bool {
+    port.input && matches!(port.holds, Holds::Wire | Holds::Constant(_))
+}
+
+/// What a wire from a terminal makes on the edge of the function (notation 2.6, "A terminal made by a wire").
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct MadeByWire {
+    /// An input of the function, on its left edge; else an output, on its right edge.
+    pub input: bool,
+    /// Whether the input at the start of the wire holds a wire or a constant, which the drop replaces.
+    pub replaces: bool,
+    /// What the drop asks, its height not chosen yet, or why it makes nothing.
+    pub intent: Result<Intent, Refusal>,
+}
+
+/// Whether a wire from `port` makes a terminal on the edge of the function, or says why not ([`made_by_wire`]).
+pub(crate) fn makes(port: &Port) -> bool {
+    port.placed.is_some() && !port.name.is_empty() && !port.order && port.never.is_empty() && (port.input || !port.frame)
+}
+
+/// What a wire from the terminal `at` makes on the edge of the function: an input of it from any input of a node or of a structure, wired or not, but
+/// for an `after:` and for what no wire reaches; an output from any output, read or not. None from another terminal: one of the function, or a value
+/// that a structure gives its body.
+pub(crate) fn made_by_wire(drawing: &Drawing, at: usize) -> Option<MadeByWire> {
+    let port = drawing.ports.get(at).filter(|port| makes(port))?;
+    let placed = port.placed?;
+    let refused = |code: &'static str, message: String| Err(Refusal { code, message });
+    // The initial value of a carry, which the drawing does not type, has the type of its carry.
+    let carry = labcraft_diagram::carry_started(drawing, placed, port).filter(|_| port.input);
+    let held = || port.held.and_then(|ty| drawing.types.get(ty)).filter(|ty| !ty.is_empty());
+    let ty = std::iter::once(port).chain(carry).find_map(|found| known_type(drawing, found)).or_else(held);
+    let intent = if !port.input && in_a_loop(drawing, port.body) {
+        refused("wire.out_of_scope", format!("`{}` is inside a loop: take it out by the right edge of the loop first", port.name))
+    } else if cut_constant(drawing, at) {
+        refused("params.invalid", en!("This constant is too long to become a default from here").to_owned())
+    } else if let Some(ty) = ty {
+        Ok(made(drawing, port, port.input, ty.clone()))
+    } else {
+        refused("params.invalid", en!("Its type is not known: add the terminal from the edge of the frame").to_owned())
+    };
+    Some(MadeByWire { input: port.input, replaces: holds_something(port), intent })
+}
+
+/// Whether `body` is that of a loop, or is inside one.
+fn in_a_loop(drawing: &Drawing, body: usize) -> bool {
+    let around = |at: &usize| drawing.placed.get(drawing.bodies.get(*at)?.owner?).map(|structure| structure.body);
+    // No more than there are bodies, for the bodies of a drawing that hold one another, which no file gives.
+    let mut bodies = std::iter::successors(Some(body), around).take(drawing.bodies.len());
+    bodies.any(|at| drawing.bodies.get(at).is_some_and(|found| found.looping))
+}
+
+/// The terminal that `intent` makes, at the height `y` from the origin of the frame of the function, in units.
+pub(crate) fn at_the_height(mut intent: Intent, at: i64) -> Intent {
+    if let Intent::MakeTerminal { y, .. } = &mut intent {
+        *y = Some(at);
+    }
+    intent
 }
 
 /// The title of the frame of the function (`fn settle`, notation 2): the name of the function, which a field renames,

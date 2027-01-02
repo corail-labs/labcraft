@@ -215,6 +215,9 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 never,
                 name: to,
                 caption: terminal.name.clone(),
+                held: (key.is_none() && matches!(holds, Holds::Wire | Holds::Constant(_)))
+                    .then(|| types.of(context, Key::Id(terminal.ty), &terminal.ty_text))
+                    .flatten(),
                 ty: key.and_then(|key| types.of(context, key, ty_text)),
                 unit: terminal.unit.clone(),
                 // A value of a variadic parameter, or an element of an array, whose node names it; not the only element of
@@ -309,6 +312,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 name: from,
                 caption: terminal.name.clone(),
                 ty: types.of(context, Key::Id(terminal.ty), &terminal.ty_text),
+                held: None,
                 unit: terminal.unit.clone(),
                 removable: false,
                 meets: false,
@@ -373,6 +377,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 name: if name.is_empty() { String::new() } else { format!("{name}.after") },
                 caption: "after".to_owned(),
                 ty: None,
+                held: None,
                 unit: None,
                 removable: false,
                 meets: false,
@@ -548,6 +553,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                         Edge::Until => types.of(context, Key::Fixed(Ty::Bool), "bool"),
                         _ => types.of(context, Key::Id(terminal.terminal.ty), &terminal.terminal.ty_text),
                     },
+                    held: None,
                     unit: terminal.terminal.unit.clone(),
                     removable: false,
                     meets: false,

@@ -1397,6 +1397,7 @@
 	This cannot be undone.	Cette action est irréversible.
 	This computer does not check for updates (LABCRAFT_NO_UPDATE_CHECK).	Cet ordinateur ne recherche pas de mises à jour (LABCRAFT_NO_UPDATE_CHECK).
 	This computer does not send reports (LABCRAFT_NO_SEND).	Cet ordinateur n’envoie pas de rapports (LABCRAFT_NO_SEND).
+	This constant is too long to become a default from here	Cette constante est trop longue pour devenir une valeur par défaut depuis ici
 	This constant is too long to edit here: edit it in the view {view}	Cette constante est trop longue pour être modifiée ici : la modifier dans la vue {view}
 	This default is too long to edit here: edit it in the {view} view	Cette valeur par défaut est trop longue pour être modifiée ici : la modifier dans la vue {view}
 	This element is no longer there: search again	Cet élément n’est plus là : relancer la recherche
@@ -1958,6 +1959,7 @@
 @msg	`{v1}` is a field: bring `{read}` in, and read its field there	`{v1}` est un champ : faire entrer `{read}`, et lire son champ à l’intérieur
 @msg	`{v1}` is a value of that frame already: rename one of them, then move the node	`{v1}` est déjà une valeur de ce frame : en renommer une, puis déplacer le node
 @msg	`{v1}` is an output of the function: in its body the node would give it (R-2); rename the value first	`{v1}` est une sortie de la fonction : dans son corps, le node la donnerait (R-2) ; renommer d’abord la valeur
+@msg	`{v1}` is inside a loop: take it out by the right edge of the loop first	`{v1}` est dans une loop : le sortir d’abord par le bord droit de la loop
 @msg	`{v1}` is inside a loop: an order wire does not leave a structure (R-17)	`{v1}` est dans une loop : un order wire ne sort pas d’une structure (R-17)
 @msg	`{value}` cannot be seen from there: it is a value of another arm or structure	`{value}` n’est pas visible de là : c’est une valeur d’un autre arm ou d’une autre structure
 @msg	a `collect` gives an array, and `{input}` takes a single value	un `collect` donne un tableau, et `{input}` prend une seule valeur

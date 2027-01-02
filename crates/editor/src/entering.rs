@@ -149,7 +149,7 @@ pub(crate) fn paint(
     entry.says(alt)
 }
 
-/// The edge of a structure that takes a wire, from its first point to its second on the screen.
+/// The edge that takes a wire, of a structure or of the function, from its first point to its second on the screen.
 pub(crate) fn light_edge(painter: &egui::Painter, edge: [Pos2; 2], ink: egui::Color32, zoom: f32) {
     painter.line_segment(edge, egui::Stroke::new((3.0 * zoom).max(2.0), ink));
 }
@@ -161,9 +161,21 @@ pub(crate) enum Side {
     Right,
 }
 
-/// The square to come on the edge of a structure, its middle at `middle` on the screen: full, or with the lines of its `sign`, in hundredths from
+/// The square to come on an edge, its middle at `middle` on the screen: full, or with the lines of its `sign`, in hundredths from
 /// there; the wire reaches its terminal on the side `wired`, and nothing has the other one yet.
 pub(crate) fn paint_square(painter: &egui::Painter, middle: Pos2, sign: &[&[(i64, i64)]], wired: Side, (theme, zoom): (Theme, f32)) {
+    paint_wired_square(painter, middle, sign, wired, (theme, zoom));
+    let line = egui::Stroke::new((1.2 * zoom).max(1.0), theme.color("select.stroke"));
+    painter.circle(middle + to_the_free_side(wired) * zoom, 2.5 * zoom, theme.color("node.fill"), line);
+}
+
+/// From the middle of a square to the terminal that the wire on the side `wired` does not reach, in units.
+fn to_the_free_side(wired: Side) -> Vec2 {
+    Vec2::new(if wired == Side::Left { terminal_at() } else { -terminal_at() }, 0.0)
+}
+
+/// [`paint_square`] without the terminal that nothing has yet.
+pub(crate) fn paint_wired_square(painter: &egui::Painter, middle: Pos2, sign: &[&[(i64, i64)]], wired: Side, (theme, zoom): (Theme, f32)) {
     let (ink, ground) = (theme.color("select.stroke"), theme.color("node.fill"));
     let line = |width: f32| egui::Stroke::new((width * zoom).max(1.0), ink);
     let box_of = Rect::from_center_size(middle, Vec2::splat(style::crossing() as f32 / 100.0 * zoom));
@@ -173,9 +185,7 @@ pub(crate) fn paint_square(painter: &egui::Painter, middle: Pos2, sign: &[&[(i64
         let points = points.iter().map(|&(x, y)| middle + Vec2::new(x as f32, y as f32) / 100.0 * zoom);
         painter.add(egui::Shape::line(points.collect(), line(1.2)));
     }
-    let away = Vec2::new(if wired == Side::Left { terminal_at() * zoom } else { -terminal_at() * zoom }, 0.0);
-    painter.circle_filled(middle - away, 3.0 * zoom, ink);
-    painter.circle(middle + away, 2.5 * zoom, ground, line(1.2));
+    painter.circle_filled(middle - to_the_free_side(wired) * zoom, 3.0 * zoom, ink);
 }
 
 /// The wire to the notch that nothing reads and that the terminal `port` stands for, by either of its sides, as the drawing names it for

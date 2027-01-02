@@ -6422,6 +6422,8 @@ mod start_page;
 mod structures;
 #[path = "window/theme.rs"]
 mod theme;
+#[path = "window/to_the_edge.rs"]
+mod to_the_edge;
 #[path = "window/toolbar.rs"]
 mod toolbar;
 #[path = "window/translated.rs"]

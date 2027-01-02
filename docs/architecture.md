@@ -2952,6 +2952,10 @@ The contract is in
   the rules of `diagram::wiring`. `Intent::AskOutput` is a `commands.batch`, the part with `?`, then `wire.connect`.
 - **The left edge of a structure** under a wire drawn back from an input inside it is `editor/inward.rs`, the other side of `Wiring::asks`, from
   `diagram::inlets`, asked once per wire. `Intent::AskInput` is a `commands.batch`: `constant.add` of `?`, `wire.enter`, `wire.connect`.
+- **The edge of the function** under a wire is `editor/function_edge.rs`, the third side of `Wiring::asks`: `signature::made_by_wire`, asked once per
+  wire, says what the terminal becomes or why not, and `edge::height_on_the_function` gives the height, by the rules of a slide. `Wiring::find_making`
+  leaves the wire to the edge of a structure that is nearer. `Intent::MakeTerminal`, which the context menu asks too, without a height, is a
+  `commands.batch`: `signature.add`, `wire.connect`, and with a height `terminal.move`.
 - **A hole with a name** (`b = ?`) as the end of a wire is an output port that holds a hole (`Holds::Hole`). `diagram/holes.rs` finds what reads it, once per
   wire, and judges the wire on each reader by the rules of `diagram::wiring`; `Wiring::holes` gives the canvas the input that each hole stands for.
   `edit/fill.rs` writes the wire.

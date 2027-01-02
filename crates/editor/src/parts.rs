@@ -646,6 +646,11 @@ impl OutEdge {
     pub fn holds(&self, at: Pos2, reach: f32) -> bool {
         (self.inner - reach..=self.x + reach).contains(&at.x) && (self.span.0..=self.span.1).contains(&at.y)
     }
+
+    /// How far it is from `at`, across, in units: none between the body and the edge of its structure.
+    pub fn away(&self, at: Pos2) -> f32 {
+        (self.inner - at.x).max(at.x - self.x).max(0.0)
+    }
 }
 
 /// Where the value of a wire goes out: the body of a loop, or an arm shown, that holds it or that it enters.

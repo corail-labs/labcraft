@@ -17,7 +17,9 @@ use labcraft_diagram::{
 
 use crate::asking::{self, Asks};
 use crate::entering::{self, Does, Entry};
+use crate::function_edge::{self, Making};
 use crate::inward;
+use crate::signature::MadeByWire;
 
 /// A terminal within this many units of the pointer takes a wire dropped there *(proposed)*, or 10 points on the screen
 /// when that is more.
@@ -96,8 +98,11 @@ pub(crate) struct Wiring {
     pub exit: Option<Pos2>,
     /// What each structure would do with it there, asked at the first left edge that the pointer meets.
     pub entrances: OnceCell<Vec<Entrance>>,
-    /// The edge of a structure under the pointer that a wire drawn back from an input asks for its value.
+    /// The edge under the pointer that gives it a new terminal: that of a structure that a wire drawn back from an input asks for its value, or that
+    /// of the function.
     pub asks: Option<Asks>,
+    /// What it makes on the edge of the function, worked out once, the first time that it is there; none when it makes nothing.
+    pub made: OnceCell<Option<MadeByWire>>,
     /// What each structure would do with it there, worked out once, the first time that it goes off the terminals.
     pub askable: OnceCell<Vec<Exit>>,
     /// What each structure would do with it there, asked as `askable`.
@@ -309,6 +314,14 @@ pub(crate) fn at_one_point(drawing: &Drawing, a: usize, b: usize) -> bool {
     a == b || facing(drawing, a) == Some(b)
 }
 
+/// Of `port` and the terminal on the other side of its square, the one that makes a terminal of the function on its edge at `at`, within `reach`, in
+/// units: a `next`, not the output of its loop, on the left edge. None on no edge, and when neither does.
+fn terminal_for_the_edge(drawing: &Drawing, port: usize, at: Pos2, reach: f32) -> Option<usize> {
+    let other = facing(drawing, port)?;
+    let input = crate::signature::function_edge(drawing, at, reach)?;
+    [port, other].into_iter().find(|&index| drawing.ports.get(index).is_some_and(|found| found.input == input && crate::signature::makes(found)))
+}
+
 /// Of `port` and the terminal on the other side of its square, the one on the side of the frame where `at` is.
 fn terminal_on_the_side_of(drawing: &Drawing, port: usize, at: Pos2) -> Option<usize> {
     let other = facing(drawing, port)?;
@@ -378,6 +391,7 @@ impl Wiring {
             exit: None,
             entrances: OnceCell::new(),
             asks: None,
+            made: OnceCell::new(),
             askable: OnceCell::new(),
             inlets: OnceCell::new(),
             holes,
@@ -400,10 +414,33 @@ impl Wiring {
         if let Some(exit) = self.exit {
             self.notch = Some(exit - Vec2::new(entering::terminal_at(), 0.0));
         }
-        self.asks = self.find_asks(drawing, reach, visible);
+        let of_a_structure = self.find_asks(drawing, reach, visible);
+        let making = self.find_making(drawing, reach, visible, of_a_structure.as_ref());
+        if making.is_some() {
+            (self.entry, self.exit, self.notch) = (None, None, None);
+        }
+        self.asks = making.map(Asks::Function).or(of_a_structure);
     }
 
-    /// Ends the wire on the square that it asks of a structure, which Alt changes under a pointer that stays still.
+    /// The edge of the function under the pointer, where a new wire from a terminal of a node makes a terminal of the function. Not beside a terminal,
+    /// which takes the wire first, nor where the edge of a structure, `asked` or one that the value goes through, is nearer.
+    fn find_making(&self, drawing: &Drawing, reach: f32, visible: &dyn Fn(Option<usize>) -> bool, asked: Option<&Asks>) -> Option<Making> {
+        let plain = self.taken == Taken::Nothing && self.branch.is_none() && self.open.is_none() && self.field.is_none();
+        if self.over.is_some() || !plain || crate::signature::function_edge(drawing, self.at, reach).is_none() {
+            return None;
+        }
+        let made = self.made.get_or_init(|| crate::signature::made_by_wire(drawing, self.from)).as_ref()?;
+        let making = function_edge::under(drawing, made, (self.at, reach))?;
+        let goes_out = self.carried(drawing).and_then(|carried| crate::parts::out_edge(drawing, carried, false, visible));
+        let of_a_structure = [
+            asked.map(|asks| asks.away(self.at)),
+            self.entry.as_ref().map(|entry| (self.at.x - entry.at.x).abs()),
+            goes_out.filter(|edge| edge.holds(self.at, reach)).map(|edge| edge.away(self.at)),
+        ];
+        of_a_structure.into_iter().flatten().all(|away| making.away(self.at) < away).then_some(making)
+    }
+
+    /// Ends the wire on the square that it asks of a structure or of the function, which Alt changes under a pointer that stays still.
     pub fn end_on_the_square(&mut self, drawing: &Drawing, rules: Rules) {
         if let Some((asks, input)) = self.asks.as_ref().zip(drawing.ports.get(self.from)).filter(|_| self.state != State::Asked) {
             self.notch = asks.end(input, rules);
@@ -484,7 +521,9 @@ impl Wiring {
         if !plain || !self.bends.is_empty() {
             return;
         }
-        let Some(from) = terminal_on_the_side_of(drawing, self.from, at).filter(|&from| from != self.from) else { return };
+        let for_the_edge = terminal_for_the_edge(drawing, self.from, at, (6.0 / zoom).max(4.0)).filter(|_| self.over.is_none());
+        let from = for_the_edge.or_else(|| terminal_on_the_side_of(drawing, self.from, at));
+        let Some(from) = from.filter(|&from| from != self.from) else { return };
         let Some(start) = drawing.ports.get(self.from) else { return };
         let ends_there = self.over.is_some_and(|over| {
             let of_its_frame = drawing.ports.get(over).is_some_and(|found| found.placed == start.placed && found.frame == start.frame);
@@ -605,6 +644,7 @@ impl Wiring {
             exit: None,
             entrances: OnceCell::new(),
             asks: None,
+            made: OnceCell::new(),
             askable: OnceCell::new(),
             inlets: OnceCell::new(),
             holes: HashMap::new(),
@@ -641,6 +681,7 @@ impl Wiring {
                 exit: None,
                 entrances: OnceCell::new(),
                 asks: None,
+                made: OnceCell::new(),
                 askable: OnceCell::new(),
                 inlets: OnceCell::new(),
                 holes: filled_as(drawing),
@@ -696,6 +737,7 @@ impl Wiring {
             exit: None,
             entrances: OnceCell::new(),
             asks: None,
+            made: OnceCell::new(),
             askable: OnceCell::new(),
             inlets: OnceCell::new(),
             holes: HashMap::new(),

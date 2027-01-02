@@ -39,6 +39,7 @@ mod fields;
 mod fonts;
 mod frames;
 mod framing;
+mod function_edge;
 mod ghost;
 mod hints;
 pub mod insertion;
@@ -538,8 +539,9 @@ pub enum Intent {
     },
     /// "Make an input of the function", "Make an output of the function" (notation 2.4): `signature.add` of `terminal`
     /// (`input gain`) of type `ty`, then `wire.connect` from `from` to `to`, of the arm `arm` of a `yield`, in one
-    /// `commands.batch`. For an input of a structure that held a constant (notation 2.6, #831), `default` is that constant,
-    /// written as the default of the new input, and the wire replaces it.
+    /// `commands.batch`. For an input that held a constant (notation 2.6, #831), `default` is that constant, written as the
+    /// default of the new input. With `replace`, the wire replaces what `to` holds. For a wire dropped on the edge of the frame
+    /// (notation 2.6, "A terminal made by a wire"), `y` is the height of the drop, which `terminal.move` writes in the same step.
     MakeTerminal {
         terminal: String,
         ty: String,
@@ -547,6 +549,8 @@ pub enum Intent {
         to: String,
         arm: Option<String>,
         default: Option<String>,
+        replace: bool,
+        y: Option<i64>,
     },
     /// A constant written on a terminal made a named constant (notation 2.7): `constant.add` of `value` named `name`, at
     /// `at` in units of the frame `within`, or where the automatic placement puts it ("Detach the constant" of the context
@@ -3075,7 +3079,7 @@ impl Canvas {
             }
             return;
         }
-        // So does the edge of a structure that a wire drawn back from an input asks for its value.
+        // So does the edge of a structure that a wire drawn back from an input asks for its value, and that of the function.
         if let Some(refusal) = wiring.asks.as_ref().and_then(|asks| Some(asks.refusal(drawing.ports.get(from)?, rules))) {
             match refusal {
                 Some(refusal) => input.intents.push(Intent::Say(Said::message(refusal.message))),
@@ -3083,14 +3087,13 @@ impl Canvas {
             }
             return;
         }
-        // An edge that takes it: what `drop_wire` does there (the edges of a structure, its `until`, the frame of the function).
+        // An edge that takes it: what `drop_wire` does there (the right edge of a structure, its `until`).
         let reach = (6.0 / zoom).max(4.0);
         // An open wire taken up ends on a terminal: the part that an edge adds has a name that the command gives.
         let on_edge = wiring.taken == wiring::Taken::Nothing
             && plain
             && wiring.open.is_none()
-            && (wiring.carried(drawing).is_some_and(|carried| parts::edge_drop(drawing, carried, at, reach, rules.alt, &visible).is_some())
-                || signature::makeable(drawing, from).is_some_and(|(side, _)| signature::function_edge(drawing, at, reach) == Some(side)));
+            && wiring.carried(drawing).is_some_and(|carried| parts::edge_drop(drawing, carried, at, reach, rules.alt, &visible).is_some());
         if on_edge {
             // A part that the edge adds has a name that the command gives: no route names the wire yet.
             let (left_out, before) = (wiring.bends.len(), input.intents.len());
@@ -3208,6 +3211,8 @@ impl Canvas {
             let retracts = asks.replaces_a_wire(port) && !self.reduced_motion;
             self.retract = retracts.then(|| Retract::of(drawing, wiring.from)).flatten();
             input.intents.push(intent);
+            // The event of the drop led it to the pointer again: it stays on the square until the new drawing comes.
+            wiring.end_on_the_square(drawing, rules);
             wiring.state = wiring::State::Asked;
             self.wiring = Some(wiring);
             return;
@@ -3215,19 +3220,6 @@ impl Canvas {
         let Some(over) = wiring.over else {
             // On the right edge of a loop: a `collect`, or a `last` with Alt (notation 2.6).
             let reach = (6.0 / self.viewport.zoom).max(4.0);
-            // From a terminal of a node that holds nothing, on the edge of the frame of the function of its side: an input
-            // or an output of the function (notation 2.4).
-            if wiring.taken == wiring::Taken::Nothing
-                && wiring.branch.is_none()
-                && let Some((input_side, _)) = signature::makeable(drawing, wiring.from)
-                && signature::function_edge(drawing, wiring.at, reach) == Some(input_side)
-            {
-                match signature::make(drawing, wiring.from) {
-                    Some(intent) => input.intents.push(intent),
-                    None => input.intents.push(Intent::Say(says!("Its type is not known: add the terminal from the edge of the frame"))),
-                }
-                return;
-            }
             if wiring.taken == wiring::Taken::Nothing
                 && wiring.branch.is_none()
                 && let Some(carried) = wiring.carried(drawing)
@@ -4606,7 +4598,7 @@ impl Canvas {
             && wiring.branch.is_none()
             && let Some(edge) = wiring.carried(drawing).and_then(|carried| parts::out_edge(drawing, carried, rules.alt, &visible))
         {
-            let near = wiring.over.is_none() && edge.holds(wiring.at, (6.0 / zoom).max(4.0));
+            let near = wiring.over.is_none() && wiring.asks.is_none() && edge.holds(wiring.at, (6.0 / zoom).max(4.0));
             let ink = if near { select } else { select.gamma_multiply(0.7) };
             let (top, bottom) = (screen(Pos2::new(edge.x, edge.top)), screen(Pos2::new(edge.x, edge.bottom)));
             entering::light_edge(painter, [top, bottom], ink, zoom);
@@ -4634,7 +4626,8 @@ impl Canvas {
         {
             paint_note(painter, theme, screen(wiring::reason_at(wiring.at)), says.to_owned(), select);
         }
-        // The edge of a structure that it asks for its value (notation 2.6, "An output asked from outside" and "A value asked from inside").
+        // The edge that gives it a new terminal (notation 2.6, "An output asked from outside", "A value asked from inside" and "A terminal made by a
+        // wire").
         let asks = wiring.asks.as_ref().zip(drawing.ports.get(wiring.from));
         if wiring.state != wiring::State::Asked
             && let Some((asks, input)) = asks
@@ -4692,6 +4685,7 @@ impl Canvas {
         // In the corner of a `for` that takes its `until`, the terminal shows under the pointer, as an insertion is marked
         // (notation 2.6, "The `until` of a `for`").
         if wiring.over.is_none()
+            && wiring.asks.is_none()
             && wiring.taken == wiring::Taken::Nothing
             && wiring.branch.is_none()
             && let Some((_, corner)) = parts::until_corner(drawing, start, wiring.at, (6.0 / zoom).max(4.0), &visible)

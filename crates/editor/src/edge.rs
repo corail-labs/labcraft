@@ -99,13 +99,7 @@ impl Sliding {
         let found = drawing.ports.get(port)?;
         let terminal = frame_terminal(found)?;
         let origin = drawing.bodies.first()?.origin.1;
-        let others = drawing
-            .ports
-            .iter()
-            .enumerate()
-            .filter(|&(at, other)| at != port && other.input == found.input && frame_terminal(other).is_some())
-            .filter_map(|(_, other)| frame_height(drawing, other))
-            .collect();
+        let others = heights_on_the_function(drawing, !found.input, Some(port));
         let start = frame_height(drawing, found)?;
         // On the edge, the middle of its square; an element parameter has none and is on the edge itself.
         let x = found.square.map_or(found.x as f32 / 100.0, |area| crate::fields::units(area).center().x);
@@ -216,6 +210,25 @@ impl Sliding {
     pub fn at(&self) -> Pos2 {
         Pos2::new(self.x, self.origin + self.y as f32)
     }
+}
+
+/// The heights of the inputs of the function, or of its outputs, but that of the port `but`, from the origin of its frame, in units.
+fn heights_on_the_function(drawing: &Drawing, inputs: bool, but: Option<usize>) -> Vec<i64> {
+    // An input of the function gives a value, so its port is no input.
+    let of_the_edge = |port: &Port| port.input != inputs && frame_terminal(port).is_some();
+    let others = drawing.ports.iter().enumerate().filter(|&(at, port)| Some(at) != but && of_the_edge(port));
+    others.filter_map(|(_, port)| frame_height(drawing, port)).collect()
+}
+
+/// The height that an input of the function, or an output, made by a drop at the height `at`, in units, takes on its edge, from the origin of the
+/// frame: the free place on the grid nearest there, by the rules of a slide.
+pub(crate) fn height_on_the_function(drawing: &Drawing, input: bool, at: f32) -> Option<i64> {
+    let origin = drawing.bodies.first()?.origin.1 as f32 / 100.0;
+    let wanted = (at - origin).round() as i64;
+    let (grid, far) = (GRID as i64, SEARCH * GRID as i64);
+    let low = wanted.div_euclid(grid) * grid - far;
+    // No bound on this edge: the frame grows.
+    Some(nearest_free_within(wanted, (low, low + 2 * far), &heights_on_the_function(drawing, input, None)))
 }
 
 /// The marks of diagnostics that draw again a wire, or a name over it, that `groups` draw elsewhere, by their index, with the shapes of each that

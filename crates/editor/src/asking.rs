@@ -7,6 +7,7 @@ use kit_i18n::tf;
 use labcraft_diagram::{Drawing, Exit, Holds, Port, Refusal, goes_on_the_bottom_line, occupied, refusal_of_an_array, right_edge, style};
 
 use crate::entering::{self, Side};
+use crate::function_edge::{self, Making};
 use crate::inward::{self, Inward};
 use crate::parts::Sign;
 use crate::wiring::{self, Rules};
@@ -174,13 +175,16 @@ fn paint(
     Some(asking.says(sign, rules))
 }
 
-/// The edge of a structure under a wire drawn back from an input, which asks that structure for the value.
+/// The edge under a wire that a drop gives a new terminal, wired to where the wire starts: that of a structure, which a wire drawn back from an input
+/// asks for the value, or that of the function.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Asks {
     /// The right edge of a structure outside of the input: an output of it.
     Output(Asking),
     /// The left edge of a structure around the input: an input of it.
     Input(Inward),
+    /// The edge of the function: an input of it from an input, an output from an output.
+    Function(Making),
 }
 
 impl Asks {
@@ -193,11 +197,21 @@ impl Asks {
         }
     }
 
-    /// Why a drop there writes nothing for `input`, with the modifiers and the settings `rules`.
+    /// How far the edge is from `at`, across, in units.
+    pub fn away(&self, at: Pos2) -> f32 {
+        match self {
+            Asks::Output(asking) => asking.away(at),
+            Asks::Input(inward) => inward.away(at),
+            Asks::Function(making) => making.away(at),
+        }
+    }
+
+    /// Why a drop there writes nothing for `input`, where the wire starts, with the modifiers and the settings `rules`.
     pub fn refusal(&self, input: &Port, rules: Rules) -> Option<Refusal> {
         match self {
             Asks::Output(asking) => asking.does(input, rules).err(),
             Asks::Input(inward) => inward.refusal(input, rules),
+            Asks::Function(making) => making.refusal(input, rules),
         }
     }
 
@@ -206,6 +220,7 @@ impl Asks {
         match self {
             Asks::Output(asking) => asking.end(input, rules),
             Asks::Input(inward) => inward.end(input, rules),
+            Asks::Function(making) => making.end(input, rules),
         }
     }
 
@@ -214,6 +229,7 @@ impl Asks {
         match self {
             Asks::Output(asking) => asking.intent(drawing, input, rules),
             Asks::Input(inward) => inward.intent(drawing, input, rules),
+            Asks::Function(making) => Some(making.intent(input, rules)),
         }
     }
 
@@ -222,6 +238,7 @@ impl Asks {
         match self {
             Asks::Output(asking) => asking.replaces_a_wire(input),
             Asks::Input(inward) => inward.replaces_a_wire(input),
+            Asks::Function(making) => making.replaces_a_wire(input),
         }
     }
 
@@ -230,6 +247,7 @@ impl Asks {
         match self {
             Asks::Output(asking) => paint(painter, asking, input, rules, look, screen),
             Asks::Input(inward) => inward::paint(painter, inward, input, rules, look, screen).map(str::to_owned),
+            Asks::Function(making) => function_edge::paint(painter, making, input, rules, look, screen).map(str::to_owned),
         }
     }
 }
