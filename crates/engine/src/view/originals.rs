@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use labcraft_check::LINKED;
 
-use super::{list_read_only, using_for};
+use super::{Opened, list_read_only, using_for};
 use crate::drawings::{self, Loaded};
 use crate::kept::{Seen, look_at_libraries_again};
 use crate::linked::is_linked_file;
@@ -95,6 +95,45 @@ fn is_current(session: &Session, original: &Original, from: &LinkedFrom, seen: &
     original.from == *from && {
         look_at_libraries_again(&*session.ws, &config.lib_paths, &original.seen, Some(&session.root), &config.limits, seen);
         original.seen.is_still_in(seen)
+    }
+}
+
+/// The tabs of a library that is a copy now, and was a link, or the other way: its page, its types and its functions, which keep their names,
+/// stay open. Once the folder was read again, and before what is gone closes.
+pub(super) fn follow_moved(session: &mut Session) {
+    let view = &session.view;
+    let windows = std::iter::once(&view.main).chain(&view.detached).filter_map(|window| window.shown.tab());
+    let tabs: Vec<Opened> = view.now.opened.iter().chain(&view.now.preview).cloned().chain(windows).collect();
+    for tab in tabs {
+        let now = &session.view.now;
+        match &tab {
+            Opened::Function(name) => {
+                let listed = now.functions.iter().chain(&now.shipped).any(|listed| listed.function == *name);
+                if let Some((library, _)) = name.rsplit_once('.').filter(|_| !listed) {
+                    open_if_linked(session, library);
+                }
+            }
+            Opened::Type(file) | Opened::Library(file) => {
+                if now.tab_of_file(file).is_some() {
+                    continue;
+                }
+                let to = file.strip_prefix(LINKED).map_or_else(|| format!("{LINKED}{file}"), str::to_owned);
+                if let (Opened::Type(_), Some((folder, _))) = (&tab, to.strip_prefix(LINKED).and_then(|below| below.rsplit_once('/'))) {
+                    open_if_linked(session, &folder.replace('/', "."));
+                }
+                if let Some(new) = session.view.now.tab_of_file(&to) {
+                    session.view.tab_renamed(&tab, &new);
+                }
+            }
+        }
+    }
+}
+
+/// Opens the library `library` when it is one of `dependencies`, or under one.
+fn open_if_linked(session: &mut Session, library: &str) {
+    let first = library.split('.').next().unwrap_or_default();
+    if session.view.now.linked.iter().any(|linked| linked.page.name == first && linked.place.is_some()) {
+        open_linked(session, library);
     }
 }
 

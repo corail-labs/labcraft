@@ -426,6 +426,13 @@ fn a_copy_that_another_library_needs_too_offers_to_copy_both() {
     assert!(shows(&harness, "A library that comes with filters is used by tools too"), "{:?}", texts(&harness));
     shot(&mut harness, "copy-both");
     press_button(&mut harness, "Cancel");
+    // The dialog `Add library` says the way, for one that is not linked yet.
+    harness.state().host.memory.put("/late/labcraft.toml", "[dependencies]\ndsp = { path = \"../dsp\" }\n");
+    harness.state().host.memory.put("/late/low.lcf", low.as_str());
+    add_from(&mut harness, "/late");
+    let way = "A library that comes with late is used by filters and tools too. Link late first";
+    assert!(shows(&harness, way) && enabled(&harness, "Add late"), "{:?}", texts(&harness));
+    press(&mut harness, Key::Escape);
     assert!(!has_button(&harness, "Copy both") && !there(&harness, "/p/dsp/gain.lcf"));
     // The same from the command palette, by its name.
     run_in_palette(&mut harness, "library.copy_into_project {\"names\": [\"filters\"]}");
@@ -477,6 +484,10 @@ fn a_library_whose_name_is_taken_says_it() {
         assert!(shows(&harness, text), "{text}: {:?}", texts(&harness));
     }
     assert!(!shows(&harness, "not found") && !has_button(&harness, "Choose its folder…"));
+    // `Inspector` and `Help` say it too.
+    for text in ["Not linked", "A library of another folder that this project cannot use now."] {
+        assert!(shows(&harness, text), "{text}: {:?}", texts(&harness));
+    }
     press_button(&mut harness, "Remove the link");
     settle(&mut harness);
     assert!(!there(&harness, "/p/labcraft.toml") && there(&harness, "/p/meas/within.lcf"));
@@ -530,7 +541,9 @@ fn the_page_of_a_library_that_is_not_found_says_what_to_do() {
     }
     choose_entry(&mut harness, "Open its page Enter");
     steps(&mut harness, 4);
-    assert!(shows(&harness, "The library meas is not at ../gone/meas."), "{:?}", texts(&harness));
+    for text in ["The library meas is not at ../gone/meas.", "Not found", "A library of another folder that this project cannot use now."] {
+        assert!(shows(&harness, text), "{text}: {:?}", texts(&harness));
+    }
     press_button(&mut harness, "Choose its folder…");
     choose_folder(&mut harness, "/bench_a/meas");
     settle(&mut harness);

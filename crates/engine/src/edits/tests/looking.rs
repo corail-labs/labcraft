@@ -9,6 +9,25 @@ fn look(session: &mut Session, from: &str) -> Value {
     ok(session, "library.look", json!({ "from": from }))
 }
 
+/// `bench_a` names `meas` as the root of a project does: once it is a library, that one has to be there first.
+#[test]
+fn a_project_used_as_a_library_says_what_to_add_first() {
+    let (mut session, memory) = bench_b(&[]);
+    memory.put("/bench_a/check_charger.lcf", caller("check_charger", "meas", "within"));
+    remove_other(&memory);
+    let error = &look(&mut session, "../bench_a")["link"]["error"];
+    assert_eq!(error["code"], "library.missing");
+    let said = "a file of `bench_a` uses the library `meas`, which it does not find here: add `../bench_a/meas` first";
+    assert_eq!(error["message"], said);
+    ok(&mut session, "library.add", json!({ "from": "../bench_a/meas" }));
+    assert!(look(&mut session, "../bench_a")["link"].get("error").is_none());
+}
+
+/// A file beside `meas` that other tests use, whose name is not that of its function.
+fn remove_other(memory: &Memory) {
+    memory.remove_file(std::path::Path::new("/bench_a/other.lcf")).unwrap();
+}
+
 /// Point 1.
 #[test]
 fn a_library_is_described_before_it_is_added() {

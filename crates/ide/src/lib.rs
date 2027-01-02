@@ -8541,7 +8541,10 @@ impl Content<'_> {
             };
             // As the system writes it.
             let path = if path.contains('\\') { path.replace('/', "\\") } else { path };
-            self.ide.pages.inspector(ui, file, &path, folded);
+            match self.view.linked_of(file).filter(|linked| linked.place.is_none()) {
+                Some(linked) => library_page::lost_inspector(ui, linked, &path, folded),
+                None => self.ide.pages.inspector(ui, file, &path, folded),
+            }
             self.ide.prefs_changed |= before != self.ide.prefs.folded_sections.len();
             return Vec::new();
         }

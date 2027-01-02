@@ -28,11 +28,13 @@
 	A function, a type or a value: 240 V	Une fonction, un type ou une valeur : 240 V
 	A graphical dataflow language and IDE, in Rust. MIT OR Apache-2.0.	Un langage et un IDE de programmation graphique à flot de données, en Rust. MIT OR Apache-2.0.
 	A length of time.	Une durée.
+	A library of another folder that this project cannot use now. Its page says why, and what to do.	Une bibliothèque d’un autre dossier, que ce projet ne peut pas utiliser pour l’instant. Sa page dit pourquoi, et quoi faire.
 	A library of another folder, which this project uses where it is. Its functions can be called here, and changed in the project where it lives.	Une bibliothèque d’un autre dossier, que ce projet utilise là où elle est. Ses fonctions s’appellent d’ici, et se modifient dans le projet où elle se trouve.
 	A library of another project. What it holds is shown here before it is added.	Une bibliothèque d’un autre projet. Son contenu s’affiche ici avant qu’elle soit ajoutée.
 	A library of your project. Its name comes before that of its functions: `psu.set_voltage`.	Une bibliothèque du projet. Son nom précède celui de ses fonctions : `psu.set_voltage`.
 	A library that comes with LabCraft. Every project can call its functions; they can be read, not changed.	Une bibliothèque fournie avec LabCraft. Tout projet peut appeler ses fonctions ; elles se lisent mais ne se modifient pas.
 	A library that comes with {asked} is used by {others} too. One name is one library, so all are copied together, in one step.	Une bibliothèque qui vient avec {asked} sert aussi à {others}. Un nom désigne une seule bibliothèque : tout est donc copié ensemble, en une seule étape.
+	A library that comes with {name} is used by {others} too. Link {name} first: `Copy into the project`, in its menu, then copies them together.	Une bibliothèque que {name} amène est aussi utilisée par {others}. Lier d’abord {name} : `Copier dans le projet`, dans son menu, les copie ensuite ensemble.
 	A line of this description is too long to edit here: edit it in the {view} view	Une ligne de cette description est trop longue pour être modifiée ici : la modifier dans la vue {view}
 	A line of this documentation is too long to edit here: edit it in the {view} view	Une ligne de cette documentation est trop longue pour être modifiée ici : la modifier dans la vue {view}
 	A line outside the structure reads this field: change it in the view `{view}`	Une ligne hors de la structure lit ce champ : le modifier dans la vue `{view}`
@@ -804,6 +806,7 @@
 	None kept: the first connection of each client to a project asks	Aucune conservée : la première connexion de chaque client à un projet pose la question
 	Not drawn since the last change	Pas redessiné depuis le dernier changement
 	Not found	Introuvable
+	Not linked	Non liée
 	Not read, so back to the default: {keys}, in `{file}`	Non lu, donc retour aux valeurs par défaut : {keys}, dans `{file}`
 	Not run	Non lancée
 	Not run: {why}	Non lancée : {why}
@@ -1945,7 +1948,7 @@
 @msg	`{given}` is a file, not the folder of a library	`{given}` est un fichier, pas le dossier d’une bibliothèque
 @msg	`{given}` is in the project: a folder of it is a library already, which a `use` finds with no entry	`{given}` est dans le projet : un de ses dossiers est déjà une bibliothèque, qu’un `use` trouve sans entrée
 @msg	`{named}` is a structure: moving a structure into another frame is not done yet; move the nodes it holds	`{named}` est une structure : le déplacement d’une structure dans un autre frame n’est pas encore fait ; déplacer les nodes qu’elle contient
-@msg	`{name}` is in the `dependencies` of the project already: `library.set_folder` gives it another folder	`{name}` est déjà dans les `dependencies` du projet : `library.set_folder` lui donne un autre dossier
+@msg	`{name}` is in the `dependencies` of the project already: `Choose another folder` in its menu (`library.set_folder`) gives it another one	`{name}` est déjà dans les `dependencies` du projet : `Choisir un autre dossier` dans son menu (`library.set_folder`) lui en donne un autre
 @msg	`{name}` is the name of a library of LabCraft, which this one would hide	`{name}` est le nom d’une bibliothèque de LabCraft, que celle-ci masquerait
 @msg	`{name}` would no longer be seen where it is read: another value hides it (R-3)	`{name}` ne serait plus visible là où il est lu : une autre valeur le masque (R-3)
 @msg	`{read}` cannot be seen from there: a value of the same name hides it (R-3)	`{read}` n’est pas visible de là : une valeur de même nom le masque (R-3)

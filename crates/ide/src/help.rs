@@ -13,7 +13,7 @@ use kit_shell::{key, prose};
 use labcraft_diagram::{Drawing, Holds, StructureKind};
 use labcraft_editor::NamedCall;
 use labcraft_engine::view::window::tab_of;
-use labcraft_engine::view::{Published, Selection, Shown, ViewKind};
+use labcraft_engine::view::{LinkedLibrary, Published, Selection, Shown, ViewKind};
 use labcraft_types::listing::{Slot, SlotFit};
 use labcraft_types::{Bound, FitKey};
 
@@ -96,6 +96,11 @@ fn said_of(part: &str) -> String {
     part.strip_prefix("in ").map_or_else(|| part.to_owned(), |name| tf!("clause {name}", name))
 }
 
+/// What is said of a library of another folder, which the project may not find, or not be able to use.
+fn linked_text(linked: Option<&LinkedLibrary>) -> Text {
+    if linked.is_some_and(|linked| linked.place.is_none()) { help_texts::LINKED_LOST } else { help_texts::LINKED }
+}
+
 /// The subject of a text that names no unit.
 fn says<'a>(about: impl Into<String>, text: Text) -> Subject<'a> {
     Subject::Says { about: about.into(), text, unit: None }
@@ -115,7 +120,8 @@ impl<'a> Subject<'a> {
             Some(Topic::View(kind)) => Subject::view(*kind, true),
             Some(Topic::Folder(name)) => says(name.as_str(), help_texts::FOLDER),
             Some(Topic::Library(name)) => says(if name == SHIPPED_LIBRARIES { kit_i18n::text(SHIPPED_LIBRARIES) } else { name }, help_texts::LIBRARY),
-            Some(Topic::Linked(name)) => says(if name == ADDED_LIBRARIES { kit_i18n::text(ADDED_LIBRARIES) } else { name }, help_texts::LINKED),
+            Some(Topic::Linked(name)) if name == ADDED_LIBRARIES => says(kit_i18n::text(ADDED_LIBRARIES), help_texts::LINKED),
+            Some(Topic::Linked(name)) => says(name, linked_text(published.linked.iter().find(|linked| linked.page.name == *name))),
             Some(Topic::Callable { name, file }) => {
                 let found = callables.list.iter().find(|callable| callable.name == *name && callable.file == *file);
                 match found {
@@ -139,7 +145,8 @@ impl<'a> Subject<'a> {
     fn selected(selection: &'a Selection, published: &'a Published, shown: &'a Shown, callables: &'a Callables) -> Subject<'a> {
         let Some(function) = shown.function.as_deref() else {
             if let Some(file) = &shown.library {
-                let text = if published.linked_of(file).is_some() { help_texts::LINKED } else { help_texts::PAGE };
+                let linked = published.linked_of(file);
+                let text = if linked.is_some() { linked_text(linked) } else { help_texts::PAGE };
                 return says(Pane::Library(file.clone()).title_in(published), text);
             }
             let Some(file) = &shown.type_file else { return Subject::Nothing };

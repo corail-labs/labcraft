@@ -115,6 +115,57 @@ fn the_page_of_a_linked_library_has_a_tab() {
     assert!(!session.view().has_tab(&page) && session.view().linked.is_empty());
 }
 
+/// Its page, its types and its functions stay open when the link becomes a copy, and when undo gives the link back.
+#[test]
+fn the_tabs_of_a_library_follow_its_copy() {
+    let (mut session, memory) = opened(&[("labcraft.toml", LINK)]);
+    memory.put("/bench_a/meas/Range.lct", "labcraft 1\n\ntype Range = enum { Low, High }\n");
+    session.files_changed();
+    ok(&mut session, "view.show_function", json!({ "function": "check_supply" }));
+    ok(&mut session, "view.show_file", json!({ "file": PAGE }));
+    ok(&mut session, "view.show_file", json!({ "file": "<linked>/meas/Range.lct" }));
+    ok(&mut session, "view.show_function", json!({ "function": "meas.within" }));
+    ok(&mut session, "view.show_file", json!({ "file": PAGE }));
+    let tabs = |folder: &str| {
+        let file = |name: &str| format!("{folder}meas/{name}");
+        [
+            Opened::Function("check_supply".to_owned()),
+            Opened::Library(file("labcraft.toml")),
+            Opened::Type(file("Range.lct")),
+            Opened::Function("meas.within".to_owned()),
+        ]
+    };
+    let shown = |session: &Session, folder: &str| {
+        let view = session.view();
+        assert!(tabs(folder).iter().all(|tab| view.has_tab(tab)), "{folder}: {:?}", view.opened);
+        assert_eq!(view.main.tab(), Some(Opened::Library(format!("{folder}meas/labcraft.toml"))));
+    };
+    shown(&session, "<linked>/");
+    ok(&mut session, "library.copy_into_project", json!({ "names": ["meas"] }));
+    session.files_changed();
+    shown(&session, "");
+    ok(&mut session, "history.undo", json!({}));
+    session.files_changed();
+    shown(&session, "<linked>/");
+    ok(&mut session, "history.redo", json!({}));
+    session.files_changed();
+    shown(&session, "");
+}
+
+/// What a linked library uses and its own manifest no longer finds is said missing, as what no manifest gives.
+#[test]
+fn a_library_says_what_it_lost() {
+    let (mut session, memory) = chain();
+    memory.put("/p/labcraft.toml", LINK);
+    session.with_window();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    let uses = |session: &mut Session| ok(session, "library.describe", json!({ "folder": "<linked>/meas" }))["uses"].clone();
+    assert_eq!(uses(&mut session), json!([{ "library": "dsp", "from": "linked", "folder": "../shared/dsp" }]));
+    remove(&memory, "/shared/dsp/gain.lcf");
+    session.files_changed();
+    assert_eq!(uses(&mut session), json!([{ "library": "dsp", "from": "missing", "folder": null }]));
+}
+
 /// A library that only another one names has no page: the project does not name it.
 #[test]
 fn a_library_that_another_one_brings_is_not_listed() {

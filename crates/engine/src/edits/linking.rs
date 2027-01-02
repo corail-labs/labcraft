@@ -58,7 +58,9 @@ fn joined_by(session: &Session, name: &str) -> Result<Manifest, CommandError> {
     }
     let manifest = Manifest::about(session, ".", "from")?;
     if entries(&manifest)?.contains_key(name) {
-        let message = format!("`{name}` is in the `dependencies` of the project already: `library.set_folder` gives it another folder");
+        let message = format!(
+            "`{name}` is in the `dependencies` of the project already: `Choose another folder` in its menu (`library.set_folder`) gives it another one"
+        );
         return Err(taken("from", message));
     }
     Ok(manifest)
@@ -396,7 +398,9 @@ impl<'c> After<'c> {
         match self.differences(&home.checked, moved).into_iter().next() {
             None => Ok(()),
             Some(Difference { holder, called, found: None }) => {
-                Err(self.missing(session, home, (&format!("a file of {}", holder.shown()), &called), parameter, linked))
+                let of_it = holder.shown() == format!("`{}`", home.name);
+                let who = if of_it { "a file".to_owned() } else { format!("a file of {}", holder.shown()) };
+                Err(self.missing(session, home, (&who, &called), parameter, linked))
             }
             Some(Difference { holder, called, found: Some(found) }) => {
                 let message = format!("`use {called}` of the library {} would find another one in this project, {}", holder.shown(), found.shown());
@@ -421,17 +425,16 @@ impl<'c> After<'c> {
     }
 }
 
-/// Where a library that a folder outside the project uses may be: a folder above it, or beside one of those. Its path from the project.
+/// Where a library that a folder outside the project uses may be: a folder of its own, which it names as the root of a project does, a folder
+/// above it, or beside one of those. Its path from the project.
 fn nearby(session: &Session, folder: &Path, name: &str) -> Option<String> {
     // A folder above may hold the library without a name of its own in a manifest, and is then named as the folder is.
     let bears = |folder: &Path| {
         let named = folder.file_name().is_some_and(|own| normalize(&own.to_string_lossy()) == name);
         says_of(session, folder).is_ok_and(|says| says.name.map_or(named, |own| normalize(&own) == name))
     };
-    let found = folder.ancestors().skip(1).take(8).find_map(|above| {
-        let beside = above.join(name);
-        [above.to_path_buf(), beside].into_iter().find(|place| bears(place))
-    })?;
+    let above = folder.ancestors().skip(1).take(8).flat_map(|above| [above.to_path_buf(), above.join(name)]);
+    let found = std::iter::once(folder.join(name)).chain(above).find(|place| bears(place))?;
     paths::relative(&session.root, &found)
 }
 

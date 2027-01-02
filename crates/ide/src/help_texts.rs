@@ -258,6 +258,9 @@ pub(crate) fn view(kind: ViewKind) -> Option<Text> {
     })
 }
 
+pub(crate) const LINKED_LOST: Text =
+    text(en!("A library of another folder that this project cannot use now. Its page says why, and what to do."), FUNCTIONS);
+
 /// A function or a type that `functions.list` left out, or has not given yet.
 pub(crate) const NOT_LISTED: Text = text(en!("The list of the functions does not have it, or not yet. Open it to see what it is."), FUNCTIONS);
 

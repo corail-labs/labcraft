@@ -47,6 +47,9 @@ struct Used {
 #[derive(Debug, Deserialize)]
 struct Refused {
     message: String,
+    /// The libraries of the project that use one of those that the copy brings.
+    #[serde(default)]
+    needs: Vec<String>,
 }
 
 /// What `library.add` would do in a mode, or why it would not.
@@ -85,6 +88,22 @@ impl Look {
 
     fn mode(&self, copy: bool) -> &Mode {
         if copy { &self.copy } else { &self.link }
+    }
+
+    /// Why one of the two cannot be chosen while the other can. A copy that other libraries need too is made once this one is linked.
+    fn refused_alone(&self, copy: bool) -> Option<String> {
+        if self.stopped().is_some() {
+            return None;
+        }
+        let refused = self.mode(copy).error.as_ref()?;
+        if !copy || refused.needs.is_empty() || self.link.refused().is_some() {
+            return Some(kit_i18n::message(&refused.message));
+        }
+        Some(tf!(
+            "A library that comes with {name} is used by {others} too. Link {name} first: `Copy into the project`, in its menu, then copies them together.",
+            name = &self.name,
+            others = named(refused.needs.iter().cloned()).to_string()
+        ))
     }
 }
 
@@ -372,7 +391,7 @@ impl Dialog {
                 self.typed = Some(given.now);
                 self.changed();
             }
-            if field.has_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
+            if ui.memory(|memory| memory.has_focus(field.id)) && ui.input(|input| input.key_pressed(Key::Enter)) {
                 // The folder typed is looked at now, and again when it was refused; once the library can be added, Enter adds it.
                 if self.ready().is_ok() {
                     *add = true;
@@ -455,8 +474,8 @@ fn choice(ui: &mut egui::Ui, look: &Look, copy: bool, chosen: bool) -> bool {
         if copy && !with.is_empty() {
             under(ui, RichText::new(tf!("It brings {libraries}, which it uses.", libraries = named(with).to_string())).weak());
         }
-        if let Some(why) = mode.refused().filter(|_| look.stopped().is_none()) {
-            under(ui, RichText::new(kit_i18n::message(why)).color(tokens.danger));
+        if let Some(why) = look.refused_alone(copy) {
+            under(ui, RichText::new(why).color(tokens.danger));
         }
         radio.clicked()
     });

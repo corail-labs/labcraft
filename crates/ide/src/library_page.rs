@@ -999,6 +999,16 @@ impl LibraryPage {
     }
 }
 
+/// `Inspector` of a library that the project cannot use now: where it is looked for, `path`, and why it is not used.
+pub(crate) fn lost_inspector(ui: &mut egui::Ui, linked: &LinkedLibrary, path: &str, folded: &mut BTreeSet<String>) {
+    let state = match &linked.refused {
+        Some(why) => Field::noted(tl!("Not linked"), vec![Note { text: kit_i18n::message(why), wrong: true }]),
+        None => Field::noted(tl!("Not found"), vec![Note { text: tl!("No library is there").to_owned(), wrong: true }]),
+    };
+    let sections = [Section::plain(vec![Field::boxed(tl!("Folder"), path), state])];
+    Inspected { enabled: true, folded }.show(ui, (linked.page.name.as_str(), tl!("library")), &sections);
+}
+
 /// The name of a field, in the column of the names.
 fn name_cell(ui: &mut egui::Ui, part: Part) {
     let names = NAMES.min(ui.available_width() * 0.35);

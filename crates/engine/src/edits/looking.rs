@@ -146,6 +146,18 @@ impl Held {
                 uses.entry(called).or_insert_with(|| given.unwrap_or(("missing", None)));
             }
         }
+        // An entry that leads nowhere is said by its manifest, not by the files that use it.
+        let reports = std::iter::once(&self.checked.report).chain(self.checked.dependencies.iter().map(|dependency| &dependency.report));
+        let of_its_own = |file: &str| file.strip_prefix(name).is_some_and(|below| below.starts_with('/'));
+        let lost: Vec<&str> = reports
+            .flat_map(|report| report.diagnostics())
+            .filter(|diagnostic| of_its_own(&diagnostic.file))
+            .filter_map(labcraft_check::lost_by)
+            .collect();
+        let mut uses: BTreeMap<&str, _> = uses.into_iter().map(|(called, from)| (called.as_str(), from)).collect();
+        for called in lost {
+            uses.entry(called).or_insert(("missing", None));
+        }
         Ok(uses.into_iter().map(|(called, (from, folder))| json!({ "library": called, "from": from, "folder": folder })).collect())
     }
 }

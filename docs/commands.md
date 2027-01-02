@@ -1543,7 +1543,8 @@ another.
   with its name, and one that it brings in its own `dependencies` under a name that another folder has here is `name.taken`, as is a
   `use` of it or of the project that would find another library than before. A folder
   of the project that a linked library would need is missing to it (cli.md 3): the message proposes the copy. A
-  sub-library that uses the library above it, or one beside it, is missing it: the message proposes to add that one first. To link, a
+  sub-library that uses the library above it, or one beside it, is missing it, as is a folder that names one of its own as the root of a
+  project does: the message proposes to add that one first. To link, a
   relative path must exist: a folder of another drive can only be copied. A folder inside the project is `params.invalid`: it
   is already a library of it.
 - **What does not stop it**: an error that the library has where it is, in a file that does not parse or in a body. The

@@ -40,7 +40,7 @@ mod originals;
 pub mod window;
 
 pub use open_tabs::{OpenTab, OpenTabs};
-use originals::{LinkedFrom, Original, linked_from, open_linked, open_linked_now, read_linked_again};
+use originals::{LinkedFrom, Original, follow_moved, linked_from, open_linked, open_linked_now, read_linked_again};
 pub use window::{Opened, Selection, Tab, VIEWS_OF_A_FUNCTION, ViewKind, views_of};
 
 /// The view state of a function that its file does not hold (notation 2.1), kept for the session only, by its file,
@@ -1561,6 +1561,7 @@ pub fn files_changed(session: &mut Session) {
     }
     let before = session.view.main.file.clone();
     load(session);
+    follow_moved(session);
     let view = &mut session.view;
     // A function whose file went away is no longer shown; what was kept of a file gone goes too.
     let exists = |name: &String, functions: &[Listed]| functions.iter().any(|listed| listed.function == *name);

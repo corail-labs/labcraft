@@ -1119,7 +1119,8 @@ not read opens on `Text`.
   already shows the page.
 - **`Copy into the project`** says in the status bar
   `Copied meas into the project: it no longer follows ../bench_a/meas`, and which files it left out. When another library of
-  `dependencies` uses one that would be copied with it, a dialog names it and offers `Copy both` (`Copy all 3`), or `Cancel`.
+  `dependencies` uses one that would be copied with it, a dialog names it and offers `Copy both` (`Copy all 3`), or `Cancel`. Its tabs
+  stay open, and so do they when undo gives the link back.
 - **`Choose another folder…`** asks for the folder; one that holds another library is refused, and the status bar says why.
 - **When a linked library changed** since the project was last open here, the status bar says once
   `meas changed since you last opened this project. Open its page`, until the user is there, and a click opens its page. One that only
@@ -1139,7 +1140,8 @@ description, how many public functions it has and what it calls. Two choices fol
 
 What stops it is said in the dialog before the click (`library.look`), and the button is greyed: the folder holds no library; the name
 is taken, and by which one; a library that it calls is missing, and its name. On another drive, `Link to the folder`
-is greyed, with why, and the copy is chosen. A folder typed is looked at once the keys stop for 0.4 s *(proposed)*, or on Enter; Enter adds
+is greyed, with why, and the copy is chosen. A copy that another linked library needs too is greyed: the dialog
+says to link this one first, then to copy them together by its menu. A folder typed is looked at once the keys stop for 0.4 s *(proposed)*, or on Enter; Enter adds
 the library once it is known, and looks again at a folder that was refused. Nothing said of a folder stays for the next one: what the
 session answers to an `Add` once the dialog is closed, or shows another folder, is said in the status bar.
 
