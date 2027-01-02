@@ -23,7 +23,7 @@ use super::{Context, definition_of, node_of, targets_of};
 use crate::load::{at, cycles};
 use crate::passed_in::MAX_PASSED_IN;
 use crate::primitives::PrimitiveLibrary;
-use crate::resolved::{Meaning, Resolved};
+use crate::resolved::{Meaning, Resolved, Terminal};
 use crate::terminals::MAX_TERMINALS;
 
 mod queues;
@@ -990,6 +990,14 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
         }
     }
 
+    /// The place of the `err` input, for what only passes on the error that it receives there: a call that does not give it loses none
+    /// (7.5), and an order wire gives it nothing. Not for whatever is `always`, which can fail, as a close can.
+    fn passes_err_on(&self, callee: Meaning) -> Option<u32> {
+        let Meaning::Primitive { library, name } = callee else { return None };
+        let primitive = self.context.primitives.signature(library, name).filter(|primitive| primitive.only_passes_err())?;
+        u32::try_from(primitive.params.iter().position(|param| param.name == "err")?).ok()
+    }
+
     /// 7.5: `err` wired nowhere, which `_` writes, or a name that nothing reads. A name given to it counts for what reads that name.
     fn judge_err_outputs(&mut self) {
         let mut used = vec![false; self.scope.model.source_map.len()];
@@ -1013,6 +1021,9 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
             let Some(call) = call_of(statement) else { continue };
             let Some(bound) = self.resolved.call(call.id) else { continue };
             let Some((position, count)) = self.err_position(bound.callee, &mut known) else { continue };
+            if self.passes_err_on(bound.callee).is_some_and(|err| !bound.terminals.contains(&Terminal::Param(err))) {
+                continue;
+            }
             let lost = match &statement.kind {
                 StatementKind::Call(_) => Some(call.id),
                 StatementKind::Binding { targets, .. } if targets.len() == count => match targets.get(position) {

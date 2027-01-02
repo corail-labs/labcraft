@@ -456,6 +456,41 @@ fn the_output_of_errors_clear_is_not_judged() {
     assert_eq!(judged_with(&own, inputs, outputs, "y = 1.0\n_ = clear(x)"), ["LC4101"], "a function of this library named `clear`");
 }
 
+/// Spec 7.5 and A.2: these two only pass on the error they receive, so with no `err` given none can be lost.
+#[test]
+fn the_clock_loses_no_error_that_it_is_not_given() {
+    let body = |line: &str| format!("y = 1.0\n{line}");
+    let clock = |line: &str| judged_queues("x: error, s: timestamp", "y: f64", &body(line));
+    for silent in [
+        "t, _ = time.now()",
+        "t, e = time.now()",
+        "time.now()",
+        "t, _ = time.now(after: x)",
+        "d, _ = time.elapsed(s)",
+        "d, _ = time.elapsed(s, after: x)",
+    ] {
+        assert_eq!(clock(silent), NOTHING, "{silent}");
+    }
+    // `none` written there is given too: the rule reads the call, not the value.
+    for lost in [
+        "t, _ = time.now(err: x)",
+        "t, _ = time.now(x)",
+        "t, e = time.now(err: x)",
+        "time.now(err: x)",
+        "t, _ = time.now(err: none)",
+        "d, _ = time.elapsed(s, err: x)",
+        "d, _ = time.elapsed(s, x)",
+    ] {
+        assert_eq!(clock(lost), ["LC4101"], "{lost}");
+    }
+    assert_eq!(judged_queues("x: error", "err: error", "t, err = time.now(err: x)"), NOTHING, "wired on");
+    // A program of 0.9.0, where each gave its value alone.
+    assert_eq!(clock("t = time.now()"), ["LC2103"]);
+    assert_eq!(clock("d = time.elapsed(s)"), ["LC2103"]);
+    // `always` alone says nothing of this: `queue.close` can fail.
+    assert_eq!(judged_queues("q: queue<f64>", "y: f64", "y = 1.0\n_ = queue.close(q)"), ["LC4101"]);
+}
+
 #[test]
 fn what_wires_an_err_output() {
     let (inputs, outputs) = ("d: visa.Session", "y: f64, err: error");

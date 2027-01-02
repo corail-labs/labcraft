@@ -681,7 +681,7 @@ fn a_primitive_without_variables_has_its_own_type() {
     assert_eq!(judged("", "x: fn([string]) -> (string)", "x = string.concat"), NOTHING, "a variadic parameter counts as an array");
     assert_eq!(judged("", "x: fn(string, error) -> (f64, error)", "x = string.to_f64"), NOTHING, "a default does not shorten a signature");
     assert_eq!(judged("", "x: fn(string) -> (f64, error)", "x = string.to_f64"), ["LC3003"]);
-    assert_eq!(judged("", "x: fn() -> (timestamp)", "x = time.now"), NOTHING);
+    assert_eq!(judged("", "x: fn(error) -> (timestamp, error)", "x = time.now"), NOTHING);
 }
 
 #[test]

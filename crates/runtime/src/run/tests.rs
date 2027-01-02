@@ -1065,13 +1065,27 @@ fn in_real_time_the_waits_of_two_branches_overlap_on_the_real_clock() {
 
 #[test]
 fn in_real_time_time_now_counts_from_the_start_of_the_run() {
-    let source = "labcraft 1\n\nuse time\n\nfn f() -> (t: timestamp, err: error) {\n    err = time.wait(20 ms)\n    t = time.now(after: err)\n}\n";
+    let source = "labcraft 1\n\nuse time\n\nfn f() -> (t: timestamp, err: error) {\n    err = time.wait(20 ms)\n    t, _ = time.now(after: err)\n}\n";
     // 2026-11-11T00:00:00Z, in nanoseconds since 1970: 20,768 days of 86,400 s (Python's `datetime`, by subtraction).
     let epoch = 20_768 * 86_400 * 1_000 * MS;
     let ran = run_real(source, real_time(epoch), &Arc::default(), &mut Virtual::default());
     assert_eq!(ran.end.status, Status::Ok, "{:?}", ran.end.fault);
     assert!(matches!(ran.end.outputs[0], Value::Timestamp(ns) if ns == epoch + 20 * MS), "{:?}", ran.end.outputs[0]);
     assert_eq!(ran.outputs()[0], "2026-11-11T00:00:00.020000000Z");
+}
+
+/// Spec 7.2 and A.2: with an error on `err`, both still read the clock and pass that error on, where `time.wait` is skipped.
+#[test]
+fn the_clock_is_read_after_an_error_too() {
+    let source = "labcraft 1\n\nuse errors\nuse time\n\nfn f() -> (t0: timestamp, t1: timestamp, d: duration, err: error) {\n    e1 = time.wait(20 ms)\n    t0, e2 = time.now(err: e1)\n    w = time.wait(30 ms, err: e2)\n    e3 = errors.make(io.timeout, message: \"late\", after: w)\n    t1, e4 = time.now(err: e3)\n    d, e5 = time.elapsed(t0, err: e4)\n    err = time.wait(40 ms, err: e5)\n}\n";
+    let ran = ran(source, vec![]);
+    // By hand: 20 ms at `t0`, 20 + 30 = 50 ms at `t1`, 30 ms between; the last wait is skipped, so the clock ends at 50 ms.
+    let outputs = &ran.end.outputs;
+    assert!(matches!(outputs[0], Value::Timestamp(ns) if ns == 20 * MS), "{:?}", outputs[0]);
+    assert!(matches!(outputs[1], Value::Timestamp(ns) if ns == 50 * MS), "{:?}", outputs[1]);
+    assert!(matches!(outputs[2], Value::Duration(ns) if ns == 30 * MS), "{:?}", outputs[2]);
+    assert_eq!(outputs[3].as_error().map(|error| (&*error.category, &*error.message)), Some(("io.timeout", "late")));
+    assert_eq!(ran.end.clock, 50 * MS);
 }
 
 const BLOCKED: &str = "labcraft 1\n\nuse bench\nuse errors\nuse time\n\nfn f() -> (err: error) {\n    h, e1 = bench.open()\n    b, eb = bench.block(h, err: e1)\n    w = time.wait(100 ms)\n    c = bench.close(b, err: eb)\n    err = errors.merge(c, w)\n}\n";

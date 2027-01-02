@@ -63,7 +63,7 @@ impl Judge for Table {
             "visa.open" => function(Some("visa"), vec![input("resource", true), input("err", false)], &["session", "err"]),
             "sound.beep" => function(Some("sound"), vec![input("err", false)], &[]),
             "array.repeat" => function(Some("array"), vec![input("item", true), input("count", true), input("err", false)], &["array", "err"]),
-            "time.now" => function(Some("time"), Vec::new(), &["timestamp"]),
+            "time.now" => function(Some("time"), vec![input("err", false)], &["timestamp", "err"]),
             "queue.new" => function(Some("queue"), vec![input("capacity", true), input("err", false)], &["queue", "err"]),
             "string.format" => function(Some("string"), vec![input("template", true), input("values", false)], &["text"]),
             "string.concat" => function(Some("string"), vec![input("first", true), Input { variadic: true, ..input("parts", false) }], &["text"]),
@@ -189,8 +189,12 @@ fn a_node_is_named_from_its_function_when_its_output_says_nothing() {
 
 #[test]
 fn a_node_is_named_from_its_output_and_numbered_when_taken() {
-    let before = "use time\n\nfn f(x: f64) -> (y: f64) {\n    timestamp = time.now()\n    y = x\n}\n";
-    gives(before, add("time.now"), "use time\n\nfn f(x: f64) -> (y: f64) {\n    timestamp = time.now()\n    timestamp2 = time.now()\n    y = x\n}\n");
+    let before = "use time\n\nfn f(x: f64) -> (y: f64) {\n    timestamp, _ = time.now()\n    y = x\n}\n";
+    gives(
+        before,
+        add("time.now"),
+        "use time\n\nfn f(x: f64) -> (y: f64) {\n    timestamp, _ = time.now()\n    timestamp2, _ = time.now()\n    y = x\n}\n",
+    );
     // An input and an output of the function are taken too, and so is a library that the file uses.
     gives(
         "fn f(sum: f64) -> (y: f64) {\n    y = sum\n}\n",
@@ -536,13 +540,13 @@ fn an_output_that_a_deleted_node_gave_loses_its_value() {
 
 #[test]
 fn a_deleted_node_leaves_the_after_of_the_others() {
-    let before = "use sound\nuse time\n\nfn f(x: f64) -> (t: timestamp) {\n    #beep: sound.beep()\n    a = time.now()\n    t = time.now(after: (a, #beep))\n}\n";
+    let before = "use sound\nuse time\n\nfn f(x: f64) -> (t: timestamp) {\n    #beep: sound.beep()\n    a, _ = time.now()\n    t, _ = time.now(after: (a, #beep))\n}\n";
     gives(
         before,
         delete(&["a"]),
-        "use sound\nuse time\n\nfn f(x: f64) -> (t: timestamp) {\n    #beep: sound.beep()\n    t = time.now(after: #beep)\n}\n",
+        "use sound\nuse time\n\nfn f(x: f64) -> (t: timestamp) {\n    #beep: sound.beep()\n    t, _ = time.now(after: #beep)\n}\n",
     );
-    gives(before, delete(&["a", "#beep"]), "use sound\nuse time\n\nfn f(x: f64) -> (t: timestamp) {\n    t = time.now()\n}\n");
+    gives(before, delete(&["a", "#beep"]), "use sound\nuse time\n\nfn f(x: f64) -> (t: timestamp) {\n    t, _ = time.now()\n}\n");
 }
 
 /// In every call, not only the first, the `after:` that names the deleted value goes, and so does the argument that reads the
@@ -1318,11 +1322,11 @@ fn a_variadic_value_is_positional() {
 
 #[test]
 fn an_order_wire_goes_to_after() {
-    let before = "use sound\nuse time\n\nfn f() -> (t: timestamp) {\n    #beep: sound.beep()\n    t = time.now()\n}\n";
+    let before = "use sound\nuse time\n\nfn f() -> (t: timestamp) {\n    #beep: sound.beep()\n    t, _ = time.now()\n}\n";
     gives(
         before,
         connect("#beep", "t.after"),
-        "use sound\nuse time\n\nfn f() -> (t: timestamp) {\n    #beep: sound.beep()\n    t = time.now(after: #beep)\n}\n",
+        "use sound\nuse time\n\nfn f() -> (t: timestamp) {\n    #beep: sound.beep()\n    t, _ = time.now(after: #beep)\n}\n",
     );
     refused(before, connect("#beep", "output t"), "params.invalid");
 }
@@ -2504,7 +2508,7 @@ fn reading_a_name_that_is_an_input_and_an_output_reads_the_input() {
 /// refused, and nothing is written (commands.md 6.7, `wire.connect`).
 #[test]
 fn an_output_named_by_its_node_is_seen_as_a_value_is() {
-    let before = "use core\nuse time\n\nfn f(x: f64) -> (y: f64) {\n    t0 = time.now()\n    n = for v in [1.0, 2.0] {\n        w, _ = core.add(v, x)\n        collect w\n    }\n    y = x\n}\n";
+    let before = "use core\nuse time\n\nfn f(x: f64) -> (y: f64) {\n    t0, _ = time.now()\n    n = for v in [1.0, 2.0] {\n        w, _ = core.add(v, x)\n        collect w\n    }\n    y = x\n}\n";
     refused(before, connect("w.result", "t0.after"), "wire.out_of_scope");
 }
 

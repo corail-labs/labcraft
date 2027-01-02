@@ -312,9 +312,15 @@ pub struct Primitive {
 
 impl Primitive {
     /// It behaves as a function marked `always` (spec 7.2): it runs after an error on `err` and passes that error on.
-    /// `queue.close` alone (spec A.5).
+    /// `queue.close` (spec A.5), and `time.now` and `time.elapsed`, which still read the clock (spec A.2).
     pub fn always(&self) -> bool {
-        self.library == PrimitiveLibrary::Queue && self.name == "close"
+        matches!((self.library, self.name), (PrimitiveLibrary::Queue, "close")) || self.only_passes_err()
+    }
+
+    /// Its `err` output gives the error it received and never one of its own, so that none is lost there when its `err` input
+    /// is not given (spec 7.5, `LC4101`): `time.now` and `time.elapsed`.
+    pub fn only_passes_err(&self) -> bool {
+        matches!((self.library, self.name), (PrimitiveLibrary::Time, "now" | "elapsed"))
     }
 
     /// It waits for another loop (spec 8.1, `LC4010`): `queue.enqueue`, `queue.dequeue` and `notifier.wait`. `queue.new`,
@@ -466,8 +472,8 @@ pub const PRIMITIVES: &[Primitive] = &[
     f(Strings, "split", NO_VARIABLE, &[value("text", Text), value("separator", Text)], &["parts"], &[Is(Texts)]),
     f(Strings, "to_f64", NO_VARIABLE, TEXT_ERR, VALUE_ERR, &[Is(F64), Is(Error)]),
     f(Strings, "to_i32", NO_VARIABLE, TEXT_ERR, VALUE_ERR, &[Is(I32), Is(Error)]),
-    f(Time, "now", NO_VARIABLE, &[], &["timestamp"], &[Is(Timestamp)]),
-    f(Time, "elapsed", NO_VARIABLE, &[value("since", Timestamp)], &["duration"], &[Is(Duration)]),
+    f(Time, "now", NO_VARIABLE, &[default("err", Error, NoError)], &["timestamp", "err"], &[Is(Timestamp), Is(Error)]),
+    f(Time, "elapsed", NO_VARIABLE, &[value("since", Timestamp), default("err", Error, NoError)], &["duration", "err"], &[Is(Duration), Is(Error)]),
     f(Time, "wait", NO_VARIABLE, &[value("duration", Duration), default("err", Error, NoError)], ERR, GIVES_ERROR),
     f(Errors, "make", NO_VARIABLE, &[category("category"), default("code", I32, Zero), default("message", Text, EmptyText)], ERR, GIVES_ERROR),
     f(

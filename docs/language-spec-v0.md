@@ -797,7 +797,7 @@ It comes only from dependencies between nodes: data, the error wire, order wires
   fn signal() -> (t0: timestamp) {
       #beep: sound.beep()
       #flash: lamp.flash(after: #beep)
-      t0 = time.now(after: #flash)
+      t0, _ = time.now(after: #flash)
   }
   ```
 
@@ -1189,8 +1189,9 @@ fields as a path in v0: `e.code` is rejected, and `handle` is how an error is to
   still passes through: the `array` of `array.set` gives an `[f64; 2]` as its rows (A.2).
 - Exception: a native function marked `always` (in the manifest of its library) runs anyway
   (closing a session, switching off a power supply) and passes on the error it received in
-  preference to its own. `always` can only mark native functions. One primitive behaves so, with no manifest:
-  `queue.close` (A.5), so that a producer that fails still closes its queue. The manifest can mark functions
+  preference to its own. `always` can only mark native functions. Three primitives behave so, with no manifest:
+  `queue.close` (A.5), so that a producer that fails still closes its queue, and `time.now` and `time.elapsed` (A.2), which
+  would otherwise give a default as if it were a time. The manifest can mark functions
   `atomic` too (8.1), which is the other way round: `atomic` can only mark functions written in LabCraft, since what a
   native call guarantees on its resource is up to its library (8.1).
 - **To run a node after an error, two means side by side**, and the user picks one. `after: e` (5.3) makes the node
@@ -1265,7 +1266,8 @@ into its `others`. Nothing is lost. With no error among the arguments, the resul
   a name given to it (`e2 = e`) that nothing reads, or a call written alone (5.1). An order wire
   (`after: e`) is a wire. Only an output named `err` of a call counts, not any value of type `error`;
   what a `match`, a `handle` or a loop gives is not judged, since clearing an error there is written on purpose,
-  nor is the output of `errors.clear`, since it is always `none` (A.2).
+  nor is the output of `errors.clear`, since it is always `none` (A.2), nor that of `time.now` and `time.elapsed` when
+  their `err` input is not given: they only pass on the error they receive (A.2).
 - **At run time**: when the top-level function returns an error on its `err` output, the run ends
   with a failure status and the error is reported (CLI, MCP, IDE). Never a dialog box.
   An error that comes out of an `err` output wired nowhere, the case of the warning above, changes neither the
@@ -2654,17 +2656,17 @@ fn settle(
     timeout: duration,
     err: error = none,
 ) -> (value: f64[V], err: error) {
-    t0 = time.now(after: err)
-    value, err_out = loop carry v = 0 V, carry e = err {
+    t0, e0 = time.now(err: err)
+    value, err_out = loop carry v = 0 V, carry e = e0 {
         e1 = time.wait(period, err: e)
-        t = time.elapsed(t0)
+        t, e2 = time.elapsed(t0, err: e1)
         late = core.gt(t, timeout)
-        x, _, e2 = dmm_driver.read_dc_volts(dmm, err: e1)
+        x, _, e3 = dmm_driver.read_dc_volts(dmm, err: e2)
         gap = core.sub(x, target)
         dist = core.abs(gap)
         stable = core.le(dist, tolerance)
         done = core.or(stable, late)
-        next e = errors.raise_if(late, io.timeout, "reading not settled", err: e2)
+        next e = errors.raise_if(late, io.timeout, "reading not settled", err: e3)
         next v = x
         until done
     }
@@ -3217,8 +3219,9 @@ fn string.concat(parts: string...) -> (text: string)       // 5.4
 fn string.join(parts: [string]) -> (text: string)
 fn string.format(template: string, …) -> (text: string)    // an input per field (5.4)
 
-fn time.now() -> (timestamp: timestamp)                    // order it with `after:`
-fn time.elapsed(since: timestamp) -> (duration: duration)
+fn time.now(err: error = none) -> (timestamp: timestamp, err: error)       // always
+fn time.elapsed(since: timestamp,
+                err: error = none) -> (duration: duration, err: error)     // always
 fn time.wait(duration: duration, err: error = none) -> (err: error)
 
 fn string.split(text: string, separator: string) -> (parts: [string])
@@ -3246,7 +3249,9 @@ different lengths, giving an empty array, and its message says which row, with b
 empty array. `array.concat`, `array.push` and `array.set` on rows give an `[[f64]]`, since nothing keeps their
 lengths equal, and nothing converts between the arrays of `array.concat` (3.4). With no input, `array.concat` needs its type from
 what its line binds (3.5) or a type argument. `string.split` gives the parts between each separator, empty ones included (`"a,,b"` at `","` is `["a", "", "b"]`);
-an empty separator splits nothing, which is a fault (8.2). `time.wait` of a negative duration waits nothing. `array.sum`
+an empty separator splits nothing, which is a fault (8.2). `time.wait` of a negative duration waits nothing. `time.now` and
+`time.elapsed` behave as functions marked `always` (7.2): with an error on `err` they still read the clock, and pass that error on.
+They make none of their own: a time beyond what a `duration` holds is a fault of `time.elapsed` (8.2). `array.sum`
 adds from the first item to the last. `array.ramp` gives `count` values evenly spaced, both ends included: the value at index `i`
 is `start + i × (stop − start) / (count − 1)`, and the last one is exactly `stop`. `count` 1 gives `start` alone, 0 an empty array, and a
 negative one fails with `array.negative_size`, giving an empty array. A `stop` below `start` gives a descending ramp; the two have the same

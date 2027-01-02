@@ -113,14 +113,14 @@ are the nodes that a `layout` section does not place (spec 11).
   the figures of reference (scenario 5 of `acceptance-m1.md`, point 2).
 - **Columns.** The flow goes left to right: a node stands in the column after the last of the nodes
   that feed it, and a node fed only by the inputs of the function in the first column. Nodes with no
-  input (a named constant, `time.now()`) are left out of that count; each one then stands in the column
+  input wired (a named constant, `time.now()`) are left out of that count; each one then stands in the column
   just before its leftmost reader, and when that reader is in the first column, a column opens before
   it. A node with no input and no reader stands in the last column.
 - **The main error chain on one straight line** (N-7). The main chain is the chain of nodes joined by
   their error pass-through pairs (3.1) that starts at the `err` input of the function and goes through
   the most nodes; on a tie, the one that reaches the `err` output, then the first in the canonical order
   of lines. A function with no `err` input starts it at the first node, in that order, whose error input
-  is not wired. The chain runs along the bottom of the nodes it crosses. Every other node goes above it,
+  is not wired and whose error output is; with none, at the first whose error input is not wired. The chain runs along the bottom of the nodes it crosses. Every other node goes above it,
   stacked in its column, in the order that keeps crossings low, ties broken by the canonical order of
   lines. Below the axis, apart from the lower edge of the nodes on the chain, there are only error wires
   that leave the main chain (`e2` in `check_voltage` leaves it at `query` and joins `handle e2`), and what reaches
@@ -708,7 +708,8 @@ When the function comes from another library, a **band** at the top of the block
   one line, cut as above, centred between the band, or the top edge, and the `▴`, which it never meets), the inline constants (abbreviated to
   8 cells, 2.3), the label (`#close:`), the `after:` terminal (on the top edge of the block, 8 units from its
   left corner, over the band when there is one, whose text then starts past it), the conversion marks and the run-time state
-  (6). Otherwise the diagram would lie about the execution.
+  (6). Otherwise the diagram would lie about the execution. One exception: `time.now` and `time.elapsed`, which are `always` (spec A.2),
+  have no `▴`, since their icon writes their name there, and they only read the clock; the standard view has their badge.
 - **Unwired optional inputs** are drawn, at their place, as in standard view: a node has the size of its
   definition at every call (N-6), and the tooltip of the terminal gives the default value. A variadic primitive
   (`errors.merge`) has the inputs that the call gives.
@@ -820,8 +821,8 @@ of two parts as those of `string`: the Tabler icon `brackets` in the top left, c
 an output that is an array takes the first place of the right side, any other value the second. `concat` starts from one
 place and grows by one per value, as `string.concat`. `time` is `#85556A`, with one large icon, `clock` (`now`),
 `stopwatch` (`elapsed`) and `hourglass` (`wait`), and under it the name of the function, a text of the icon, since a
-clock alone does not say which of the three it is. Nothing goes through `now` and `elapsed`, so their value takes the
-first place, and the wire from one to the other is straight. `file` and `console` are libraries, whose masks (spec 11.3) give their
+clock alone does not say which of the three it is. Only the error goes through `now` and `elapsed`, on the last place, so their value takes the
+first, and the wire from one to the other is straight. `file` and `console` are libraries, whose masks (spec 11.3) give their
 band, `FILE` and `CONS`, its `color` and the `stroke` of their blocks in one colour, `#6E5E42` and `#57534E`, on the
 neutral body. Their blocks are 40 × 40 (`left 4`), as those of `visa`, with an icon on a grid of 60 × 40. That of `file`
 has two parts, what the function works on at the left and what it does at the right: `file-text`, `binary`, `file` or

@@ -1724,6 +1724,17 @@ fn a_placed_node_keeps_its_place() {
     assert_eq!((a.x, a.y), (5600 + 5600, 2400 + 3200));
 }
 
+/// Notation 2.1: in a function with no `err` input, a node whose error pair is wired on neither side is on no chain, though it
+/// comes first in the order of the lines: the two waits stay on one line, below it. Alone, it is the chain.
+#[test]
+fn a_clock_off_the_error_wire_does_not_start_the_chain() {
+    let source = "labcraft 1\n\nuse time\n\nfn main(d: duration) -> (began: timestamp, err: error) {\n    began, _ = time.now()\n    e1 = time.wait(d)\n    err = time.wait(d, err: e1)\n}\n";
+    let (checked, names) = checked(&[("main.lcf", source)]);
+    let placed = placed_of(&checked, &names, "main.lcf");
+    assert_eq!(placed["e1"].y, placed["err"].y);
+    assert!(placed["began"].y + placed["began"].height <= placed["e1"].y, "above the chain: {placed:?}");
+}
+
 /// #316 (notation 2.1, "A partial `layout` section"): a node that the file places over a node of the chain stays where
 /// it is, and the column of the node of the chain slides right along the axis, the chain straight.
 #[test]
@@ -5068,7 +5079,7 @@ fn the_primitives_of_string_and_errors_have_their_blocks() {
 #[test]
 fn the_primitives_of_array_and_time_have_their_blocks() {
     use labcraft_check::primitives::{PRIMITIVES, PrimitiveLibrary};
-    let source = "labcraft 1\n\nuse array\nuse time\n\nfn main(a: [f64], x: f64) -> (c1: [f64], c3: [f64], p: [f64], n: i32, t: timestamp) {\n    c1 = array.concat(a)\n    c3 = array.concat(a, a, a)\n    p = array.push(a, x)\n    n = array.len(a)\n    t = time.now()\n}\n";
+    let source = "labcraft 1\n\nuse array\nuse time\n\nfn main(a: [f64], x: f64) -> (c1: [f64], c3: [f64], p: [f64], n: i32, t: timestamp) {\n    c1 = array.concat(a)\n    c3 = array.concat(a, a, a)\n    p = array.push(a, x)\n    n = array.len(a)\n    t, _ = time.now()\n}\n";
     let (checked, names) = checked(&[("main.lcf", source)]);
     let placed = placed_of(&checked, &names, "main.lcf");
     let size = |key: &str| (placed[key].width, placed[key].height);
@@ -5081,7 +5092,19 @@ fn the_primitives_of_array_and_time_have_their_blocks() {
     assert_eq!((sized.inputs[0], sized.outputs[0]), ((0, 800), (4000, 800)));
     // The value of `time.now` on the first place, so that its wire goes straight to the first input of `time.elapsed`.
     let now = graph.nodes.iter().find(|node| node.key == "t").unwrap();
-    assert_eq!(Sizer::new(false).size(now, None, None).outputs, [(4000, 800)]);
+    // Its `err` on the last place of each side, 32.
+    let sized = Sizer::new(false).size(now, None, None);
+    assert_eq!((sized.inputs, sized.outputs), (vec![(0, 3200)], vec![(4000, 800), (4000, 3200)]));
+    // `always`, with no `▴` over the name that its icon writes; `queue.close` has its own.
+    let marked = |source: &str| {
+        let (checked, names) = self::checked(&[("main.lcf", source)]);
+        let graph = self::graph(&checked, &names, "main.lcf");
+        let node = graph.nodes.iter().find(|node| node.always).unwrap();
+        let sized = Sizer::new(false).size(node, None, None);
+        sized.shapes.iter().any(|shape| matches!(shape, Shape::Text { runs, .. } if runs.iter().any(|run| run.text == "\u{25B4}")))
+    };
+    assert!(!marked(source));
+    assert!(marked("labcraft 1\n\nuse queue\n\nfn main(q: queue<f64>) -> (err: error) {\n    err = queue.close(q)\n}\n"));
     for primitive in PRIMITIVES.iter().filter(|primitive| matches!(primitive.library, PrimitiveLibrary::Array | PrimitiveLibrary::Time)) {
         assert!(labcraft_check::primitive_blocks::block(primitive.library, primitive.name).is_some(), "{}", primitive.name);
         assert!(labcraft_check::primitive_blocks::icon(primitive.library, primitive.name).is_some(), "{}", primitive.name);

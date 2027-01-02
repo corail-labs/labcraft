@@ -137,7 +137,7 @@ const WIRES: &str = "fn f(values: [f64], k: f64, gain: f64) -> (mean: f64, total
 sum, count = for v in values, carry s = 0.0, carry n = 0 {\n        next n = core.add(n, 1)\n        next s = core.add(s, v)\n    }\n    \
 mean = core.div(sum, count)\n    \
 total = for v in values, carry acc = k {\n        part = core.mul(v, k)\n        grown = core.add(acc, part)\n        next acc = grown\n    }\n    \
-sq = core.mul(gain, gain)\n    #settle: e1 = time.wait(1 s, after: sq)\n    stamp = time.now(after: #settle)\n    err = e1\n}";
+sq = core.mul(gain, gain)\n    #settle: e1 = time.wait(1 s, after: sq)\n    stamp, _ = time.now(after: #settle)\n    err = e1\n}";
 
 fn wires(entries: &str) -> Vec<&'static str> {
     codes(&format!("use time\n\n{WIRES}\n\nlayout {{\n{entries}\n}}"))

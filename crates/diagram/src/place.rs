@@ -1519,7 +1519,7 @@ fn layout_body(
         }
     }
     let columns = columns(&body, wires, &incoming, &outgoing);
-    let chain = chain(&body, frame, wires, &incoming);
+    let chain = chain(&body, frame, wires);
     // An error that crosses the body with no node on its way still has its line.
     let has_axis = !chain.is_empty() || frame.pair.0.is_some() || frame.pair.1.is_some();
     let column_count = columns.iter().copied().max().map_or(0, |last| last + 1);
@@ -2498,7 +2498,7 @@ fn columns(body: &Body<'_>, wires: &[crate::graph::Wire], incoming: &[Vec<usize>
 
 /// The main error chain of a body (notation 2.1), by local index: the longest chain of error pairs from where the error
 /// enters the body; on a tie, the one that reaches where it leaves, then the first in the canonical order.
-fn chain(body: &Body<'_>, frame: &crate::graph::BodyOf, wires: &[crate::graph::Wire], incoming: &[Vec<usize>]) -> Vec<usize> {
+fn chain(body: &Body<'_>, frame: &crate::graph::BodyOf, wires: &[crate::graph::Wire]) -> Vec<usize> {
     let count = body.nodes.len();
     let pairs: Vec<Option<(usize, usize)>> = body.nodes.iter().map(|&node| body.graph.nodes.get(node).and_then(pair_of)).collect();
     let pair = |local: usize| pairs.get(local).copied().flatten();
@@ -2536,17 +2536,27 @@ fn chain(body: &Body<'_>, frame: &crate::graph::BodyOf, wires: &[crate::graph::W
         }
     }
     if starts.is_empty() {
-        // No error enters: the first node, in the order, whose error input is not wired.
-        starts.extend((0..count).find(|&local| {
-            pair(local).is_some_and(|(entry, _)| {
-                !incoming
-                    .get(local)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|&wire| wires.get(wire))
-                    .any(|wire| matches!(wire.to, End::Node { terminal, .. } if terminal == entry))
-            })
-        }));
+        // No error enters: the first node, in the order, whose error input is not wired. One whose error output is not wired
+        // either (`t0, _ = time.now()`) is on no chain, and starts one only when there is no other.
+        let mut wired = vec![(false, false); count];
+        for wire in wires {
+            if let End::Node { node, terminal } = wire.to
+                && let Some(&local) = body.local.get(&node)
+                && pair(local).is_some_and(|(entry, _)| entry == terminal)
+                && let Some((entry, _)) = wired.get_mut(local)
+            {
+                *entry = true;
+            }
+            if let End::Node { node, terminal } = wire.from
+                && let Some(&local) = body.local.get(&node)
+                && pair(local).is_some_and(|(_, output)| output == terminal)
+                && let Some((_, output)) = wired.get_mut(local)
+            {
+                *output = true;
+            }
+        }
+        let first = |with_output: bool| (0..count).find(|&local| pair(local).is_some() && wired.get(local) == Some(&(false, with_output)));
+        starts.extend(first(true).or_else(|| first(false)));
     }
     // From the last: the length of the best chain from each node, whether it reaches the end, and what follows.
     let mut best: Vec<(usize, bool, Option<usize>)> = vec![(0, false, None); count];

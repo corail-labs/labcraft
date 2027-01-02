@@ -529,8 +529,9 @@ fn a_duration_converts_to_and_from_seconds() {
     assert_eq!(gives("bool", "core.gt(d, 1 s)"), NOTHING);
     assert_eq!(gives("f64[s]", "core.add(d, d)"), NOTHING);
     assert_eq!(gives("duration", "core.select(ok, d, 1 s)"), NOTHING);
-    assert_eq!(gives("duration", "time.elapsed(stamp)"), NOTHING);
-    assert_eq!(gives("duration", "time.elapsed(d)"), ["LC3001"]);
+    let elapsed = |since: &str| judged("d: duration, stamp: timestamp", "out: duration", &format!("out, _ = time.elapsed({since})"));
+    assert_eq!(elapsed("stamp"), NOTHING);
+    assert_eq!(elapsed("d"), ["LC3001"]);
 }
 
 #[test]

@@ -108,7 +108,7 @@ One statement per line, each one node at most.
 | Building a struct | `p = Pair { low: a, high: b }` | Every field, once |
 | Building a variant | `r = Reading.Value(x)` | One argument per value; `Reading.Missing` alone is a value, no node |
 | A label | `#close: e9 = visa.close(s, err: e8)` | Names the node, for `after:` |
-| A call alone | `#beep: sound.beep()` | For a function with no outputs; one with an `err` output gets `LC4101`, `errors.clear` apart |
+| A call alone | `#beep: sound.beep()` | For a function with no outputs; one with an `err` output gets `LC4101`, but for the exceptions of section 8 |
 
 - **No nesting**: an argument is a name, a field (`p.low`), a variant (`Mode.Fast`), a literal, or a unit in
   brackets, never a call (`LC1004`).
@@ -117,7 +117,7 @@ One statement per line, each one node at most.
 - **The order of the lines has no meaning.** A node runs when its inputs are available. `file_format` writes
   the canonical order: a line comes after the lines it reads, and among those that are ready, by name, then the
   `next`, `collect`, `last` and `until` lines, then the lines that bind an output.
-- **`after:` orders two nodes with no data between them**: `t0 = time.now(after: #close)`,
+- **`after:` orders two nodes with no data between them**: `t0, _ = time.now(after: #close)`,
   `after: (e2, #beep)`. When the node has an `err` input, prefer the error wire: it orders and carries the
   error.
 
@@ -276,7 +276,8 @@ fn wait_ready(
   unchanged. An output named like an input passes that input through instead (the session, so that a close
   still gets it).
 - **`always`** functions run anyway (closing a session or a connection), and pass on the error they
-  received before their own. `functions_list` says which.
+  received before their own. `functions_list` says which. `time.now` and `time.elapsed` are two: put them on the error
+  wire to read the clock at that point, after a wait for example; they still read it after an error.
 - **A function written in LabCraft always runs its body**: only its native nodes skip, each by its own `err`.
   So a `cleanup(session, err)` that calls `visa.close` closes the session even when called with an error.
 - **A command that makes the bench safe takes `after:`, not the incoming `err`**: `visa.close` runs even after an
@@ -308,7 +309,7 @@ reading = handle e3 {
   `errors.make(my.category, code: 3, message: "…")` makes one. A category is a dotted name of your choice.
 - `LC4101` warns when an `err` output of a call is wired nowhere: an error would be lost. A `match`, a `handle`
   or a loop that drops an error does it on purpose, and gets no warning; nor does `errors.clear`, whose output is
-  always `none`.
+  always `none`, nor `time.now` and `time.elapsed` when you give them no `err`: `t0, _ = time.now()`.
 - When the top-level function ends with an error on `err`, the run's status is `error` and the report gives
   the error, its category, its message and where it came from.
 

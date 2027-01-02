@@ -15,17 +15,17 @@ fn settle(
     timeout: duration,
     err: error = none,
 ) -> (value: f64[V], err: error) {
-    t0 = time.now(after: err)
-    value, err_out = loop carry v = 0 V, carry e = err {
+    t0, e0 = time.now(err: err)
+    value, err_out = loop carry v = 0 V, carry e = e0 {
         e1 = time.wait(period, err: e)
-        t = time.elapsed(t0)
+        t, e2 = time.elapsed(t0, err: e1)
         late = core.gt(t, timeout)
-        x, _, e2 = dmm_driver.read_dc_volts(dmm, err: e1)
+        x, _, e3 = dmm_driver.read_dc_volts(dmm, err: e2)
         gap = core.sub(x, target)
         dist = core.abs(gap)
         stable = core.le(dist, tolerance)
         done = core.or(stable, late)
-        next e = errors.raise_if(late, io.timeout, "reading not settled", err: e2)
+        next e = errors.raise_if(late, io.timeout, "reading not settled", err: e3)
         next v = x
         until done
     }

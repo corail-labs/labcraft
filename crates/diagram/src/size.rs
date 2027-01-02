@@ -17,6 +17,7 @@ use crate::shape::{Area, COARSE_NODE, Colour, Detail, IconDrawing, IconDrawn, Ic
 use crate::style;
 use labcraft_check::outline::{Drawn, Frame, crossing, draw};
 use labcraft_check::places::Slot as _;
+use labcraft_check::primitives::PrimitiveLibrary;
 
 /// The three sizes of text (notation 2.3), in force.
 pub fn large() -> u32 {
@@ -1852,7 +1853,9 @@ impl Sizer {
         ink: Token,
         shapes: &mut Vec<Shape>,
     ) -> Option<(i64, i64)> {
-        if node.always {
+        // The icons of `time` write the name of the function where the `▴` goes, and these only read the clock (notation 3.2).
+        let names_itself = matches!(&node.kind, Kind::Call { primitive: Some(PrimitiveLibrary::Time), .. });
+        if node.always && !names_itself {
             let mark = Text::new("\u{25B4}", 1, medium());
             shapes.push(mark.centred(always_x, always_top(height) + line_height(medium()) / 2 - lift, ink));
         }

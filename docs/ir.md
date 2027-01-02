@@ -249,7 +249,7 @@ What spec 7.2 says a node does with an error is decided at lowering, so that the
 pub enum Skip {
     Never,                                  // no `err` input, a structure, a construction, a constant
     Runs,                                   // a call to a LabCraft function: it runs its body, whose own nodes skip (7.2)
-    OnError { err: u32, always: bool,       // which input is `err`; `always` from the manifest (7.2)
+    OnError { err: u32, always: bool,       // which input is `err`; `always`, below (7.2)
               defaults: Vec<ConstId>,       // the default of each output (7.2)
               through: Vec<Option<u32>> },  // the output with the name and type of an input passes it through (7.2)
     ByCallee,                               // `core.call`: the skip of the function it runs, which that function holds
@@ -257,7 +257,7 @@ pub enum Skip {
 ```
 
 `OnError` is for a primitive or an `extern` function with an input named `err` of type `error`; `always` comes from the
-manifest of its library, so a primitive is never `always`. `ByCallee` is for every `core.call`: the function it runs
+manifest of its library, and for a primitive from the table of `check`: `queue.close`, `time.now` and `time.elapsed` (7.2). `ByCallee` is for every `core.call`: the function it runs
 decides, by its own input named `err`, whatever names the function type gives (`fn(duration, error)` and
 `fn(duration, err: error)` skip alike).
 

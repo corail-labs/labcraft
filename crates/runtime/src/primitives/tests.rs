@@ -859,14 +859,22 @@ fn time_reads_the_clock_of_the_run() {
     let error_ty = world.ty(Ty::ErrorValue);
     let mut host = FakeHost::new();
     host.clock = 1_500;
-    let now = Case::new(&world, Vec::new(), vec![timestamp]);
-    assert!(matches!(now.run_with(Time, "now", &mut host).0, Ok(Outcome::Done(outputs)) if matches!(outputs.as_slice(), [Value::Timestamp(1_500)])));
-    let elapsed = Case::new(&world, vec![(Value::Timestamp(500), timestamp)], vec![duration]);
-    assert!(
-        matches!(elapsed.run_with(Time, "elapsed", &mut host).0, Ok(Outcome::Done(outputs)) if matches!(outputs.as_slice(), [Value::Duration(1_000)]))
-    );
-    let far = Case::new(&world, vec![(Value::Timestamp(i64::MIN), timestamp)], vec![duration]);
-    assert!(matches!(far.run_with(Time, "elapsed", &mut host).0, Err(Fault { code: FaultCode::OutOfRange, .. })));
+    let late = Value::error(ErrorData { category: "io.timeout".into(), code: 0, message: "".into(), origin: None, others: Arc::default() });
+    // Spec A.2: with an error on `err` or without, both read the clock and give back what `err` received.
+    for (err, category) in [(Value::NONE, None), (late.clone(), Some("io.timeout"))] {
+        let passed = |given: &Value| given.as_error().map(|error| error.category.to_string()).as_deref() == category;
+        let now = Case::new(&world, vec![(err.clone(), error_ty)], vec![timestamp, error_ty]);
+        let Ok(Outcome::Done(outputs)) = now.run_with(Time, "now", &mut host).0 else { panic!("{category:?}") };
+        assert!(matches!(outputs.as_slice(), [Value::Timestamp(1_500), given] if passed(given)), "{outputs:?}");
+        let elapsed = Case::new(&world, vec![(Value::Timestamp(500), timestamp), (err, error_ty)], vec![duration, error_ty]);
+        let Ok(Outcome::Done(outputs)) = elapsed.run_with(Time, "elapsed", &mut host).0 else { panic!("{category:?}") };
+        assert!(matches!(outputs.as_slice(), [Value::Duration(1_000), given] if passed(given)), "{outputs:?}");
+    }
+    // 1,500 ns less the smallest `i64` is past the largest: a fault, which an error on `err` does not hide.
+    for err in [Value::NONE, late] {
+        let far = Case::new(&world, vec![(Value::Timestamp(i64::MIN), timestamp), (err, error_ty)], vec![duration, error_ty]);
+        assert!(matches!(far.run_with(Time, "elapsed", &mut host).0, Err(Fault { code: FaultCode::OutOfRange, .. })));
+    }
     let wait = |ns: i64| Case::new(&world, vec![(Value::Duration(ns), duration), (Value::NONE, error_ty)], vec![error_ty]).outcome(Time, "wait");
     assert!(matches!(wait(2_000), Ok(Outcome::Wait(2_000))));
     assert!(matches!(wait(-5), Ok(Outcome::Wait(0))), "a negative duration waits nothing");

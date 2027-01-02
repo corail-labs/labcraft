@@ -644,7 +644,7 @@ fn a_press_in_the_help_and_a_menu_keep_what_it_says() {
 fn a_wire_has_the_help_of_what_it_carries() {
     let step = "labcraft 1\n\ntype Step = struct { high: f64 }\n";
     let mode = "labcraft 1\n\ntype Mode = enum { Fast, Slow }\n";
-    let main = "labcraft 1\n\nuse core\nuse time\n\nfn main(s: Step, m: Mode, d: duration, t: timestamp, x: string, b: bytes, w: waveform<f64>, q: queue<f64>, n: notifier<f64>, f: fn(f64) -> (f64), e: error, a: f64) -> (s2: Step, m2: Mode, d2: duration, t2: timestamp, x2: string, b2: bytes, w2: waveform<f64>, q2: queue<f64>, n2: notifier<f64>, f2: fn(f64) -> (f64), e2: error, now: timestamp) {\n    s2 = s\n    m2 = m\n    d2 = d\n    t2 = t\n    x2 = x\n    b2 = b\n    w2 = w\n    q2 = q\n    n2 = n\n    f2 = f\n    e2 = e\n    now = time.now(after: a)\n}\n";
+    let main = "labcraft 1\n\nuse core\nuse time\n\nfn main(s: Step, m: Mode, d: duration, t: timestamp, x: string, b: bytes, w: waveform<f64>, q: queue<f64>, n: notifier<f64>, f: fn(f64) -> (f64), e: error, a: f64) -> (s2: Step, m2: Mode, d2: duration, t2: timestamp, x2: string, b2: bytes, w2: waveform<f64>, q2: queue<f64>, n2: notifier<f64>, f2: fn(f64) -> (f64), e2: error, now: timestamp) {\n    s2 = s\n    m2 = m\n    d2 = d\n    t2 = t\n    x2 = x\n    b2 = b\n    w2 = w\n    q2 = q\n    n2 = n\n    f2 = f\n    e2 = e\n    now, _ = time.now(after: a)\n}\n";
     let mut harness = on_files(&[("/p/main.lcf", main), ("/p/Step.lct", step), ("/p/Mode.lct", mode)], Prefs::default());
     let expected = [
         ("s", "Several values together"),

@@ -117,8 +117,11 @@ fn catalog() -> Catalog {
             "time",
             "time.now",
             "function",
-            "fn time.now() -> (timestamp: timestamp)",
-            json!({ "outputs": [{ "name": "timestamp", "type": "timestamp", "fit": { "base": "timestamp" } }] }),
+            "fn time.now(err: error = none) -> (timestamp: timestamp, err: error)",
+            json!({
+                "inputs": [error_input()],
+                "outputs": [{ "name": "timestamp", "type": "timestamp", "fit": { "base": "timestamp" } }, error_output()],
+            }),
         ),
         listed(
             "time",
