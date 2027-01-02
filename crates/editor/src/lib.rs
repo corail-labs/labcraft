@@ -5143,11 +5143,27 @@ fn signed(ctx: &egui::Context, text: &str, size: f32, ink: egui::Color32, width:
 /// A note beside the pointer, its top-left corner at `corner` on the screen: the reason of a refusal, or the passages out
 /// of loops, in `ink` on the canvas (notation 2.5). One that would go past the right of the canvas goes left to stay whole.
 fn paint_note(painter: &egui::Painter, theme: Theme, corner: Pos2, text: String, ink: egui::Color32) {
-    let galley = painter.layout_job(signed(painter.ctx(), &text, 13.0, ink, 360.0));
+    let galley = note_text(painter, &text, ink);
     let corner = Pos2::new(whole_from(painter.clip_rect().x_range().shrink(8.0), corner.x, galley.size().x), corner.y);
     let area = Rect::from_min_size(corner, galley.size()).expand(4.0);
     painter.rect(area, 3.0, theme.color("canvas.fill"), egui::Stroke::new(1.0, ink), egui::StrokeKind::Inside);
     painter.galley(corner, galley, ink);
+}
+
+/// The text of a note, laid out: no wider than 360, nor than the canvas.
+fn note_text(painter: &egui::Painter, text: &str, ink: egui::Color32) -> Arc<egui::Galley> {
+    let width = (painter.clip_rect().width() - 16.0).clamp(0.0, 360.0);
+    painter.layout_job(signed(painter.ctx(), text, 13.0, ink, width))
+}
+
+/// The reason that the field at `field` on the screen was refused, a note under it: above it when the canvas has no room
+/// below, never over what is typed.
+fn paint_note_by_field(painter: &egui::Painter, theme: Theme, field: Rect, text: String, ink: egui::Color32) {
+    let room = painter.clip_rect().shrink(8.0);
+    let height = note_text(painter, &text, ink).size().y;
+    let (under, above) = (field.max.y + 6.0, field.min.y - 6.0 - height);
+    let top = if under + height > room.max.y && above >= room.min.y { above } else { under };
+    paint_note(painter, theme, Pos2::new(field.min.x, top), text, ink);
 }
 
 /// Where what starts at `x` and is `width` wide starts to stay in `room`: from its left at least, when it is wider.

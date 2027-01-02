@@ -1,7 +1,7 @@
 //! The fields in place of the canvas (visual notation 2.6): a double-click on the name of a node, on a pill of a
 //! constant, on a dot of a default or on a hole, F2, "Label…" of the context menu, and the template of a `string.format`
 //! inserted. Enter, or a click elsewhere, writes what was typed (decision of the owner, 2026-11-17); Escape writes
-//! nothing. A command that refuses leaves the field open, its text kept, a red border and the message under it. Behind a
+//! nothing. A command that refuses leaves the field open, its text kept, a red border and the reason in a note beside it. Behind a
 //! dialog, the field keeps its text, which only `Save` writes; a list in use once the dialog is closed keeps the keyboard, and
 //! the field is written (ide.md 2, "Dialogs").
 //!
@@ -18,7 +18,7 @@ use crate::arrays;
 use crate::select::Index;
 use crate::sources::{self, Offers};
 use crate::wiring::centre;
-use crate::{Canvas, Frame, Input, Intent, Selection, fonts};
+use crate::{Canvas, Frame, Input, Intent, Selection, fonts, paint_note_by_field};
 
 /// What a field writes, and the command that the host sends for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,7 +70,7 @@ pub(crate) struct Field {
     /// Its top-left corner, in units, and the node it follows.
     at: Pos2,
     placed: Option<usize>,
-    /// Why the last command refused, shown under it.
+    /// Why the last command refused, shown beside it.
     error: Option<Said>,
     /// Written, and the answer not back yet.
     pending: bool,
@@ -1248,7 +1248,7 @@ fn stepped(mut galley: std::sync::Arc<egui::Galley>, step: f32) -> std::sync::Ar
 /// The field in the box of its constant, `(min, max)` on the screen (#778): its text in the font of the box, at the zoom
 /// of the canvas; the box shows all of it and grows to the left, its right edge where it was, and down for a text of
 /// several lines, whose lines stand where the box draws them and never wrap (#794). A refusal outlines it in
-/// `mark.invalid`, the message under it. What it did, and where it is.
+/// `mark.invalid`, the reason in a note beside it. What it did, and where it is.
 fn in_its_box(field: &mut Field, frame: &Frame, boxed: &Boxed, (min, max): (Pos2, Pos2), zoom: f32) -> (Did, Rect) {
     let ctx = &frame.ctx;
     let points = style::medium() as f32 / 100.0 * zoom;
@@ -1312,6 +1312,7 @@ fn in_its_box(field: &mut Field, frame: &Frame, boxed: &Boxed, (min, max): (Pos2
             ui.allocate_rect(rect, egui::Sense::hover());
             let left = if boxed.right { rect.max.x - trail - text.x } else { rect.min.x + lead };
             let place = Rect::from_min_size(Pos2::new(left, top), text + cursor);
+            let before = field.text.clone();
             ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
                 // No height of a widget: the text edit is as high as its text, in the box.
                 ui.spacing_mut().interact_size = Vec2::ZERO;
@@ -1321,11 +1322,13 @@ fn in_its_box(field: &mut Field, frame: &Frame, boxed: &Boxed, (min, max): (Pos2
                     edit.frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(font).text_color(ink).desired_width(size.x).min_size(size)
                 });
             });
+            // The reason was that of the text before.
+            if field.text != before {
+                field.error = None;
+            }
             if let Some(error) = &field.error {
-                let under = Rect::from_min_size(Pos2::new(rect.min.x, rect.max.y + 2.0), Vec2::new(360.0, 16.0));
-                ui.scope_builder(egui::UiBuilder::new().max_rect(under), |ui| {
-                    ui.add(egui::Label::new(egui::RichText::new(error.to_string()).color(red).small()).wrap_mode(egui::TextWrapMode::Extend));
-                });
+                let painter = ui.painter().with_clip_rect(frame.rect);
+                paint_note_by_field(&painter, frame.theme, rect, error.to_string(), red);
             }
         },
     );

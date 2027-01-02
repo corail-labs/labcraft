@@ -943,7 +943,8 @@ written on a terminal, named ([3.1](visual-notation.md)), the default of an inpu
   Enter, or a click elsewhere, writes; Escape writes nothing. In a box of several lines (below, "Size"), each `\n` is a
   line: Enter makes one, Ctrl+Enter writes. While it is edited, only a line break makes a line, each where the box
   draws it; once written, a line too long for the box goes on under itself, and the lines under it move down (#794). A
-  refusal leaves the box in edition, its text kept, its outline in `mark.invalid` and the message under it. Emptied, a
+  refusal leaves the box in edition, its text kept, its outline in `mark.invalid` and the message in a
+  note under it, above it where the canvas has no room below, until the text changes. Emptied, a
   text writes the empty text `""`, anything else clears its constant; on a text that holds nothing yet, Enter with
   nothing typed writes `""` too, a click elsewhere nothing (#741). A hole is edited in its box; at a dot, a box appears
   where the constant will stand, left of the terminal. Where the text of the box would be under 10 points on the

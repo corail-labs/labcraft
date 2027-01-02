@@ -1049,3 +1049,50 @@ fn only_a_named_constant_is_attached() {
         assert!(chosen.is_none(), "{menu:?}");
     }
 }
+
+/// Notation 2.7 (#1466): the reason of a refused constant is a note with a background and a border, whole in the canvas and
+/// never over the field: under it, above it at the bottom of the canvas. It goes once the user types again, and with Escape.
+#[test]
+fn the_reason_of_a_refused_constant_stays_whole_beside_its_field() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    y = core.add(x, 1.0)\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let reason = "\"abc\" is not a number that this input can have: write digits, with a point for the decimals, as in 2.5";
+    let pill = pill_of(&drawn, "y.b");
+    for zoom in [1.0, 2.0] {
+        // Where the box is on the canvas, and whether the reason goes above it.
+        for (right, bottom) in [(false, false), (true, false), (false, true), (true, true)] {
+            let (ctx, mut canvas) = canvas_of(&drawn);
+            let screen = ctx.content_rect();
+            let x = if right { screen.max.x - 30.0 } else { screen.center().x };
+            let y = if bottom { screen.max.y - 30.0 } else { screen.center().y };
+            let start = canvas.screen_of(Pos2::ZERO).to_vec2();
+            canvas.set_viewport(zoom, pill.center().to_vec2() - (Vec2::new(x, y) - start) / zoom);
+            frame_with(&ctx, &mut canvas, 0.1, Vec::new());
+            let at = canvas.screen_of(pill.center());
+            double_click(&ctx, &mut canvas, at, 0.2);
+            frame_with(&ctx, &mut canvas, 0.6, Vec::new());
+            canvas.field_refused(says!("{reason}", reason = reason));
+            frame_with(&ctx, &mut canvas, 0.7, Vec::new());
+            let (shapes, _) = frame_with(&ctx, &mut canvas, 0.8, Vec::new());
+            let field = ctx.memory(|memory| memory.area_rect(egui::Id::unique("labcraft-field-in-its-box"))).unwrap();
+            let (clip, note) = note_of(&shapes, reason).expect("the reason, with its background");
+            let case = format!("zoom {zoom}, right {right}, bottom {bottom}: {note:?}, field {field:?}, canvas {clip:?}");
+            assert!(screen.contains_rect(clip) && clip.contains_rect(note), "{case}");
+            assert!(!note.intersects(field), "{case}");
+            assert_eq!(note.max.y <= field.min.y, bottom, "{case}");
+            let gone = if right { egui::Event::Text("1".to_owned()) } else { key(egui::Key::Escape, egui::Modifiers::NONE) };
+            frame_with(&ctx, &mut canvas, 0.9, vec![gone]);
+            let (shapes, _) = frame_with(&ctx, &mut canvas, 1.0, Vec::new());
+            assert_eq!(note_of(&shapes, reason), None, "{case}");
+        }
+    }
+}
+
+/// The clip and the background of the note that says `text`.
+fn note_of(shapes: &[egui::epaint::ClippedShape], text: &str) -> Option<(Rect, Rect)> {
+    let at = shapes.iter().position(|shape| matches!(&shape.shape, egui::Shape::Text(said) if said.galley.text() == text))?;
+    let egui::Shape::Rect(back) = &shapes.get(at.checked_sub(1)?)?.shape else { return None };
+    let egui::Shape::Text(said) = &shapes.get(at)?.shape else { return None };
+    let whole = back.fill.is_opaque() && back.stroke.width > 0.0 && back.rect.contains_rect(said.visual_bounding_rect());
+    whole.then_some((shapes.get(at)?.clip_rect, back.rect))
+}
