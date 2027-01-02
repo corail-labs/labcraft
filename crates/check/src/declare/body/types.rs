@@ -22,7 +22,7 @@ use labcraft_types::{
 };
 
 use super::super::{DeclaredFunction, Pass, Scope, add_use, path_text, unit_of};
-use super::{Context, definition_of, float_fits, integer_fits, node_of, targets_of, unknown_waveform_field};
+use super::{Context, counted, definition_of, float_fits, integer_fits, node_of, targets_of, unknown_waveform_field};
 use crate::load::at;
 use crate::primitives::{ParamKind, Primitive, PrimitiveLibrary, PrimitiveOutput, PrimitiveParam, PrimitiveTy};
 use crate::resolved::{Meaning, Resolved, ResolvedCall, Terminal};
@@ -3229,13 +3229,8 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
         };
         if targets != outputs {
             if let Some(statement) = self.statement {
-                let plural = if outputs == 1 { "" } else { "s" };
-                self.say(
-                    Code::Lc2103,
-                    format!("{targets} targets for this function, which gives {outputs} value{plural}"),
-                    statement.id,
-                    Details::default(),
-                );
+                let (targets, outputs) = (counted(targets, "target"), counted(outputs, "value"));
+                self.say(Code::Lc2103, format!("{targets} for this function, which gives {outputs}"), statement.id, Details::default());
             }
             return Vec::new();
         }

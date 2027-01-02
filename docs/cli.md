@@ -466,7 +466,7 @@ section 3), not a diagnostic.
 |---|---|---|---|
 | `LC2101` | error | Required input not wired: once per call, on the first one, and not when the arguments of the call have a mistake of their own, which may be the cause. A hole `?` too, once per hole. A hole is an argument: it takes its place, it is not a mistake of the call, and `core.add(?)` gives two, one for the hole and one for `b` | 4, 5.1 |
 | `LC2102` | error | Too many arguments, or an input wired twice | 4 |
-| `LC2103` | error | Number of targets different from the number of outputs. A loop, a `match` or a `handle` that gives nothing takes one `_` | 5.1, 6.1, 6.2 |
+| `LC2103` | error | Number of targets different from the number of outputs. A loop, a `match` or a `handle` that gives nothing takes one `_`. For a function or a primitive, the message names the outputs, and with too few targets a fix writes the line with a `_` for each output that has none | 5.1, 6.1, 6.2 |
 | `LC2104` | error | Positional argument after a named one, `after:` included | 4 |
 | `LC2105` | error | Invalid `after:` (a literal or a hole, or two in a call), or a parameter named `after` | R-15 |
 | `LC2106` | error | `string.format`: template not a literal, a field or a format not written as 5.4 says, a value without a name, or fields and arguments that differ (one diagnostic per node, with up to 5 names, and none when a field is malformed) | R-12 |

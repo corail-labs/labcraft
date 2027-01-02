@@ -694,6 +694,64 @@ fn a_structure_gives_as_many_values_as_it_has_targets() {
     assert_eq!(in_body("a, b = p"), ["LC2103"]);
 }
 
+/// The message of the one `LC2103` of `line`, and the titles of its fixes, which edit nothing. The line is the body of a
+/// function with a function value `h`, beside the functions `three` and `many`, which has 60 outputs.
+fn targets_said(line: &str) -> (String, Vec<String>) {
+    let f = format!("use core\nuse time\n\nfn f(p: i32, t0: timestamp, h: fn(i32) -> (i32, i32)) -> () {{\n{line}\n}}");
+    let outputs: Vec<String> = (0..60).map(|at| format!("a{at:02}: i32")).collect();
+    let values: Vec<String> = (0..60).map(|at| format!("a{at:02} = 1")).collect();
+    let many = format!("fn many() -> ({}) {{\n{}\n}}", outputs.join(", "), values.join("\n"));
+    let three = "fn three() -> (a: i32, b: i32, c: i32) {\na = 1\nb = 2\nc = 3\n}";
+    let found = diagnostics(&[("f.lcf", &f), ("three.lcf", three), ("many.lcf", &many)]);
+    let [diagnostic] = found.as_slice() else { panic!("{found:?}") };
+    assert_eq!(diagnostic.code().as_str(), "LC2103");
+    assert!(diagnostic.fixes.iter().all(|fix| fix.edits.is_empty()), "{diagnostic:?}");
+    (diagnostic.message.clone(), diagnostic.fixes.iter().map(|fix| fix.title.clone()).collect())
+}
+
+#[test]
+fn a_wrong_number_of_targets_names_the_outputs() {
+    let said = |line, message: &str, fixes: &[&str]| {
+        let (found, titles) = targets_said(line);
+        assert_eq!(found, message, "{line}");
+        assert_eq!(titles, fixes, "{line}");
+    };
+    said(
+        "t = time.now()",
+        "1 target for `time.now`, which gives 2 values: `timestamp`, `err`",
+        &["write `t, _ = time.now()`, or a name in place of `_` to use `err`"],
+    );
+    said(
+        "t = time.elapsed(t0)",
+        "1 target for `time.elapsed`, which gives 2 values: `duration`, `err`",
+        &["write `t, _ = time.elapsed(t0)`, or a name in place of `_` to use `err`"],
+    );
+    said(
+        "x = three()",
+        "1 target for `three`, which gives 3 values: `a`, `b`, `c`",
+        &["write `x, _, _ = three()`, or a name in place of `_` to use `b`, `c`"],
+    );
+    said("w, x, y, z = three()", "4 targets for `three`, which gives 3 values: `a`, `b`, `c`", &[]);
+}
+
+#[test]
+fn a_wrong_number_of_targets_without_names_says_the_counts() {
+    let said = |line, message: &str| assert_eq!(targets_said(line), (message.to_owned(), Vec::new()), "{line}");
+    said("x = core.call(h, 1)", "1 target for this function, which gives 2 values");
+    said("x, y, z = core.call(h, 1)", "3 targets for this function, which gives 2 values");
+    said("x = match p {\n1 => yield (1, 2)\n_ => yield (3, 4)\n}", "1 target for this structure, which gives 2 values");
+    said("x, y = p", "2 targets for one value, which gives 1 value");
+}
+
+#[test]
+fn many_outputs_are_cut_as_any_text_is() {
+    let (message, fixes) = targets_said("x = many()");
+    let shown: String = (0..22).map(|at| format!("`a{at:02}`, ")).collect();
+    assert_eq!(message, format!("1 target for `many`, which gives 60 values: {shown}`…"));
+    assert_eq!(message.chars().count(), 200);
+    assert_eq!(fixes, [format!("write `x{} = many()`, or…", ", _".repeat(59))]);
+}
+
 #[test]
 fn a_loop_that_gives_nothing_is_written_with_one_skip() {
     assert_eq!(in_body("_ = for i in 0..3 {\ng(i)\n}"), NOTHING);

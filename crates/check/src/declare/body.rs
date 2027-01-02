@@ -16,7 +16,7 @@ use labcraft_graph::{
     Operand, OrderRef, PanelDirection, Path, Pattern, Rhs, Signature, Statement, StatementKind, StructLit, Target as Line, TypeExpr, UnitExpr,
     UnitTerm,
 };
-use labcraft_types::{Code, Diagnostic, Edit, Fix, Interner, LibraryId, Name, Node, Related, Report, Ty, TyId, cut_text, normalize};
+use labcraft_types::{Code, Diagnostic, Edit, Fix, Interner, LibraryId, MAX_TEXT, Name, Node, Related, Report, Ty, TyId, cut_text, normalize};
 
 use super::{DeclaredFunction, DeclaredLibrary, DeclaredType, Pass, Scope, add_use, path_text, unit_mistake, unit_of};
 use crate::load::{Target, at, cycles, last_resort};
@@ -55,7 +55,7 @@ struct Callable {
     required: Vec<u32>,
     variadic: Option<u32>,
     /// `None` when only the function it runs can say.
-    outputs: Option<usize>,
+    outputs: Option<Box<[Name]>>,
     /// It takes more than its parameters (5.4).
     open: bool,
     /// How many type arguments a call can write. `None` for a generic function of the user, which has its `LC4006`.
@@ -69,7 +69,7 @@ struct Callable {
 }
 
 impl Callable {
-    fn new(params: Vec<(Name, ParamKind, bool, bool)>, outputs: Option<usize>, open: bool, generics: Option<usize>, faulty: bool) -> Self {
+    fn new(params: Vec<(Name, ParamKind, bool, bool)>, outputs: Option<Box<[Name]>>, open: bool, generics: Option<usize>, faulty: bool) -> Self {
         let mut by_name = HashMap::with_capacity(params.len());
         let mut required = Vec::new();
         let mut variadic = None;
@@ -94,7 +94,8 @@ impl Callable {
             .collect();
         let generics = if function.generic { None } else { Some(0) };
         let passes_elements = function.params.iter().any(|param| param.element);
-        Callable { written: true, passes_elements, ..Callable::new(params, Some(function.outputs.len()), false, generics, function.faulty) }
+        let outputs = function.outputs.iter().map(|output| output.name).collect();
+        Callable { written: true, passes_elements, ..Callable::new(params, Some(outputs), false, generics, function.faulty) }
     }
 }
 
@@ -116,7 +117,8 @@ impl Primitives {
             let name = names.intern(primitive.name);
             let params =
                 primitive.params.iter().map(|param| (names.intern(param.name), param.kind, param.default.is_some(), param.variadic)).collect();
-            let callable = Callable::new(params, primitive.outputs.map(<[&str]>::len), primitive.open, Some(primitive.variables.names.len()), false);
+            let outputs = primitive.outputs.map(|outputs| outputs.iter().map(|output| names.intern(output)).collect());
+            let callable = Callable::new(params, outputs, primitive.open, Some(primitive.variables.names.len()), false);
             table.insert((primitive.library, name), Rc::new(callable));
             signatures.insert((primitive.library, name), primitive);
             by_library.entry(primitive.library).or_default().push(primitive.name);
@@ -314,6 +316,29 @@ fn node_of(statement: &Statement, names: &Interner) -> Node {
     });
     let name = line.or(statement.label.map(|label| label.name)).map(|name| cut_text(names.resolve(name)).into_owned());
     Node { name, text: cut_text(&write_line(statement, names)).into_owned() }
+}
+
+/// `1 target`, `2 targets`.
+fn counted(count: usize, noun: &str) -> String {
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {noun}{plural}")
+}
+
+/// `a`, `b`, each in backquotes: no more of them than a cut text can show.
+fn listed(outputs: &[Name], names: &Interner) -> String {
+    let shown = outputs.iter().take(MAX_TEXT / 4).map(|name| format!("`{}`", cut_text(names.resolve(*name))));
+    shown.collect::<Vec<_>>().join(", ")
+}
+
+/// The line of a binding with a `_` after its targets for each output that has none.
+fn with_skips(statement: &Statement, missing: usize, names: &Interner) -> String {
+    let mut whole = statement.clone();
+    if let StatementKind::Binding { targets, .. } = &mut whole.kind {
+        // A text is cut long before this many.
+        let skips = std::iter::repeat_n(Line::Skip(statement.id), missing.min(MAX_TEXT));
+        *targets = targets.iter().cloned().chain(skips).collect();
+    }
+    write_line(&whole, names)
 }
 
 fn targets_of(statement: &Statement) -> &[Line] {
@@ -940,9 +965,30 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
 
     fn judge_targets(&mut self, id: Id, targets: usize, outputs: usize, what: &str) {
         if targets != outputs {
-            let plural = if outputs == 1 { "" } else { "s" };
-            self.say(Code::Lc2103, format!("{targets} targets for {what}, which gives {outputs} value{plural}"), id);
+            let (targets, outputs) = (counted(targets, "target"), counted(outputs, "value"));
+            self.say(Code::Lc2103, format!("{targets} for {what}, which gives {outputs}"), id);
         }
+    }
+
+    /// `judge_targets`, for a call whose outputs have names.
+    fn judge_named_targets(&mut self, id: Id, targets: usize, callee: &Path, outputs: &[Name]) {
+        if targets == outputs.len() {
+            return;
+        }
+        let names = self.names();
+        let callee = path_text(callee, names);
+        let mut message = format!("{} for `{}`, which gives {}", counted(targets, "target"), cut_text(&callee), counted(outputs.len(), "value"));
+        if !outputs.is_empty() {
+            message = format!("{message}: {}", listed(outputs, names));
+        }
+        let missing = outputs.get(targets..).unwrap_or_default();
+        let mut fixes = Vec::new();
+        if let (Some(statement), false) = (self.statement, missing.is_empty()) {
+            let line = with_skips(statement, missing.len(), names);
+            let title = format!("write `{line}`, or a name in place of `_` to use {}", listed(missing, names));
+            fixes.push(Fix { title: cut_text(&title).into_owned(), edits: Vec::new() });
+        }
+        self.say_with(Code::Lc2103, cut_text(&message).into_owned(), id, Vec::new(), fixes);
     }
 
     fn walk_rhs(&mut self, targets: usize, rhs: &'a Rhs, id: Id) {
@@ -2005,8 +2051,8 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
         }
         let terminals = self.bind_arguments(call, callable);
         self.resolved.add_call(call.id, ResolvedCall { callee: meaning, terminals, type_args });
-        if let (Some((count, id)), Some(outputs), false) = (targets, callable.outputs, callable.faulty) {
-            self.judge_targets(id, count, outputs, "this function");
+        if let (Some((count, id)), Some(outputs), false) = (targets, &callable.outputs, callable.faulty) {
+            self.judge_named_targets(id, count, &call.callee, outputs);
         }
     }
 
