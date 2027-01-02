@@ -5,9 +5,10 @@ use egui::accesskit::Role;
 use egui_kittest::kittest::NodeT as _;
 
 use super::libraries::shows;
+use super::locked::execute;
 use super::messages::announced;
 use super::project_lines::{keyed, line, press};
-use super::project_menu::{choose_entry, open_menu, sent_params, texts};
+use super::project_menu::{choose_entry, open_menu, sent_params, texts, there};
 use super::types::settle;
 use super::*;
 
@@ -37,10 +38,6 @@ fn before(files: &[(&str, &str)]) -> Vec<Option<String>> {
     files.iter().map(|(_, text)| Some((*text).to_owned())).collect()
 }
 
-fn there(harness: &Harness<'_, State>, path: &str) -> bool {
-    harness.state().host.memory.get(path).is_some()
-}
-
 /// Opens `Move to ▸` on the line `name`.
 fn move_to(harness: &mut Harness<'_, State>, name: &str) {
     open_menu(harness, name);
@@ -62,10 +59,10 @@ fn choose_new_library(harness: &mut Harness<'_, State>) {
 
 /// The entries of the submenu, from the top, and whether each can be chosen.
 fn places(harness: &Harness<'_, State>) -> Vec<(String, bool)> {
-    let last = new_library(harness);
+    let (last, first) = (new_library(harness), menu_entry(harness, "Move to").rect().top() - 12.0);
     let mut found: Vec<(f32, String, bool)> = harness
         .query_all_by_role(Role::Button)
-        .filter(|node| (node.rect().left() - last.left()).abs() < 1.0 && node.rect().top() <= last.top())
+        .filter(|node| (node.rect().left() - last.left()).abs() < 1.0 && (first..=last.top()).contains(&node.rect().top()))
         .filter_map(|node| Some((node.rect().top(), node.accesskit_node().label()?, !node.accesskit_node().is_disabled())))
         .collect();
     found.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -90,14 +87,9 @@ fn hold(harness: &Harness<'_, State>, held: bool) {
     *harness.state().host.hold.borrow_mut() = held.then_some("library.move");
 }
 
-fn execute(harness: &mut Harness<'_, State>, id: &str, params: Value) {
-    harness.state().host.session.borrow_mut().execute(id, &params).unwrap();
-}
-
 #[track_caller]
 fn undone(harness: &mut Harness<'_, State>, files: &[(&str, &str)]) {
-    undo(harness);
-    settle(harness);
+    super::libraries::undone(harness);
     assert_eq!(of(harness, files), before(files), "one undo takes it all back");
 }
 
@@ -153,7 +145,7 @@ fn a_function_of_labcraft_has_no_move_to() {
 #[test]
 fn a_function_goes_to_a_library_by_the_menu() {
     let mut harness = bench();
-    execute(&mut harness, "view.show_function", json!({ "function": "within" }));
+    execute(&mut harness, "view.show_function", &json!({ "function": "within" }));
     steps(&mut harness, 4);
     move_to(&mut harness, "within");
     shot(&mut harness, "move_menu");
@@ -202,7 +194,7 @@ fn what_would_stay_behind_is_named_and_goes_too() {
         for close in ["Cancel", "Escape", "the cross"] {
             move_to(&mut harness, "read_volts");
             choose_entry(&mut harness, "meas");
-            assert!(is_open(&harness) && shows(&harness, "Move to `meas`"), "{:?}", texts(&harness));
+            assert!(is_open(&harness) && shows(&harness, "Move to meas"), "{:?}", texts(&harness));
             let why = "`read_volts.lcf` uses `to_volts`, which stays in the root of the project: no library can use the root";
             assert!(shows(&harness, why) && shows(&harness, "`to_volts` has to move too."), "{:?}", texts(&harness));
             shot(&mut harness, &format!("move_dialog_{theme}"));
@@ -265,7 +257,7 @@ fn a_file_gone_under_the_dialog_is_said() {
     let mut harness = bench();
     move_to(&mut harness, "read_volts");
     choose_entry(&mut harness, "meas");
-    execute(&mut harness, "file.delete", json!({ "path": "read_volts.lcf" }));
+    execute(&mut harness, "file.delete", &json!({ "path": "read_volts.lcf" }));
     settle(&mut harness);
     click(&mut harness, "Move both");
     settle(&mut harness);
@@ -311,7 +303,7 @@ fn a_new_library_waits_for_the_answer_of_the_dialog() {
         type_name(&mut harness, "volts_of");
         press(&mut harness, Key::Enter);
         settle(&mut harness);
-        assert!(is_open(&harness) && shows(&harness, "Move to `volts_of`"), "{:?}", texts(&harness));
+        assert!(is_open(&harness) && shows(&harness, "Move to volts_of"), "{:?}", texts(&harness));
         assert!(!shows(&harness, "goes there"), "the field is closed");
         click(&mut harness, if both { "Move both" } else { "Cancel" });
         settle(&mut harness);
@@ -442,21 +434,22 @@ fn another_project_forgets_what_was_asked_of_the_one_before() {
 fn a_move_asked_twice_goes_once() {
     let mut harness = bench();
     hold(&harness, true);
-    move_to(&mut harness, "within");
-    choose_entry(&mut harness, "meas");
-    // The line is still there until the folder is checked again.
-    if line(&harness, "within").is_some() {
-        move_to(&mut harness, "within");
-        choose_new_library(&mut harness);
-        type_name(&mut harness, "limits");
-        press(&mut harness, Key::Enter);
-        assert!(!shows(&harness, "goes there"));
+    for again in [false, true] {
+        move_to(&mut harness, "read_volts");
+        if again {
+            choose_new_library(&mut harness);
+            type_name(&mut harness, "limits");
+            press(&mut harness, Key::Enter);
+            assert!(!shows(&harness, "goes there"), "the field is closed");
+        } else {
+            choose_entry(&mut harness, "meas");
+        }
+        assert_eq!(sent(&harness, "library.move"), 1);
     }
-    assert_eq!(sent(&harness, "library.move"), 1);
     harness.state().host.release();
     hold(&harness, false);
-    settle(&mut harness);
-    assert!(there(&harness, "/p/meas/within.lcf") && !there(&harness, "/p/limits/labcraft.toml"));
+    steps(&mut harness, 4);
+    assert!(shows(&harness, "Move to meas") && !there(&harness, "/p/limits/labcraft.toml"));
 }
 
 /// Forty libraries in a small window: the list scrolls, and `New library…` stays in sight.
@@ -466,6 +459,7 @@ fn a_long_list_of_libraries_scrolls() {
     let files: Vec<(&str, &str)> = many.iter().map(|path| (path.as_str(), "version = \"0.1.0\"\n")).chain([("/p/library_10/a.lcf", "labcraft 1\n\nfn a(x: f64) -> (y: f64) {\n    y = x\n}\n")]).collect();
     let mut harness = harness(fake_with(&files));
     harness.set_size(egui::vec2(640.0, 400.0));
+    run_in_palette(&mut harness, "view.toggle_panel {\"panel\": \"project\", \"on\": true}");
     steps(&mut harness, 4);
     move_to(&mut harness, "a");
     shot(&mut harness, "move_menu_many");
@@ -474,4 +468,39 @@ fn a_long_list_of_libraries_scrolls() {
     assert!(window.contains_rect(entry), "{entry:?}");
     choose_new_library(&mut harness);
     assert!(shows(&harness, "`a` goes there"), "{:?}", texts(&harness));
+}
+
+/// A library of another folder is no place to go to, and nothing leaves it: its files are those of another project. What calls it
+/// still does from its new library.
+#[test]
+fn a_linked_library_is_neither_a_place_nor_a_source() {
+    let user = "labcraft 1\n\nuse meas\n\nfn user(volts: f64) -> (ok: bool) {\n    ok = meas.within(volts)\n}\n";
+    let linked = [("/bench_a/meas/labcraft.toml", MANIFEST), ("/bench_a/meas/within.lcf", WITHIN)];
+    let own = [
+        ("/p/labcraft.toml", "[dependencies]\nmeas = { path = \"../bench_a/meas\" }\n"),
+        ("/p/dsp/labcraft.toml", "version = \"0.1.0\"\n"),
+        ("/p/user.lcf", user),
+    ];
+    let mut harness = harness(fake_with(&[linked.as_slice(), &own].concat()));
+    steps(&mut harness, 4);
+    open_menu(&mut harness, "within");
+    assert!(find_entry(&harness, "Find every use").is_some() && find_entry(&harness, "Move to").is_none());
+    press(&mut harness, Key::Escape);
+    move_to(&mut harness, "user");
+    let expected = [("dsp", true), ("The root of the project", false), ("New library…", true)];
+    assert_eq!(places(&harness), expected.map(|(place, enabled)| (place.to_owned(), enabled)));
+    // A new library cannot take its name.
+    choose_new_library(&mut harness);
+    type_name(&mut harness, "meas");
+    press(&mut harness, Key::Enter);
+    settle(&mut harness);
+    assert!(shows(&harness, "`meas` is the name of a library of another folder, in the `dependencies` of `labcraft.toml`"), "{:?}", texts(&harness));
+    assert!(!there(&harness, "/p/meas/labcraft.toml"));
+    press(&mut harness, Key::Escape);
+    move_to(&mut harness, "user");
+    choose_entry(&mut harness, "dsp");
+    settle(&mut harness);
+    assert_eq!(text_of(&harness, "/p/dsp/user.lcf"), user);
+    assert_eq!(of(&harness, &linked), before(&linked));
+    undone(&mut harness, &own);
 }

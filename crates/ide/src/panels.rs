@@ -212,7 +212,8 @@ impl NewFunction {
 
     /// Opens the field for the name of a library at the root, where the function or the type of `file` then goes, in the same step.
     pub fn open_to_move(&mut self, file: &str) {
-        *self = NewFunction { folder: Some(String::new()), makes: Makes::Library, moves: Some(file.to_owned()), ..NewFunction::default() };
+        self.open("", Makes::Library);
+        self.moves = Some(file.to_owned());
     }
 
     /// It waits for the answer to this move, into the library that it names.

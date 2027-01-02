@@ -2538,35 +2538,38 @@ impl Ide {
 
     /// The answers to `Move to ▸` (ide.md 4): the status bar says what moved, or why nothing did. A refusal about the name of a new library
     /// is said under its field.
-    fn take_moved(&mut self) {
+    fn take_moved(&mut self, view: &Published) {
+        if self.moving.is_idle() {
+            return;
+        }
         let undo = self.key_of_undo();
         for (asked, answer) in self.moving.answers(&undo) {
             let in_field = self.new_function.waits_for(&asked);
+            if let moving::Answer::Refused(error) = &answer
+                && in_field
+                && error.parameter.as_deref() == Some("folder")
+            {
+                self.new_function.refused(Said::message(error.message.clone()));
+                continue;
+            }
+            if in_field {
+                self.new_function.close();
+                // A `Save` that waited for the field has nothing to say of a move that is not made.
+                if !matches!(answer, moving::Answer::Moved { .. }) {
+                    self.drop_save();
+                }
+            }
             match answer {
                 moving::Answer::Moved { file, said } => {
-                    if in_field {
-                        self.new_function.close();
-                    }
                     self.messages.say_in(None, Kind::Tip, said);
                     if let Some(file) = file {
-                        self.project_tree.arrived(file);
+                        self.project_tree.arrived(file, view.checks);
                     }
                 }
-                moving::Answer::Refused(error) if in_field && error.code != "library.left_behind" => {
-                    self.new_function.refused(Said::as_it_is(error.message));
-                }
-                answer => {
-                    if in_field {
-                        self.new_function.close();
-                        // A `Save` that waited for the field has nothing to say of it.
-                        self.drop_save();
-                    }
-                    if let moving::Answer::Refused(error) = answer {
-                        let what = moving::names(&asked.files);
-                        // Why something would stay behind is said in the language of the window, as in the dialog.
-                        let why = if error.code == "library.left_behind" { Said::message(error.message) } else { Said::as_it_is(error.message) };
-                        self.messages.say_in(None, Kind::Refusal, says!("Move {what}: {why}", what, why));
-                    }
+                moving::Answer::Asks => {}
+                moving::Answer::Refused(error) => {
+                    let what = moving::names(&asked.files);
+                    self.messages.say_in(None, Kind::Refusal, says!("Move {what}: {why}", what, why = Said::message(error.message)));
                 }
             }
         }
@@ -2579,6 +2582,9 @@ impl Ide {
 
     /// The files deleted from `Project`: the status bar says what went, and how it comes back (ide.md 4).
     fn take_deleted(&mut self, view: &Published) {
+        if self.deleting.is_empty() {
+            return;
+        }
         let undo = self.key_of_undo();
         let messages = &mut self.messages;
         self.deleting.retain_mut(|deleting| {
@@ -2634,7 +2640,7 @@ impl Ide {
             self.renaming.close();
         }
         self.take_deleted(view);
-        self.take_moved();
+        self.take_moved(view);
         if let Some(tab) = self.open_created.as_ref().and_then(|file| view.tab_of_file(file)) {
             self.open_created = None;
             self.opening.asked(tab.clone(), true);

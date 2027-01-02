@@ -97,7 +97,7 @@ pub(crate) fn changed(libraries: &[String], view: &Published) -> (Said, Option<O
 }
 
 /// The texts of a list of an answer.
-fn texts(list: Option<&Value>) -> Vec<&str> {
+pub(crate) fn texts(list: Option<&Value>) -> Vec<&str> {
     list.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect()
 }
 
@@ -119,6 +119,23 @@ fn copied(asked: &[(String, String)], answer: &Value) -> Said {
     let count = left_out.len();
     let files = counts!(count, "{n} file left out, which is no simulation file", "{n} files left out, which are no simulation files");
     says!("{said}. {files}: {first}", said, files, first = *first)
+}
+
+/// The end of a question that goes on with more than what was asked: `go`, which has the keyboard, since an undo takes it back, and
+/// `Cancel`. `Some(true)`: go on.
+pub(crate) fn go_or_cancel(ui: &mut egui::Ui, keyboard: &mut dialog::Keyboard, go: &str) -> Option<bool> {
+    let mut chosen = None;
+    dialog::end(ui, &[true, false], |ui, goes_on| {
+        let button = if goes_on { theme::primary_button(ui, go) } else { ui.button(tl!("Cancel")) };
+        if goes_on {
+            keyboard.enter(&button);
+        }
+        dialog::ring(ui, &button);
+        if button.clicked() {
+            chosen = Some(goes_on);
+        }
+    });
+    chosen
 }
 
 impl Linking {
@@ -217,19 +234,9 @@ impl Linking {
             names.auto_shrink([false, true]).show(ui, |ui| ui.add(egui::Label::new(RichText::new(why.to_string())).wrap()));
             dialog::gap(ui, dialog::FOOTER);
             let count = asked.len() + with.len();
-            dialog::end(ui, &[true, false], |ui, main| {
-                if main {
-                    let text = if count == 2 { tl!("Copy both").to_owned() } else { kit_i18n::tf!("Copy all {count}", count) };
-                    let button = theme::primary_button(ui, &text);
-                    keyboard.enter(&button);
-                    dialog::ring(ui, &button);
-                    copy = button.clicked();
-                } else {
-                    let button = ui.button(tl!("Cancel"));
-                    dialog::ring(ui, &button);
-                    cancel |= button.clicked();
-                }
-            });
+            let text = if count == 2 { tl!("Copy both").to_owned() } else { kit_i18n::tf!("Copy all {count}", count) };
+            let chosen = go_or_cancel(ui, keyboard, &text);
+            (copy, cancel) = (chosen == Some(true), cancel || chosen == Some(false));
         });
         let cancel = !copy && (cancel || modal.should_close());
         if copy || cancel {

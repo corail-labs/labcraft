@@ -75,7 +75,7 @@ pub(super) fn sent_params(harness: &Harness<'_, State>, id: &str) -> Vec<Value> 
     harness.state().host.sent.borrow().iter().filter(|(sent, _)| sent == id).map(|(_, params)| params.clone()).collect()
 }
 
-fn there(harness: &Harness<'_, State>, path: &str) -> bool {
+pub(super) fn there(harness: &Harness<'_, State>, path: &str) -> bool {
     harness.state().host.memory.get(path).is_some()
 }
 

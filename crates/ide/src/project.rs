@@ -110,9 +110,8 @@ pub struct Tree {
     renamed: Option<(String, String)>,
     /// The line whose file was asked to be deleted: once it is gone, the keyboard goes to the one after it.
     deleted: Option<String>,
-    /// The line that was asked to go to another library, and its file there once it is done: the keyboard goes along.
-    moving: Option<String>,
-    arrived: Option<String>,
+    /// The file of what moved to another library, where it is now, and the check that the view held then: the keyboard goes along.
+    arrived: Option<(String, u64)>,
     wanted: Option<Wanted>,
 }
 
@@ -480,8 +479,7 @@ impl Tree {
                     // Its line is that of its folder, or the root line, open or not.
                     self.turned.remove(&root);
                 } else if let Some(file) = file {
-                    self.turned.remove(&root);
-                    self.turned.remove(&key_of_folder(&root, split_file(file).0));
+                    self.unfold_to(&root, file);
                 } else {
                     let of_tab = |(at, callable): &(usize, &Callable)| {
                         !callable.of_the_project() && tab_of(&What::Callable(*at), given).as_ref() == Some(&tab)
@@ -565,41 +563,44 @@ impl Tree {
 
     /// Another project is open: nothing was deleted in it.
     pub fn new_project(&mut self) {
-        (self.deleted, self.moving, self.arrived) = (None, None, None);
+        (self.deleted, self.arrived) = (None, None);
     }
 
-    /// What `Move to ▸` asked for is done: `file` is where the function or the type is now.
-    pub fn arrived(&mut self, file: String) {
-        self.arrived = Some(file);
+    /// What `Move to ▸` asked for is done: `file` is where the function or the type is now. `checks`: those of the view then.
+    pub fn arrived(&mut self, file: String, checks: u64) {
+        self.arrived = Some((file, checks));
     }
 
-    /// Shows the line of what moved, once the session lists it, and gives it the keyboard that the line before had, unless something else
-    /// took it. `true`: the line is scrolled to.
-    fn after_move(&mut self, ui: &egui::Ui, given: &Given<'_>, folder: &str) -> bool {
-        if self.arrived.is_some() && ui.ctx().memory(|memory| memory.top_modal_layer().is_some()) {
-            // Until the second frame without a dialog, egui keeps the keyboard from a line.
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+    /// Opens what the line of `file`, one of the project, is under.
+    fn unfold_to(&mut self, root: &str, file: &str) {
+        self.turned.remove(root);
+        self.turned.remove(&key_of_folder(root, split_file(file).0));
+    }
+
+    /// Shows the line of what moved, once the session lists it, and gives it the keyboard, unless something else than a line took it.
+    /// `had`: a line had it. `true`: the line is scrolled to.
+    fn after_move(&mut self, ui: &egui::Ui, given: &Given<'_>, folder: &str, had: bool) -> bool {
+        // In the frame after a dialog, no line can take the keyboard: the one after is asked for as it closes.
+        if self.arrived.is_none() || !ui.memory(|memory| memory.allows_interaction(ui.layer_id())) {
             return false;
         }
-        let Some(file) = self.arrived.take_if(|file| {
-            let listed = given.view.functions.iter().map(|listed| &listed.file).chain(given.view.types.iter().map(|listed| &listed.file));
-            listed.into_iter().any(|listed| listed == file)
-        }) else {
+        let Some((file, checks)) = self.arrived.take() else { return false };
+        let view = given.view;
+        let mut listed = view.functions.iter().map(|listed| &listed.file).chain(view.types.iter().map(|listed| &listed.file));
+        if !listed.any(|listed| *listed == file) {
+            // Not listed by a later check, it is gone since.
+            self.arrived = (view.checks == checks).then_some((file, checks));
             return false;
-        };
-        let before = self.moving.take().map(|key| id_of(&key));
-        let root = root_of(given.project, folder).1;
-        self.turned.remove(&root);
-        self.turned.remove(&key_of_folder(&root, split_file(&file).0));
+        }
+        self.unfold_to(&root_of(given.project, folder).1, &file);
         self.made = None;
         self.follow(given, folder);
-        let Some(at) = self.held.iter().position(|held| held.file() == Some(&file)) else { return false };
-        if ui.memory(|memory| memory.focused()).is_some_and(|focused| Some(focused) != before) {
+        // A dialog gives the keyboard back to the line before, which is there no more.
+        let elsewhere = ui.memory(|memory| memory.focused()).filter(|_| !had).and_then(|focused| ui.ctx().read_response(focused));
+        let Some((at, held)) = self.held.iter().enumerate().find(|(_, held)| held.file() == Some(&file)).filter(|_| elsewhere.is_none()) else {
             return false;
-        }
-        if let Some(held) = self.held.get(at) {
-            lines::focus(ui, id_of(&held.key));
-        }
+        };
+        lines::focus(ui, id_of(&held.key));
         self.at = Some(at);
         true
     }
@@ -698,7 +699,7 @@ impl Tree {
         };
         let had = self.has_keyboard(ui.ctx());
         let moved = self.follow(&given, folder) && had;
-        let found = self.answer(ui, &given, folder, had) || self.after_move(ui, &given, folder);
+        let found = self.answer(ui, &given, folder, had) || self.after_move(ui, &given, folder, had);
         // Each thing asked: a click on a line can enter the name typed in the field of another.
         let mut asked = Vec::new();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -884,11 +885,7 @@ impl Tree {
                             given.renaming.open(file, name);
                         }
                         ui.menu_button(tl!("Move to"), |ui| {
-                            if let Some(moved) = move_menu(ui, file, view, given.new) {
-                                asked.extend(moved);
-                                self.moving = Some(held.key.clone());
-                                back = true;
-                            }
+                            back |= move_menu(ui, file, view, given.new, asked);
                         });
                         if entry(ui, keys::DELETE, Some(DELETE_KEY), (given.can_delete)(file)) {
                             asked.push(Asked::Delete { file: file.to_owned() });
@@ -1057,23 +1054,27 @@ fn key_of_added(library: &str) -> String {
 }
 
 /// The entries of `Move to ▸` for the function or the type of `file`: the libraries of the project, its root, then `New library…`, whose
-/// field opens in the tree. What is chosen, and what it asks at once.
-fn move_menu(ui: &mut egui::Ui, file: &str, view: &Published, new: &mut NewFunction) -> Option<Option<Asked>> {
+/// field opens in the tree. `true`: one of them is chosen.
+fn move_menu(ui: &mut egui::Ui, file: &str, view: &Published, new: &mut NewFunction, asked: &mut Vec<Asked>) -> bool {
     let own = Some(split_file(file).0).filter(|folder| !folder.is_empty()).unwrap_or(".");
-    let mut chosen = None;
+    let mut chosen = false;
     let libraries = view.libraries.iter().map(|listed| listed.folder.as_str()).filter(|folder| *folder != ".");
+    let places: Vec<(&str, &str)> = libraries.map(|folder| (folder, folder)).chain([(".", tl!("The root of the project"))]).collect();
     // Under it, `New library…` stays in sight however many there are.
     let room = (ui.ctx().content_rect().height() / 2.0).min(crate::list::MOST);
-    ui.set_max_width(MOVE_TO);
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let wide = |name: &str| ui.painter().layout_no_wrap(name.to_owned(), font.clone(), egui::Color32::PLACEHOLDER).size().x;
+    let widest = places.iter().map(|(_, name)| wide(name)).fold(0.0, f32::max);
+    ui.set_width((widest.ceil() + 2.0 * ui.spacing().button_padding.x).min(MOVE_TO));
     egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
-        for folder in libraries.chain(["."]) {
-            let name = if folder == "." { tl!("The root of the project") } else { folder };
+        for (folder, name) in places {
             let response = ui.add_enabled(folder != own, egui::Button::new(name).truncate());
             let response = response.on_disabled_hover_text(tl!("It is there already"));
             let is_cut = response.intrinsic_size().is_some_and(|size| size.x > response.rect.width() + 0.5);
             let response = if is_cut { response.on_hover_text(folder) } else { response };
             if response.clicked() {
-                chosen = Some(Some(Asked::Move(Move { files: vec![file.to_owned()], folder: folder.to_owned(), create: false })));
+                asked.push(Asked::Move(Move { files: vec![file.to_owned()], folder: folder.to_owned(), create: false }));
+                chosen = true;
                 ui.close();
             }
         }
@@ -1081,7 +1082,7 @@ fn move_menu(ui: &mut egui::Ui, file: &str, view: &Published, new: &mut NewFunct
     ui.separator();
     if entry(ui, "library.create", None, Ok(())) {
         new.open_to_move(file);
-        chosen = Some(None);
+        chosen = true;
     }
     chosen
 }

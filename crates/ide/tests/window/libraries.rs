@@ -71,7 +71,7 @@ fn page_shown(harness: &Harness<'_, State>) -> Option<String> {
     harness.state().host.snapshot().view.main.library.clone()
 }
 
-fn undone(harness: &mut Harness<'_, State>) {
+pub(super) fn undone(harness: &mut Harness<'_, State>) {
     undo(harness);
     settle(harness);
 }

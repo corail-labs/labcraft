@@ -721,6 +721,7 @@
 	Move the tab of a function, of a type or of a library into a window of its own	Déplacer l’onglet d’une fonction, d’un type ou d’une bibliothèque dans sa propre fenêtre
 	Move to	Déplacer vers
 	Move to library	Déplacer vers une bibliothèque
+	Move to the root of the project	Déplacer vers la racine du projet
 	Move to {place}	Déplacer vers {place}
 	Move up	Monter
 	Move wire	Déplacer le wire

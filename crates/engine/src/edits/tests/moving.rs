@@ -563,6 +563,7 @@ fn a_library_that_cannot_be_made_or_filled_leaves_nothing() {
     let error =
         refused_with(&mut session, &memory, "library.move", json!({ "files": ["within.lcf"], "folder": "limits", "create": true }), "name.taken");
     assert!(error.message.contains("`check_charger.lcf`") && error.message.contains("`limits`"), "{}", error.message);
+    assert_eq!(error.parameter.as_deref(), Some("folder"), "another name for the library mends it");
 }
 
 // What is open, and what the system refuses.

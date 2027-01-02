@@ -8,6 +8,7 @@ use labcraft_types::normalize;
 use serde_json::{Value, json};
 
 use crate::host::{Host, Reply};
+use crate::linking;
 use crate::project::split_file;
 
 /// The width of the dialog.
@@ -27,14 +28,8 @@ pub struct Move {
     pub create: bool,
 }
 
-impl Move {
-    fn place(&self) -> Said {
-        place(&self.folder)
-    }
-}
-
 /// A library of the project by its folder, as its line of `Project` names it.
-pub fn place(folder: &str) -> Said {
+fn place(folder: &str) -> Said {
     if folder == "." { says!("the root of the project") } else { Said::as_it_is(format!("`{folder}`")) }
 }
 
@@ -84,6 +79,11 @@ impl Moving {
         true
     }
 
+    /// Every move has its answer.
+    pub fn is_idle(&self) -> bool {
+        self.sent.is_empty()
+    }
+
     /// The answers that came. `undo`: the key of `Undo`, or its name.
     pub fn answers(&mut self, undo: &Said) -> Vec<(Move, Answer)> {
         let (mut answers, mut waiting) = (Vec::new(), Vec::new());
@@ -124,7 +124,8 @@ impl Moving {
         question.shown = true;
         self.keyboard.before(ctx);
         let (mut cancel, mut all) = (false, false);
-        let title = tf!("Move to {place}", place = question.asked.place().to_string());
+        let folder = &question.asked.folder;
+        let title = if folder == "." { tl!("Move to the root of the project").to_owned() } else { tf!("Move to {place}", place = folder) };
         let modal = egui::Modal::new(id).area(self.place.area(ctx, id, &title)).frame(dialog::frame(ctx));
         let modal = dialog::show(ctx, modal, |ui| {
             let room = dialog::room(ctx, WIDTH, SHARE);
@@ -145,20 +146,9 @@ impl Moving {
             }
             dialog::gap(ui, dialog::FOOTER);
             let count = question.asked.files.len() + needs.len();
-            dialog::end(ui, &[true, false], |ui, moves| {
-                if moves {
-                    let button = if count == 2 { tl!("Move both").to_owned() } else { tf!("Move all {count}", count) };
-                    let button = kit_shell::theme::primary_button(ui, &button);
-                    // An undo takes it back: Enter goes on.
-                    self.keyboard.enter(&button);
-                    dialog::ring(ui, &button);
-                    all = button.clicked();
-                } else {
-                    let button = ui.button(tl!("Cancel"));
-                    dialog::ring(ui, &button);
-                    cancel |= button.clicked();
-                }
-            });
+            let button = if count == 2 { tl!("Move both").to_owned() } else { tf!("Move all {count}", count) };
+            let chosen = linking::go_or_cancel(ui, &mut self.keyboard, &button);
+            (all, cancel) = (chosen == Some(true), cancel || chosen == Some(false));
         });
         if !all && !cancel && !modal.should_close() {
             return None;
@@ -167,11 +157,13 @@ impl Moving {
         self.keyboard.close(ctx);
         if !self.questions.is_empty() {
             self.keyboard.open(true);
-            ctx.request_repaint();
         }
+        // For the next question, or for the line that takes the keyboard back.
+        ctx.request_repaint();
         all.then(|| {
-            let Question { asked, needs, .. } = question;
-            Move { files: asked.files.into_iter().chain(needs).collect(), ..asked }
+            let mut asked = question.asked;
+            asked.files.extend(question.needs);
+            asked
         })
     }
 }
@@ -201,11 +193,8 @@ pub fn names(files: &[String]) -> Said {
 
 /// What the status bar says of a move that is done.
 fn moved(asked: &Move, result: &Value, undo: &Said) -> Answer {
-    let texts = |list: Option<&Value>| -> Vec<String> {
-        list.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
-    };
-    let (what, place) = (names(&asked.files), asked.place());
-    let public = texts(result.get("made_public"));
+    let (what, place) = (names(&asked.files), place(&asked.folder));
+    let public: Vec<String> = linking::texts(result.get("made_public")).into_iter().map(str::to_owned).collect();
     let said = if public.is_empty() {
         says!("Moved {what} to {place}. {undo} puts it back", what, place, undo)
     } else {
@@ -221,8 +210,8 @@ fn moved(asked: &Move, result: &Value, undo: &Said) -> Answer {
     };
     // The order of the files of the answer is not that of the question.
     let own = asked.files.first().map(|file| split_file(file).1);
-    let files = texts(result.get("names").and_then(|names| names.get("files")));
-    Answer::Moved { file: files.into_iter().find(|file| Some(split_file(file).1) == own), said }
+    let files = linking::texts(result.get("names").and_then(|names| names.get("files")));
+    Answer::Moved { file: files.into_iter().find(|file| Some(split_file(file).1) == own).map(str::to_owned), said }
 }
 
 #[cfg(test)]
