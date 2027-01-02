@@ -221,7 +221,7 @@ fn heights_on_the_function(drawing: &Drawing, inputs: bool, but: Option<usize>) 
 }
 
 /// The height that an input of the function, or an output, made by a drop at the height `at`, in units, takes on its edge, from the origin of the
-/// frame: the free place on the grid nearest there, by the rules of a slide.
+/// frame: the free place on the grid nearest there, with the room that a slide keeps between two terminals.
 pub(crate) fn height_on_the_function(drawing: &Drawing, input: bool, at: f32) -> Option<i64> {
     let origin = drawing.bodies.first()?.origin.1 as f32 / 100.0;
     let wanted = (at - origin).round() as i64;

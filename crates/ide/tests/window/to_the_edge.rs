@@ -119,9 +119,8 @@ fn a_wire_or_a_constant_gives_its_type() {
 /// What the body of a structure gives it, wired or not, and the initial value of a carry, by the names and the types of the menu (#831).
 #[test]
 fn the_inputs_of_a_structure_are_taken() {
-    let of_loop = |first: &str, next: &str, until: &str| {
-        format!("    y = loop carry s = {first} {{\n        next s = {next}\n        until {until}\n    }}\n")
-    };
+    let of_loop =
+        |first: &str, next: &str, until: &str| format!("    y = loop carry s = {first} {{\n        next s = {next}\n        until {until}\n    }}\n");
     let of_match = |value: &str| format!("    y = match on {{\n        true => yield {value}\n        false => yield x\n    }}\n");
     let (inputs, above) = ("x: f64, on: bool", ["input x at 40", "input on at 72"]);
     let cases = [
@@ -198,7 +197,8 @@ fn by_clicks_and_on_a_terminal() {
 /// A drag in progress on each edge, light and dark, in a window of 1280 by 720 and in a small one.
 #[test]
 fn pictures_of_a_drag_on_each_edge() {
-    let before = function("x: f64", "y: f64", &added("2.0"), &["input x at 40", "output y at 48"]).replace("(80, 24)\n", "(80, 24)\n    node y at (280, 24)\n");
+    let before = function("x: f64", "y: f64", &added("2.0"), &["input x at 40", "output y at 48"])
+        .replace("(80, 24)\n", "(80, 24)\n    node y at (280, 24)\n");
     for theme in ["light", "dark"] {
         for (size, of_size) in [(egui::vec2(1280.0, 720.0), ""), (egui::vec2(900.0, 560.0), "-small")] {
             for (name, input) in [("y.b", true), ("gain", false)] {

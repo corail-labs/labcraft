@@ -42,7 +42,7 @@ impl Asking {
         if let Some(refusal) = &self.exit.refusal {
             return Err(refusal.clone());
         }
-        if self.exit.replaces && rules.replace_with_alt && !rules.alt {
+        if rules.needs_alt(self.exit.replaces) {
             return Err(occupied(input));
         }
         let [up, down] = self.makes;
@@ -229,7 +229,7 @@ impl Asks {
         match self {
             Asks::Output(asking) => asking.intent(drawing, input, rules),
             Asks::Input(inward) => inward.intent(drawing, input, rules),
-            Asks::Function(making) => Some(making.intent(input, rules)),
+            Asks::Function(making) => Some(making.intent(drawing, input, rules)),
         }
     }
 

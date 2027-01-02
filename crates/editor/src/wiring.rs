@@ -19,7 +19,6 @@ use crate::asking::{self, Asks};
 use crate::entering::{self, Does, Entry};
 use crate::function_edge::{self, Making};
 use crate::inward;
-use crate::signature::MadeByWire;
 
 /// A terminal within this many units of the pointer takes a wire dropped there *(proposed)*, or 10 points on the screen
 /// when that is more.
@@ -101,8 +100,9 @@ pub(crate) struct Wiring {
     /// The edge under the pointer that gives it a new terminal: that of a structure that a wire drawn back from an input asks for its value, or that
     /// of the function.
     pub asks: Option<Asks>,
-    /// What it makes on the edge of the function, worked out once, the first time that it is there; none when it makes nothing.
-    pub made: OnceCell<Option<MadeByWire>>,
+    /// The type of what it makes on the edge of the function, or why there is none, worked out once, the first time that it is there; none when a drop
+    /// there is one on the empty canvas.
+    pub made: OnceCell<Option<Result<String, Refusal>>>,
     /// What each structure would do with it there, worked out once, the first time that it goes off the terminals.
     pub askable: OnceCell<Vec<Exit>>,
     /// What each structure would do with it there, asked as `askable`.
@@ -363,6 +363,13 @@ pub(crate) struct Rules {
     pub alt: bool,
 }
 
+impl Rules {
+    /// Whether a wire that `replaces` what an input holds waits for Alt.
+    pub fn needs_alt(self, replaces: bool) -> bool {
+        replaces && self.replace_with_alt && !self.alt
+    }
+}
+
 impl Wiring {
     /// A wire from the port `from`; none from a port that no command wires yet.
     pub fn new(drawing: &Drawing, from: usize, at: Pos2, state: State) -> Option<Wiring> {
@@ -422,15 +429,20 @@ impl Wiring {
         self.asks = making.map(Asks::Function).or(of_a_structure);
     }
 
+    /// Whether it is a new wire of a whole value: not one taken, a branch, an open wire taken up, nor a field.
+    fn is_plain(&self) -> bool {
+        self.taken == Taken::Nothing && self.branch.is_none() && self.open.is_none() && self.field.is_none()
+    }
+
     /// The edge of the function under the pointer, where a new wire from a terminal of a node makes a terminal of the function. Not beside a terminal,
     /// which takes the wire first, nor where the edge of a structure, `asked` or one that the value goes through, is nearer.
     fn find_making(&self, drawing: &Drawing, reach: f32, visible: &dyn Fn(Option<usize>) -> bool, asked: Option<&Asks>) -> Option<Making> {
-        let plain = self.taken == Taken::Nothing && self.branch.is_none() && self.open.is_none() && self.field.is_none();
-        if self.over.is_some() || !plain || crate::signature::function_edge(drawing, self.at, reach).is_none() {
+        let input = drawing.ports.get(self.from)?.input;
+        if self.over.is_some() || !self.is_plain() || crate::signature::function_edge(drawing, self.at, reach) != Some(input) {
             return None;
         }
-        let made = self.made.get_or_init(|| crate::signature::made_by_wire(drawing, self.from)).as_ref()?;
-        let making = function_edge::under(drawing, made, (self.at, reach))?;
+        let ty = self.made.get_or_init(|| crate::signature::made_by_wire(drawing, self.from)).as_ref()?;
+        let making = function_edge::over(drawing, input, ty, self.at)?;
         let goes_out = self.carried(drawing).and_then(|carried| crate::parts::out_edge(drawing, carried, false, visible));
         let of_a_structure = [
             asked.map(|asks| asks.away(self.at)),
@@ -517,11 +529,11 @@ impl Wiring {
     fn led(&mut self, drawing: &Drawing, at: Pos2, zoom: f32, visible: &dyn Fn(Option<usize>) -> bool) {
         self.at = at;
         self.find_over(drawing, (10.0 / zoom).max(SNAP), visible);
-        let plain = self.taken == Taken::Nothing && self.branch.is_none() && self.open.is_none() && self.field.is_none() && self.start.is_none();
-        if !plain || !self.bends.is_empty() {
+        if !self.is_plain() || self.start.is_some() || !self.bends.is_empty() {
             return;
         }
-        let for_the_edge = terminal_for_the_edge(drawing, self.from, at, (6.0 / zoom).max(4.0)).filter(|_| self.over.is_none());
+        let reach = (6.0 / zoom).max(4.0);
+        let for_the_edge = terminal_for_the_edge(drawing, self.from, at, reach).filter(|_| self.over.is_none());
         let from = for_the_edge.or_else(|| terminal_on_the_side_of(drawing, self.from, at));
         let Some(from) = from.filter(|&from| from != self.from) else { return };
         let Some(start) = drawing.ports.get(self.from) else { return };
@@ -529,7 +541,7 @@ impl Wiring {
             let of_its_frame = drawing.ports.get(over).is_some_and(|found| found.placed == start.placed && found.frame == start.frame);
             of_its_frame || matches!(self.verdicts.get(over), Some(Some(Verdict::Takes { .. })))
         });
-        if ends_there || crate::parts::edge_drop(drawing, (start, None), at, (6.0 / zoom).max(4.0), false, visible).is_some() {
+        if ends_there || crate::parts::edge_drop(drawing, (start, None), at, reach, false, visible).is_some() {
             return;
         }
         if let Some(other) = Wiring::new(drawing, from, at, self.state) {

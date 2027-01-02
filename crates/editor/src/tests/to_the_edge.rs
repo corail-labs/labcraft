@@ -27,7 +27,10 @@ layout {
 /// [`ADDED`] once the drop is written, by hand: the input `b` at 152, or the output `result` at 152.
 fn written(input: bool) -> String {
     if input {
-        ADDED.replace("x: f64)", "x: f64, b: f64 = 2.0)").replace("gain, 2.0", "gain, b").replace("    input x at 40\n", "    input x at 40\n    input b at 152\n")
+        ADDED
+            .replace("x: f64)", "x: f64, b: f64 = 2.0)")
+            .replace("gain, 2.0", "gain, b")
+            .replace("    input x at 40\n", "    input x at 40\n    input b at 152\n")
     } else {
         let text = ADDED.replace("(y: f64)", "(y: f64, result: f64)").replace("gain", "result");
         text.replace("    output y at 48\n", "    output y at 48\n    output result at 152\n")
@@ -36,18 +39,13 @@ fn written(input: bool) -> String {
 
 /// The left edge of the function, its right edge, and the height of its origin, in units.
 fn edges(drawn: &Drawing) -> (f32, f32, f32) {
-    let (body, units) = (&drawn.bodies[0], |value: i64| value as f32 / 100.0);
-    (units(body.frame.0), units(body.frame.0 + body.frame.2), units(body.origin.1))
-}
-
-fn index_of(drawn: &Drawing, name: &str, input: bool) -> usize {
-    let wanted = |port: &labcraft_diagram::Port| port.placed.is_some() && port.input == input && !port.notch && port.name == name;
-    drawn.ports.iter().position(wanted).unwrap_or_else(|| panic!("no terminal {name}"))
+    let (left, _, right, _) = signature::function_frame(drawn).expect("a frame");
+    (left, right, drawn.bodies[0].origin.1 as f32 / 100.0)
 }
 
 /// A wire from the terminal `name`, led to `at` at 100 %.
 fn led(drawn: &Drawing, (name, input): (&str, bool), at: Pos2, rules: Rules) -> Wiring {
-    let from = index_of(drawn, name, input);
+    let from = port_named(drawn, name, input);
     let mut wiring = Wiring::new(drawn, from, wiring::centre(&drawn.ports[from]), State::Dragging).expect("a wire");
     wiring.lead(drawn, at, 1.0, &|_| true);
     wiring.end_on_the_square(drawn, rules);
@@ -77,7 +75,7 @@ fn what_shows_is_what_the_drop_writes() {
         assert_eq!((end.y - origin, there.y - origin_after), (152.0, 152.0), "{made}");
 
         let (ctx, mut canvas) = canvas_of(&drawn);
-        let intents = drag_with(&ctx, &mut canvas, (wiring::centre(&drawn.ports[index_of(&drawn, name, input)]), at), 1.0, &Shown::default());
+        let intents = drag_with(&ctx, &mut canvas, (wiring::centre(&drawn.ports[port_named(&drawn, name, input)]), at), 1.0, &Shown::default());
         let expected = Intent::MakeTerminal {
             terminal: made.to_owned(),
             ty: "f64".to_owned(),
@@ -128,7 +126,7 @@ fn the_edge_answers_on_its_side_past_the_terminals() {
         let wiring = of(("y.b", true), (left, y));
         assert_eq!((making(&wiring), wiring.over.is_none()), (takes, takes), "{y}");
     }
-    let taken = Wiring::taking(&drawn, index_of(&drawn, "y.a", true), Pos2::new(right, origin + 149.0));
+    let taken = Wiring::taking(&drawn, port_named(&drawn, "y.a", true), Pos2::new(right, origin + 149.0));
     let mut taken = taken.expect("the end of the wire of `gain`");
     taken.lead(&drawn, Pos2::new(right, origin + 149.0), 1.0, &|_| true);
     assert!(!making(&taken));
@@ -146,7 +144,7 @@ fn between_two_edges_the_nearer_one_answers() {
     let y = origin + 300.0;
     for (from, edge, wall) in [(("w.x", true), left, near), (("w", false), right, far)] {
         for (share, of_the_function) in [(0.1, true), (0.4, true), (0.6, false), (0.9, false)] {
-            let index = index_of(&drawn, from.0, from.1);
+            let index = port_named(&drawn, from.0, from.1);
             let mut wiring = Wiring::new(&drawn, index, wiring::centre(&drawn.ports[index]), State::Dragging).expect("a wire");
             // 6 points at 3 % are 200 units.
             wiring.lead(&drawn, Pos2::new(edge + (wall - edge) * share, y), 0.03, &|_| true);
@@ -161,13 +159,13 @@ fn between_two_edges_the_nearer_one_answers() {
 /// What makes no terminal there: an `after:`, a value that a structure gives its body, a terminal of the function.
 #[test]
 fn the_other_terminals_make_nothing() {
-    let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64]) -> (y: f64) {\n    y = for v in xs {\n        w = core.neg(v)\n        last w\n    }\n}\n";
+    let text =
+        "labcraft 1\n\nuse core\n\nfn main(xs: [f64]) -> (y: f64) {\n    y = for v in xs {\n        w = core.neg(v)\n        last w\n    }\n}\n";
     let drawn = drawing(text, &ViewState::default());
     for (index, port) in drawn.ports.iter().enumerate() {
         let made = signature::made_by_wire(&drawn, index);
         let of_the_body = port.frame && !port.input;
         let expected = port.placed.is_some() && !port.name.is_empty() && !port.order && !of_the_body && port.never.is_empty();
         assert_eq!(made.is_some(), expected, "{}", port.name);
-        assert!(made.is_none_or(|made| made.input == port.input), "{}", port.name);
     }
 }

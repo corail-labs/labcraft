@@ -24,7 +24,7 @@ pub(crate) struct Inward {
 impl Inward {
     /// Why a drop there writes nothing for `input`, with the modifiers and the settings `rules`.
     pub fn refusal(&self, input: &Port, rules: Rules) -> Option<Refusal> {
-        let held = || (self.inlet.replaces && rules.replace_with_alt && !rules.alt).then(|| occupied(input));
+        let held = || rules.needs_alt(self.inlet.replaces).then(|| occupied(input));
         self.inlet.refusal.clone().or_else(held)
     }
 
