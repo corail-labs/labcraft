@@ -12,6 +12,7 @@ use labcraft_diagram::{Drawing, Holds, Port, Shape, style};
 
 use crate::ghost::{node_box, paint_call};
 use crate::paint::Painted;
+use crate::pixels::Scale;
 use crate::{Theme, fonts, wiring};
 
 /// The most times its size on the canvas that the block is drawn: two places of a side are then a row apart.
@@ -200,7 +201,7 @@ impl<'a> NamedCall<'a> {
     pub fn paint(&self, painter: &egui::Painter, theme: Theme, at: Pos2, marked: Option<(&str, bool)>, ground: Color32) {
         let corner = at + self.corner;
         style::scope(&self.drawing.style, || {
-            let wires = Painted::of(painter.ctx(), self.drawing, &self.wires, theme, self.zoom);
+            let wires = Painted::of(painter.ctx(), self.drawing, &self.wires, theme, &Scale::plain(self.zoom));
             wires.paint(painter, corner - self.block.min.to_vec2() * self.zoom, 1.0, self.zoom, true);
         });
         paint_call(painter, painter.ctx(), theme, self.zoom, corner, self.drawing);

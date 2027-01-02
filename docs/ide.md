@@ -331,7 +331,8 @@ keys of [commands.md](commands.md) 9.7 on one page, by group, with a **rail** of
 one that the search leaves without a key is greyed. In a narrow window the rail is a strip above the page, and in a
 narrower one each control goes under its title and help. Every key has the same **row**: its title with its line of help
 under it, in a block of one width, then its control (a checkbox; a segmented control for a choice of up to three names,
-on several lines when they do not fit on one; a combo box for more); `Library colors` and the policies list theirs under the row. A key that the store shown holds has
+on several lines when they do not fit on one; a combo box for more); `Library colors` and the policies list theirs under the row. The keys that few people change
+come last in their group, under a heading `Advanced`: in `Appearance`, `Whole pixels`. A key that the store shown holds has
 a **marker**, a bar in the accent colour on the left of its row, and `Reset` beside its control, which takes it out of
 that store; a key at its default shows neither. The bar says on hover where the value comes from, `User` or `Project`,
 and in `User` that the project hides it. Beside its control, in `User` a key that the project holds says the project’s

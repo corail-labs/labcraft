@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use egui::{Pos2, Rect, Vec2};
 use labcraft_diagram::{Detail, Drawing, ElementPlace, TabKind, style};
 
+use crate::pixels::Scale;
 use crate::select::{Hit, Index};
 use crate::{Canvas, Frame, Theme, arrays, fields, lifting, open, paths, select, signature, wiring};
 
@@ -232,12 +233,19 @@ impl Lines {
 }
 
 /// Paints a wire lit, a line in `select.stroke` along it: a selection is a halo, wider and pale, so that both show at once.
-pub(crate) fn paint_wire(painter: &egui::Painter, lines: &[Vec<(i64, i64)>], theme: Theme, zoom: f32, to_screen: &dyn Fn(Vec2) -> Pos2) {
+pub(crate) fn paint_wire(
+    painter: &egui::Painter,
+    lines: &[Vec<(i64, i64)>],
+    theme: Theme,
+    zoom: f32,
+    to_screen: &dyn Fn(Vec2) -> Pos2,
+    scale: &Scale,
+) {
     let stroke = egui::Stroke::new((WIRE * zoom).max(LEAST_LINE), theme.color("select.stroke"));
     // A value may have a thousand readers, most of them out of view.
     let seen = painter.clip_rect().expand(stroke.width);
     for line in lines {
-        let points: Vec<Pos2> = line.iter().map(|&point| to_screen(wiring::unit(point).to_vec2())).collect();
+        let points: Vec<Pos2> = line.iter().map(|&point| to_screen(wiring::unit(scale.on_its_wire(point)).to_vec2())).collect();
         if Rect::from_points(&points).intersects(seen) {
             painter.add(egui::Shape::line(points, stroke));
         }

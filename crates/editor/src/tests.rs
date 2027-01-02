@@ -33,6 +33,7 @@ mod menus;
 mod named;
 mod open;
 mod output_stub;
+mod pixels;
 mod quick;
 mod reframing;
 mod scrolling;

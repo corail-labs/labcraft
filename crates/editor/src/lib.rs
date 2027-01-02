@@ -20,6 +20,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use egui::emath::GuiRounding as _;
 use egui::{Color32, PointerButton, Pos2, Rect, Response, Sense, Ui, Vec2};
 use kit_i18n::{Said, counts, says, tf, tl};
 use labcraft_diagram::style;
@@ -55,6 +56,7 @@ pub(crate) mod paint;
 mod parts;
 pub mod paths;
 mod pins;
+mod pixels;
 mod quick;
 pub(crate) mod rerouting;
 mod scroll;
@@ -90,6 +92,7 @@ pub use view::{GLIDE_SECONDS, MAX_ZOOM, MIN_ZOOM};
 use lit::Clicked;
 use moving::Moving;
 use paint::{Over, Painted, Painter};
+use pixels::{Ends, Scale};
 use rerouting::Rerouting;
 use select::{Found, Hit, Index};
 use sizing::{Grip, Resizing};
@@ -747,6 +750,11 @@ pub struct Canvas {
     index: Index,
     glide: Option<Glide>,
     reduced_motion: bool,
+    whole_pixels: bool,
+    /// What a drag carries, painted where it is and not on pixels: its terminals stay on the wires that follow them.
+    carried: Painter,
+    /// The ends of the lines of the drawing of this generation ([`Canvas::ends_of`]).
+    ends: Option<(u64, Arc<Ends>)>,
     /// The scroll bars (notation 2.6).
     bars: scroll::Bars,
     /// The view that a gesture scrolls at the edges (notation 2.6, "Scrolling at an edge").
@@ -898,6 +906,11 @@ pub(crate) fn wire_reach(zoom: f32) -> f32 {
 /// its grip shows. Its tabs, under the band, are not lit.
 fn band_height() -> f32 {
     style::frame_header() as f32 / 100.0
+}
+
+/// How wide the wire of a group is, in hundredths; none for another group.
+fn wire_width(drawing: &Drawing, group: usize) -> Option<i64> {
+    drawing.groups.get(group)?.shapes.iter().find_map(|shape| if let Shape::Wire { style, .. } = shape { Some(style.width) } else { None })
 }
 
 /// A `+` that adds something, in the editor only (notation 2.6, 2.7): outlined as a tab not shown, its mark muted.
@@ -1060,6 +1073,9 @@ impl Canvas {
             index: Index::default(),
             glide: None,
             reduced_motion: false,
+            whole_pixels: false,
+            ends: None,
+            carried: Painter::default(),
             bars: scroll::Bars::default(),
             edge_scroll: edge_scroll::EdgeScroll::default(),
             arrays: arrays::Arrays::default(),
@@ -1281,6 +1297,23 @@ impl Canvas {
         if reduced {
             self.glide = None;
         }
+    }
+
+    /// The wires and the outlines on the whole pixels of the screen, once the zoom has settled, or where the drawing puts them
+    /// (`appearance.whole_pixels`).
+    pub fn set_whole_pixels(&mut self, on: bool) {
+        self.whole_pixels = on;
+    }
+
+    fn on_pixels(&self, now: f64) -> bool {
+        self.whole_pixels && self.viewport.settles_in(now).is_none()
+    }
+
+    /// The ends of the lines that its terminals stand on, found once for a drawing.
+    fn ends_of(&mut self, drawing: &Drawing) -> Arc<Ends> {
+        let generation = self.generation;
+        self.ends = self.ends.take().filter(|(of, _)| *of == generation);
+        self.ends.get_or_insert_with(|| (generation, Arc::new(Ends::of(drawing)))).1.clone()
     }
 
     /// The zoom, 1 for 100 %, and the point of the drawing at the top-left corner of the canvas, in units.
@@ -1653,7 +1686,13 @@ impl Canvas {
             branch.map(|(wire, _)| wire).or_else(|| self.click_takes(&frame, at, held.shift || held.command))
         });
         let lit = self.lit(&frame, held, taken.as_ref());
+        // Painted from a whole pixel once the zoom has settled; where the view is stays as it was scrolled.
+        let scrolled = self.viewport.origin;
+        if self.on_pixels(frame.now) {
+            self.viewport.origin = self.viewport.on_a_pixel(rect, frame.ctx.pixels_per_point());
+        }
         let response = self.paint(ui, response, &frame, theme, &input, lit.as_ref());
+        self.viewport.origin = scrolled;
         self.paint_bars(ui, &frame, shown);
         self.show_hint(&frame, shown, held, taken.as_ref());
         self.describe(ui, &response, &frame);
@@ -2015,7 +2054,7 @@ impl Canvas {
                     (found.caption.as_str(), found.arm, is_shown, found.channel, self.discs.arm_is_at_fault(found.arm))
                 })
                 .collect();
-            let disc = Painted::of(ctx, drawing, &labcraft_diagram::Disc::shapes((0, 0)), frame.theme, 1.0);
+            let disc = Painted::of(ctx, drawing, &labcraft_diagram::Disc::shapes((0, 0)), frame.theme, &Scale::plain(1.0));
             let mut chosen = None;
             let area = egui::Area::new(egui::Id::unique("labcraft-arms-list")).order(egui::Order::Foreground).fixed_pos(corner).show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
@@ -3736,11 +3775,28 @@ impl Canvas {
         }
         let step = self.viewport.step(frame.now);
         let coarse = zoom < style::factor(style::coarse_zoom());
-        let key = paint::Key { generation: self.generation, theme, step: step.to_bits(), pixels: ctx.pixels_per_point().to_bits(), coarse };
+        let whole = self.on_pixels(frame.now);
+        let pixels = ctx.pixels_per_point();
+        let scale = if whole { Scale::on_pixels(step, pixels, self.ends_of(drawing)) } else { Scale::plain(step) };
+        let key = paint::Key { generation: self.generation, theme, step: step.to_bits(), pixels: pixels.to_bits(), whole, coarse };
         self.painter.begin(ctx, key);
-        let put = |painted: &Painted, offset: Vec2| painted.paint(&painter, to_screen(offset), zoom / step, zoom, texts);
+        // What a drag carries is painted as with whole pixels off, with the wires that it draws again: each rounded by itself, a
+        // terminal would come a pixel apart from its wire.
+        let plain = Scale::plain(step);
+        let carries = |offset: Vec2| whole && frame.moving && offset != Vec2::ZERO;
+        if whole && frame.moving {
+            self.carried.begin(ctx, paint::Key { whole: false, ..key });
+        } else {
+            self.carried = Painter::default();
+        }
+        // What glides goes by whole pixels too, and the lines of an array scrolled by `up`.
+        let scrolled = |offset: Vec2, up: f32| {
+            let by = offset - Vec2::new(0.0, up);
+            if whole && !carries(offset) { to_screen(Vec2::ZERO) + (by * zoom).round_to_pixels(pixels) } else { to_screen(by) }
+        };
+        let put = |painted: &Painted, offset: Vec2| painted.paint(&painter, scrolled(offset, 0.0), zoom / step, zoom, texts);
         // The title of the function, then each group in the order of drawing, then the tabs, then the marks.
-        if let Some(painted) = self.painter.loose(ctx, drawing, theme, step) {
+        if let Some(painted) = self.painter.loose(ctx, drawing, theme, &scale) {
             put(&painted, Vec2::ZERO);
         }
         // An open wire taken up hides while it is drawn (decision of the owner, 2026-12-17).
@@ -3752,8 +3808,9 @@ impl Canvas {
             }
             // What a square that slides draws otherwise (architecture 12.4).
             if let Some(square) = self.sliding.as_mut().and_then(|sliding| sliding.square.as_mut())
-                && let Some(painted) =
-                    square.painted(edge::Part::Group(index), key, |shapes| Painted::of_group(ctx, drawing, (group, shapes), coarse, theme, step))
+                && let Some(painted) = square.painted(edge::Part::Group(index), key, &scale, |shapes, scale| {
+                    Painted::of_group(ctx, drawing, (group, shapes), coarse, theme, scale)
+                })
             {
                 put(painted, Vec2::ZERO);
                 continue;
@@ -3769,7 +3826,7 @@ impl Canvas {
                 if let Some(shapes) = moving.rerouted(index) {
                     let painted = match moving.painted.get(&index) {
                         Some(painted) => painted.clone(),
-                        None => Arc::new(Painted::of(ctx, drawing, shapes, theme, step)),
+                        None => Arc::new(Painted::of(ctx, drawing, shapes, theme, &plain)),
                     };
                     moving.painted.insert(index, painted.clone());
                     put(&painted, Vec2::ZERO);
@@ -3788,13 +3845,14 @@ impl Canvas {
                 painter.add(paint::coarse_rect(Rect::from_min_size(corner, size), placed.coarse, theme, zoom));
                 continue;
             }
-            if let Some(painted) = self.painter.group(ctx, drawing, index, theme, step) {
+            let (cache, scale) = if carries(offset) { (&mut self.carried, &plain) } else { (&mut self.painter, &scale) };
+            if let Some(painted) = cache.group(ctx, drawing, index, theme, scale) {
                 put(&painted, offset);
             }
             // The wire that a click would take, over it and under the names and the nodes drawn after it (notation 2.5).
             if let Some((group, branch)) = lit.and_then(Clicked::wire).filter(|(group, _)| *group == index) {
                 let lines = lit::Lines::kept(&mut self.lit_lines, drawing, self.generation, group, branch);
-                lit::paint_wire(&painter, lines, theme, zoom, &to_screen);
+                lit::paint_wire(&painter, lines, theme, zoom, &to_screen, &scale.along(wire_width(drawing, group)));
             }
             // The lines of an enlarged array that scrolls, cut to its box, and its scroll bar (notation 2.7, "Size").
             if let Some((node_index, node)) = group.placed.zip(placed).filter(|_| group.is_node())
@@ -3806,9 +3864,9 @@ impl Canvas {
                     Rect::from_min_max(to_screen(area.min.to_vec2()), to_screen(area.max.to_vec2()))
                 };
                 let clipped = painter.with_clip_rect(screen(scroll.area).intersect(painter.clip_rect()));
-                let corner = to_screen(offset - Vec2::new(0.0, up as f32 / 100.0));
+                let corner = scrolled(offset, up as f32 / 100.0);
                 for line in scroll.shown(up) {
-                    if let Some(painted) = self.painter.row(ctx, drawing, node_index, line, theme, step) {
+                    if let Some(painted) = cache.row(ctx, drawing, node_index, line, theme, scale) {
                         painted.paint(&clipped, corner, zoom / step, zoom, texts);
                     }
                 }
@@ -3860,7 +3918,8 @@ impl Canvas {
                 continue;
             }
             let is_shown = frame.arms.get(found.arm).copied().unwrap_or(false);
-            if let Some(painted) = self.painter.tab(ctx, drawing, index, is_shown, theme, step) {
+            let (cache, scale) = if carries(offset) { (&mut self.carried, &plain) } else { (&mut self.painter, &scale) };
+            if let Some(painted) = cache.tab(ctx, drawing, index, is_shown, theme, scale) {
                 put(&painted, offset);
             }
         }
@@ -3890,7 +3949,7 @@ impl Canvas {
                 if visible(layer.within)
                     && !replaced.contains(&index)
                     && under.get(index).is_some_and(|area| area.intersects(seen))
-                    && let Some(painted) = self.painter.over(ctx, drawing, overlay, Over::Under(index), theme, step)
+                    && let Some(painted) = self.painter.over(ctx, drawing, overlay, Over::Under(index), theme, &scale)
                 {
                     put(&painted, Vec2::ZERO);
                 }
@@ -3922,13 +3981,14 @@ impl Canvas {
                     // A wire just clicked is lit before the host answers: along what was asked.
                     let found = self.asked_found.as_ref().filter(|asked| asked.groups.contains(&group)).unwrap_or(&self.found);
                     let halo = || labcraft_diagram::selected_wire(drawing, group, found.branches.get(&group));
-                    let painted = self.painter.made(ctx, drawing, Over::SelectedWire(group), theme, step, halo);
+                    let scale = scale.along(wire_width(drawing, group));
+                    let painted = self.painter.made(ctx, drawing, Over::SelectedWire(group), theme, &scale, halo);
                     put(&painted, Vec2::ZERO);
                 }
             }
             for &placed in &selected_nodes {
                 let painted =
-                    self.painter.made(ctx, drawing, Over::SelectedNode(placed), theme, step, || labcraft_diagram::selected_node(drawing, placed));
+                    self.painter.made(ctx, drawing, Over::SelectedNode(placed), theme, &scale, || labcraft_diagram::selected_node(drawing, placed));
                 put(&painted, Vec2::ZERO);
             }
             let ring = egui::Stroke::new((style::mark_width() as f32 / 100.0 * zoom).max(1.0), theme.color("select.stroke"));
@@ -3960,26 +4020,28 @@ impl Canvas {
                 }
                 // What it draws again of a square that slides, or of its wires, is elsewhere meanwhile.
                 if let Some(square) = self.sliding.as_mut().and_then(|sliding| sliding.square.as_mut())
-                    && let Some(painted) = square.painted(edge::Part::Mark(index), key, |shapes| Painted::of(ctx, drawing, shapes, theme, step))
+                    && let Some(painted) =
+                        square.painted(edge::Part::Mark(index), key, &scale, |shapes, scale| Painted::of(ctx, drawing, shapes, theme, scale))
                 {
                     put(painted, Vec2::ZERO);
                     continue;
                 }
-                if let Some(painted) = self.painter.mark(ctx, drawing, index, theme, step) {
+                if let Some(painted) = self.painter.mark(ctx, drawing, index, theme, &scale) {
                     put(&painted, Vec2::ZERO);
                 }
             }
             let disc_step = discs::scale(step);
             for disc in self.discs.discs.iter().filter(|disc| drawing.disc_shown(&frame.arms, disc)) {
                 let (at, scale) = discs::placed(to_screen(Vec2::new(disc.x as f32, disc.y as f32) / 100.0), zoom);
-                self.painter.disc(ctx, drawing, theme, disc_step).paint(&painter, at, scale / disc_step, scale, false);
+                self.painter.disc(ctx, drawing, theme, &Scale::plain(disc_step)).paint(&painter, at, scale / disc_step, scale, false);
             }
         } else if frame.moving {
             // The nodes selected go with the move.
             for &placed in &selected_nodes {
-                let painted =
-                    self.painter.made(ctx, drawing, Over::SelectedNode(placed), theme, step, || labcraft_diagram::selected_node(drawing, placed));
-                put(&painted, frame.offset_of(Some(placed)));
+                let offset = frame.offset_of(Some(placed));
+                let (cache, scale) = if carries(offset) { (&mut self.carried, &plain) } else { (&mut self.painter, &scale) };
+                let painted = cache.made(ctx, drawing, Over::SelectedNode(placed), theme, scale, || labcraft_diagram::selected_node(drawing, placed));
+                put(&painted, offset);
             }
         }
         // `zoom.values` may be set below `zoom.coarse`, under which no value shows (notation 7).
@@ -3988,7 +4050,7 @@ impl Canvas {
         let mut hidden = std::collections::BTreeSet::new();
         if let Some(Values { overlay, banner, bubbles, selectors, .. }) = shown_values {
             if banner.intersects(seen)
-                && let Some(painted) = self.painter.over(ctx, drawing, overlay, Over::Banner, theme, step)
+                && let Some(painted) = self.painter.over(ctx, drawing, overlay, Over::Banner, theme, &scale)
             {
                 put(&painted, Vec2::ZERO);
             }
@@ -3996,7 +4058,7 @@ impl Canvas {
                 if !coarse
                     && visible(selector.layer.within)
                     && selectors.get(index).is_some_and(|area| area.intersects(seen))
-                    && let Some(painted) = self.painter.over(ctx, drawing, overlay, Over::Selector(index), theme, step)
+                    && let Some(painted) = self.painter.over(ctx, drawing, overlay, Over::Selector(index), theme, &scale)
                 {
                     put(&painted, Vec2::ZERO);
                 }
@@ -4030,7 +4092,7 @@ impl Canvas {
                     && visible(bubble.layer.within)
                     && !hidden.contains(&index)
                     && bubbles.get(index).is_some_and(|area| area.intersects(seen))
-                    && let Some(painted) = self.painter.over(ctx, drawing, overlay, Over::Bubble(index), theme, step)
+                    && let Some(painted) = self.painter.over(ctx, drawing, overlay, Over::Bubble(index), theme, &scale)
                 {
                     put(&painted, Vec2::ZERO);
                 }
@@ -4038,7 +4100,7 @@ impl Canvas {
             // The values at the inputs, over everything (notation 6.1).
             for placed in nodes {
                 let painted =
-                    self.painter.made(ctx, drawing, Over::Inputs(placed), theme, step, || labcraft_diagram::inputs_of(drawing, overlay, placed));
+                    self.painter.made(ctx, drawing, Over::Inputs(placed), theme, &scale, || labcraft_diagram::inputs_of(drawing, overlay, placed));
                 put(&painted, Vec2::ZERO);
             }
         }
@@ -4057,7 +4119,7 @@ impl Canvas {
         if frame.offsets.is_none() {
             self.paint_grips(&painter, frame, &selected_nodes, theme, &to_screen);
         }
-        self.paint_framing(&painter, frame, theme, step, &to_screen);
+        self.paint_framing(&painter, frame, theme, &scale, &to_screen);
         let rules = self.rules_with(ctx.input(|input| input.modifiers.alt));
         if let Some(wiring) = self.wiring.as_mut() {
             wiring.end_on_the_square(drawing, rules);
@@ -4292,7 +4354,7 @@ impl Canvas {
         let hundredths = |value: f32| (value * 100.0).round() as i64;
         let holes: Vec<Shape> =
             growing.holes(drawing).into_iter().flat_map(|at| labcraft_diagram::hole_to_come(hundredths(at.x), hundredths(at.y))).collect();
-        Painted::of(&frame.ctx, drawing, &holes, theme, zoom).paint(painter, to_screen(Vec2::ZERO), 1.0, zoom, true);
+        Painted::of(&frame.ctx, drawing, &holes, theme, &Scale::plain(zoom)).paint(painter, to_screen(Vec2::ZERO), 1.0, zoom, true);
         for &port in growing.removed() {
             if let Some(found) = drawing.ports.get(port) {
                 dashed(to_screen(wiring::centre(found).to_vec2()), 6.0 * zoom, invalid);

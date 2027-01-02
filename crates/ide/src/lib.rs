@@ -1461,6 +1461,7 @@ impl Ide {
         }
         for drawn in self.drawn.values_mut() {
             drawn.canvas.set_reduced_motion(settings.reduced_motion);
+            drawn.canvas.set_whole_pixels(settings.whole_pixels);
             drawn.canvas.set_values_shown(settings.values_shown);
         }
         let speaks_another = settings.language != self.settings.language;
@@ -3732,12 +3733,14 @@ impl Ide {
     /// The drawing and the values of the function of each window, to its canvas.
     fn take_drawing(&mut self, view: &Published) {
         let reduced = self.settings.reduced_motion;
+        let whole_pixels = self.settings.whole_pixels;
         let values_shown = self.settings.values_shown;
         for shown in view.windows() {
             let Some(function) = &shown.function else { continue };
             if !self.drawn.contains_key(function) {
                 let mut canvas = Canvas::new();
                 canvas.set_reduced_motion(reduced);
+                canvas.set_whole_pixels(whole_pixels);
                 canvas.set_values_shown(values_shown);
                 let drawn = Drawn {
                     canvas,
@@ -9264,6 +9267,7 @@ impl Content<'_> {
             ui.label(RichText::new(kit_i18n::text(why)).weak());
         }
         let pane = self.ide.blocks.entry(function.to_owned()).or_default();
+        pane.set_whole_pixels(self.ide.settings.whole_pixels);
         for asked in pane.show(ui, &drawing, theme, &diagnostics) {
             match (asked, library) {
                 (block::Asked::Command(..), Some(why)) => self.ide.say(Said::kept_english(why)),

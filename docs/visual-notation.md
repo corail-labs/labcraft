@@ -1494,6 +1494,14 @@ The web viewer opens on the whole.
 | 40 to 75% | no terminal names or units, and a wire that leaves a terminal of a frame shows up to it (5); the names of the wires stay; the values of a run (6.1) down to 50 % (`zoom.values`, section 10), only on hover below |
 | < 40% | shapes, wires, structure titles and the marks of their families (5), the squares on their edges without their terminals and signs (5); nodes as plain rectangles, a compact block in the colours of its body and its outline (3.2, spec 11.2), another node in `node.fill` and `node.stroke`; no values |
 
+**On whole pixels.** A line that falls between two pixels of the screen is spread over both, and looks soft. Once the zoom
+has settled, the window draws the wires, the terminals, the junctions and the outlines of the nodes and the structures on whole
+pixels, each less than a pixel from its place: a line on the middle of a pixel, or between two when it is an even number of
+pixels wide. Its width does not change. What touches stays joined: a wire, its terminal and the edge that it reaches;
+so what a drag carries goes on whole pixels at the drop. Only the
+window does so: the drawing, the image exported and what a click finds do not change. `appearance.whole_pixels`
+([commands.md](commands.md) 9.7), on by default, turns it off.
+
 ## 8. Theme tokens
 
 `canvas.fill`, `canvas.grid`, `node.fill`, `node.stroke`, `node.title`, `node.active`,

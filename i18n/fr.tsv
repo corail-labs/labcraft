@@ -153,6 +153,7 @@
 	Added to the front panel: control `{name}: {kind}`	Ajouté au panneau : contrôle `{name}: {kind}`
 	Added to the front panel: indicator `{name}: {kind}`	Ajouté au panneau : indicateur `{name}: {kind}`
 	Adds a node: type a few letters of its name.	Ajoute un node : taper quelques lettres de son nom.
+	Advanced	Avancé
 	Agent	Agent
 	Agents connected…	Agents connectés…
 	Alias…	Alias…
@@ -1388,6 +1389,7 @@
 	The window writes every change to the file at once	La fenêtre écrit aussitôt chaque changement dans le fichier
 	The windows of functions and types that are open	Les fenêtres de fonctions et de types ouvertes
 	The wire is written, and the check reports it.	Le wire est écrit, et la vérification le signale.
+	The wires and the outlines of the diagram on whole pixels, sharper on an ordinary screen. Off, exactly where the zoom puts them.	Les wires et les contours du diagramme sur des pixels entiers, plus nets sur un écran ordinaire. Sans cette option, exactement là où le zoom les met.
 	The zoom: click for a slider from 5 % to 400 %, and {fit}	Le zoom : cliquer pour un curseur de 5 % à 400 %, et {fit}
 	Theme	Thème
 	Then open the same folder in the client and here: its agent works on the folder it starts in, in the window that shows it.	Ouvrir ensuite le même dossier dans le client et ici : son agent travaille sur le dossier où il démarre, dans la fenêtre qui l’affiche.
@@ -1526,6 +1528,7 @@
 	Where the cursor is in the text	La position du curseur dans le texte
 	Where the project says a text: in a name, a constant or the documentation. Or every use of a function, a type or an element of a front panel: {key:ide.find_uses} lists those of the call selected, or of what the tab shows. Click a line to go to its node. {key:ide.find} finds a text in the function shown alone.	Les endroits du projet qui contiennent un texte : dans un nom, une constante ou la documentation. Ou chaque utilisation d’une fonction, d’un type ou d’un élément d’un panneau : {key:ide.find_uses} liste ceux de l’appel sélectionné, ou de ce que montre l’onglet. Cliquer sur une ligne pour aller à son node. {key:ide.find} cherche un texte dans la seule fonction affichée.
 	While every function has its window, a single click in Project on one that is open brings its window to the front; the keyboard stays in Project.	Quand chaque fonction a sa fenêtre, un simple clic dans Projet sur une fonction ouverte met sa fenêtre au premier plan ; le clavier reste dans Projet.
+	Whole pixels	Pixels entiers
 	Whole word	Mot entier
 	Windows is installing another program: wait for its end, then try again	Windows installe un autre programme : attendre la fin, puis réessayer
 	Wire	Tirer un wire

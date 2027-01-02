@@ -9,6 +9,7 @@ use labcraft_diagram::{Drawing, style};
 
 use crate::insertion::{Entry, Wanted};
 use crate::paint::Painted;
+use crate::pixels::Scale;
 use crate::quick::Dragged;
 use crate::{GHOST, Theme, wiring};
 
@@ -57,7 +58,7 @@ pub fn paint_call(painter: &egui::Painter, ctx: &egui::Context, theme: Theme, zo
     let origin = corner - area.min.to_vec2() * zoom;
     style::scope(&block.style, || {
         for group in &block.groups {
-            Painted::of(ctx, block, &group.shapes, theme, zoom).paint(painter, origin, 1.0, zoom, true);
+            Painted::of(ctx, block, &group.shapes, theme, &Scale::plain(zoom)).paint(painter, origin, 1.0, zoom, true);
         }
     });
 }
@@ -112,7 +113,7 @@ pub(crate) fn paint(
     paint_call(&faded, ctx, theme, zoom, corner, block);
     let radius = style::scope(&block.style, || {
         // The holes, whole: what the drop leaves to do.
-        Painted::of(ctx, block, holes, theme, zoom).paint(painter, origin, 1.0, zoom, true);
+        Painted::of(ctx, block, holes, theme, &Scale::plain(zoom)).paint(painter, origin, 1.0, zoom, true);
         ring_radius(zoom)
     });
     dashed_box(Rect::from_min_max(origin + area.min.to_vec2() * zoom, origin + area.max.to_vec2() * zoom));

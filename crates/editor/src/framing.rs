@@ -12,6 +12,7 @@ use labcraft_diagram::{Drawing, Head, StructureKind, Surrounding};
 
 use crate::frames::in_frame_of;
 use crate::paint::{Over, Painted};
+use crate::pixels::Scale;
 use crate::signature::names_taken;
 use crate::sources::in_front;
 use crate::{Canvas, Frame, InFrame, Input, Intent, Theme, names_of, style, wiring};
@@ -356,7 +357,7 @@ impl Canvas {
 
     /// The cross with the mark of the structure before its first corner; then its frame, dashed in `select.stroke`, with its
     /// band and its tabs, and the nodes it takes, lit.
-    pub(crate) fn paint_framing(&mut self, painter: &egui::Painter, frame: &Frame, theme: Theme, step: f32, to_screen: &dyn Fn(Vec2) -> Pos2) {
+    pub(crate) fn paint_framing(&mut self, painter: &egui::Painter, frame: &Frame, theme: Theme, scale: &Scale, to_screen: &dyn Fn(Vec2) -> Pos2) {
         let Some(framing) = &mut self.framing else { return };
         let (ctx, drawing, zoom) = (&frame.ctx, &frame.drawing, self.viewport.zoom);
         if framing.draws() && frame.at.is_some() {
@@ -370,15 +371,15 @@ impl Canvas {
         framing.surrounding(drawing);
         let (Some((_, Some(seen))), Some(first)) = (&framing.seen, &framing.first) else { return };
         let shapes = labcraft_diagram::previewed(drawing, &framing.new.head, first.body, seen.area);
-        Painted::of(ctx, drawing, &shapes, theme, zoom).paint(painter, to_screen(Vec2::ZERO), 1.0, zoom, true);
+        Painted::of(ctx, drawing, &shapes, theme, &Scale::plain(zoom)).paint(painter, to_screen(Vec2::ZERO), 1.0, zoom, true);
         let select = theme.color("select.stroke");
         let (x, y, width, height) = seen.area;
         let area = Rect::from_min_max(to_screen(wiring::unit((x, y)).to_vec2()), to_screen(wiring::unit((x + width, y + height)).to_vec2()));
         let corners = [area.left_top(), area.right_top(), area.right_bottom(), area.left_bottom(), area.left_top()];
         painter.extend(egui::Shape::dashed_line(&corners, egui::Stroke::new(2.0, select), 6.0, 4.0));
         for &placed in &seen.nodes {
-            let lit = self.painter.made(ctx, drawing, Over::SelectedNode(placed), theme, step, || labcraft_diagram::selected_node(drawing, placed));
-            lit.paint(painter, to_screen(Vec2::ZERO), zoom / step, zoom, true);
+            let lit = self.painter.made(ctx, drawing, Over::SelectedNode(placed), theme, scale, || labcraft_diagram::selected_node(drawing, placed));
+            lit.paint(painter, to_screen(Vec2::ZERO), zoom / scale.step, zoom, true);
         }
     }
 }

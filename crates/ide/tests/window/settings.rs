@@ -65,14 +65,14 @@ fn the_search_has_the_keyboard_as_the_dialog_opens_and_after_enter() {
 }
 
 /// Tab stops once on each control: the seven groups of the rail, then the keys of commands.md 9.7 that `User` can change. That is
-/// 7 of `Appearance` and a colour for each library, 9 of `View`, 12 of `Editor`, 2 of `Run`, 1 of `AI` and 1 of `Updates`; then `Close`.
+/// 8 of `Appearance` and a colour for each library, 9 of `View`, 12 of `Editor`, 2 of `Run`, 1 of `AI` and 1 of `Updates`; then `Close`.
 #[test]
 fn tab_stops_once_on_each_control_from_the_search_to_close() {
     let mut harness = opened();
     let libraries =
         harness.query_all_by_role(Role::ColorWell).filter(|node| node.accesskit_node().label().is_some_and(|name| name.ends_with(": color"))).count();
     assert!(libraries > 0, "CONTROL: the project calls libraries");
-    assert_eq!(tab_to(&mut harness, Role::Button, "Close"), 7 + 7 + libraries + 9 + 12 + 2 + 1 + 1 + 1);
+    assert_eq!(tab_to(&mut harness, Role::Button, "Close"), 7 + 8 + libraries + 9 + 12 + 2 + 1 + 1 + 1);
 }
 
 /// What gets the keyboard is brought into view.

@@ -1546,6 +1546,7 @@ impl Canvas {
     pub fn show(&mut self, ui: &mut egui::Ui, theme: Theme, shown: &Shown) -> CanvasResponse;  // hover, a tab, an iteration
     pub fn set_values(&mut self, overlay: Option<Arc<Overlay>>, run: Option<(Arc<Trace>, Choice)>);
     pub fn set_reduced_motion(&mut self, reduced: bool);
+    pub fn set_whole_pixels(&mut self, on: bool);   // off until the host asks for it
     pub fn set_viewport(&mut self, zoom: f32, origin: Vec2); pub fn fit(&mut self); pub fn open(&mut self);
 }
 ```
@@ -1592,6 +1593,15 @@ shown, at three zooms, in `tests/harness`); 60 frames/s is measured by hand befo
   is reset. An icon is tessellated with its group, cut to its grid when painted: a text of an icon at twice the larger side of its grid
   at most, a path at `check::MAX_PATH_SEGMENTS` segments, a filled path closed for its fill and cut into
   triangles one ear at a time, as the SVG fills it, up to 512 points. The tabs are culled as the groups are.
+- **On whole pixels** (notation 7, `editor::pixels`): while the zoom is settled, a group is tessellated from its shapes moved to the
+  pixels of the screen, by one rule from the place and the width of a line; a terminal or a junction takes the rule of the wire that
+  ends there, in its arm (`Ends`, found once per drawing), and a curve follows the straight edges around it. The corner of an icon is a whole
+  number of pixels from that of its node, so that two calls of one function look the same. The meshes are in pixels from the corner of
+  the drawing, so the canvas paints them from a whole pixel, and a glide goes by whole ones; the viewport keeps what was scrolled. The nodes that a
+  drag carries and the wires that follow them are painted where they are, by a cache of their own, until the drop: each rounded by
+  itself, a terminal would come a pixel apart from its wire. A pan makes
+  no mesh again: the alignment is a part of the key of the cache, as the density of pixels is. While the zoom moves, and with
+  `appearance.whole_pixels` off, the shapes are where the drawing puts them. Nothing outside the painting reads the places moved.
 - **The glide** (2.1): when a new drawing comes, each node goes from its old place to its new one in about 150 ms,
   eased, found by its key; the new wires and the marks show at the end. The host asks for it when the file of the
   function shown changed, not for another function. No glide when `appearance.reduced_motion` is on; until the user sets it,

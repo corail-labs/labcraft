@@ -8,7 +8,7 @@ use kit_i18n::{en, tf, tl, tn};
 use kit_shell::dialog;
 use kit_shell::settings::{Answer, Control, Group, Row, Tab, View};
 use labcraft_engine::settings::{
-    AI_ENABLED, GROUPS, KEYS, Key, Kind, LIBRARY_COLORS, Leaf, Stores, find, forget_policy, forget_project, kept_policies, kept_projects,
+    ADVANCED, AI_ENABLED, GROUPS, KEYS, Key, Kind, LIBRARY_COLORS, Leaf, Stores, find, forget_policy, forget_project, kept_policies, kept_projects,
 };
 use serde_json::{Map, Value, json};
 
@@ -382,7 +382,13 @@ fn groups(stores: &Stores, project: bool, search: &str, functions: &[String]) ->
         .filter(|(group, _)| is_listed(group))
         .map(|(group, title)| {
             let keys = KEYS.iter().filter(|key| key.group() == *group && matches(key, search));
-            Group { title: kit_i18n::text(title).to_owned(), rows: keys.map(|key| row(key, stores, project, functions)).collect() }
+            let (advanced, others): (Vec<&Key>, Vec<&Key>) = keys.partition(|key| ADVANCED.contains(&key.id));
+            let first = others.len();
+            let mut rows: Vec<Row> = others.into_iter().chain(advanced).map(|key| row(key, stores, project, functions)).collect();
+            if let Some(row) = rows.get_mut(first) {
+                row.heading = Some(tl!("Advanced").to_owned());
+            }
+            Group { title: kit_i18n::text(title).to_owned(), rows }
         })
         .collect()
 }
@@ -424,6 +430,7 @@ fn row(key: &'static Key, stores: &Stores, project: bool, functions: &[String]) 
         (false, true) => tl!("From the user. The project hides it: its value is in force"),
     };
     Row {
+        heading: None,
         key: key.id,
         title: kit_i18n::text(key.title).to_owned(),
         help: kit_i18n::text(key.help).to_owned(),
@@ -710,6 +717,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The advanced keys of a group come last, under a heading over the first that the search keeps (ide.md 2).
+    #[test]
+    fn the_advanced_keys_of_a_group_come_last_under_their_heading() {
+        let headings = |search: &str| -> Vec<(&'static str, Option<String>)> {
+            let groups = groups(&Stores::default(), false, search, &[]);
+            groups.into_iter().next().unwrap().rows.into_iter().map(|row| (row.key, row.heading)).collect()
+        };
+        let whole = (labcraft_engine::settings::WHOLE_PIXELS, Some("Advanced".to_owned()));
+        let all = headings("");
+        assert_eq!(all.last(), Some(&whole));
+        assert_eq!(all.iter().filter(|(_, heading)| heading.is_some()).count(), 1);
+        assert_eq!(headings("whole pixels"), [whole]);
+        assert_eq!(headings("reduced motion"), [(labcraft_engine::settings::REDUCED_MOTION, None)]);
     }
 
     #[test]

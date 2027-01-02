@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use egui::emath::GuiRounding as _;
 use egui::{Pos2, Rect, Response, Vec2};
 use labcraft_diagram::{Drawing, style};
 
@@ -128,6 +129,12 @@ impl Viewport {
         self.zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
         self.origin = kept - anchor / self.zoom;
         self.changed = now;
+    }
+
+    /// The origin, less than a pixel away, that puts the corner of the drawing on a whole pixel of a screen of `pixels_per_point`.
+    pub fn on_a_pixel(&self, rect: Rect, pixels_per_point: f32) -> Vec2 {
+        let corner = rect.min.to_vec2() - self.origin * self.zoom;
+        (rect.min.to_vec2() - corner.round_to_pixels(pixels_per_point)) / self.zoom
     }
 
     /// How long until the zoom settles, when it has just changed.

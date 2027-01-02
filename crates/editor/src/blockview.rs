@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use egui::emath::GuiRounding as _;
 use egui::{Color32, PointerButton, Pos2, Rect, Sense, Ui, Vec2};
 use kit_i18n::Said;
 use labcraft_diagram::{Drawing, MAX_PLACES, OwnBlock, style};
@@ -11,6 +12,7 @@ use labcraft_diagram::{Drawing, MAX_PLACES, OwnBlock, style};
 use crate::Theme;
 use crate::blockdrag::{self, BlockDrag};
 use crate::paint::{Key, Painter};
+use crate::pixels::{Ends, Scale};
 
 /// The most that the block is enlarged (decision of the owner, 2026-11-20).
 pub const MAX_ENLARGED: f32 = 8.0;
@@ -66,6 +68,9 @@ pub struct BlockView {
     shown: Option<Arc<Drawing>>,
     generation: u64,
     painters: [Painter; 3],
+    whole_pixels: bool,
+    /// The lines of the block shown ([`Ends`]), once it is painted on pixels.
+    ends: Option<Arc<Ends>>,
 }
 
 /// Hundredths to units.
@@ -98,11 +103,17 @@ impl BlockView {
         BlockView::default()
     }
 
+    /// As the canvas paints it ([`crate::Canvas::set_whole_pixels`]).
+    pub fn set_whole_pixels(&mut self, on: bool) {
+        self.whole_pixels = on;
+    }
+
     /// The block of `drawing` ([`Drawing::block`]); the count of the drawing shown changes with the drawing.
     fn take<'d>(&mut self, drawing: &'d Arc<Drawing>) -> Option<&'d OwnBlock> {
         if !self.shown.as_ref().is_some_and(|shown| Arc::ptr_eq(shown, drawing)) {
             self.shown = Some(drawing.clone());
             self.generation += 1;
+            self.ends = None;
         }
         drawing.block.as_deref()
     }
@@ -118,11 +129,18 @@ impl BlockView {
             Picture::Real(Theme::Light) => 1,
             Picture::Real(Theme::Dark) => 2,
         };
+        let pixels = ctx.pixels_per_point();
+        let (corner, scale) = if self.whole_pixels {
+            let ends = self.ends.get_or_insert_with(|| Arc::new(Ends::of(drawing))).clone();
+            (corner.round_to_pixels(pixels), Scale::on_pixels(zoom, pixels, ends))
+        } else {
+            (corner, Scale::plain(zoom))
+        };
         let generation = self.generation;
         let Some(cache) = self.painters.get_mut(slot) else { return };
-        cache.begin(ctx, Key { generation, theme, step: zoom.to_bits(), pixels: ctx.pixels_per_point().to_bits(), coarse: false });
+        cache.begin(ctx, Key { generation, theme, step: zoom.to_bits(), pixels: pixels.to_bits(), whole: self.whole_pixels, coarse: false });
         for index in 0..drawing.groups.len() {
-            if let Some(painted) = cache.group(ctx, drawing, index, theme, zoom) {
+            if let Some(painted) = cache.group(ctx, drawing, index, theme, &scale) {
                 painted.paint(&painter, corner, 1.0, zoom, true);
             }
         }

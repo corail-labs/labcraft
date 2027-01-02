@@ -83,6 +83,7 @@ pub const BLOCK_FILL: &str = "appearance.block_fill";
 pub const LIBRARY_COLORS: &str = "appearance.library_colors";
 pub const COLOR_BY_TYPE: &str = "appearance.color_by_type";
 pub const CHANNEL_COLOR: &str = "appearance.channel_color";
+pub const WHOLE_PIXELS: &str = "appearance.whole_pixels";
 pub const STANDARD_EVERYWHERE: &str = "view.standard_everywhere";
 pub const VALUES_SHOWN: &str = "view.values_shown";
 pub const PREVIEW_TABS: &str = "view.preview_tabs";
@@ -119,6 +120,9 @@ pub const POLICIES: [&str; 3] = ["ask", "edits", "all"];
 /// The groups, in the order of the dialog, each with its title.
 pub const GROUPS: &[(&str, &str)] =
     &[("appearance", "Appearance"), ("view", "View"), ("editor", "Editor"), ("run", "Run"), ("panel", "Panel"), ("ai", "AI"), ("updates", "Updates")];
+
+/// The keys under the heading `Advanced` of their group in the dialog, after its others.
+pub const ADVANCED: &[&str] = &[WHOLE_PIXELS];
 
 const fn key(id: &'static str, title: &'static str, help: &'static str, kind: Kind, project: bool) -> Key {
     Key { id, title, help, kind, project }
@@ -158,6 +162,13 @@ pub const KEYS: &[Key] = &[
         false,
     ),
     key(CHANNEL_COLOR, "Channel color", "The colour of the wires of a queue or a notifier, in place of the theme's.", Kind::Colour, false),
+    key(
+        WHOLE_PIXELS,
+        "Whole pixels",
+        "The wires and the outlines of the diagram on whole pixels, sharper on an ordinary screen. Off, exactly where the zoom puts them.",
+        Kind::Bool(true),
+        false,
+    ),
     key(STANDARD_EVERYWHERE, "Standard view everywhere", "Every node in standard view, its terminals named.", Kind::Bool(false), false),
     key(VALUES_SHOWN, "Values on the wires", "The values of the last run on the wires.", Kind::Bool(true), false),
     key(
@@ -549,6 +560,7 @@ impl Stores {
             library_colors,
             by_type: on(COLOR_BY_TYPE),
             channel_color: find(CHANNEL_COLOR).and_then(|key| self.get(key).0.as_str().and_then(labcraft_graph::Rgb::parse)),
+            whole_pixels: on(WHOLE_PIXELS),
             standard_everywhere: on(STANDARD_EVERYWHERE),
             values_shown: on(VALUES_SHOWN),
             preview_tabs: on(PREVIEW_TABS),
@@ -633,6 +645,8 @@ pub struct Values {
     pub by_type: bool,
     /// `appearance.channel_color`, none for the theme's.
     pub channel_color: Option<labcraft_graph::Rgb>,
+    /// `appearance.whole_pixels`: the canvas paints on the whole pixels of the screen.
+    pub whole_pixels: bool,
     pub standard_everywhere: bool,
     pub values_shown: bool,
     pub preview_tabs: bool,

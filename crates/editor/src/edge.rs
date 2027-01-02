@@ -8,6 +8,7 @@
 //! slide in the same way by a drag, under the header and the tabs and above the bottom.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use egui::Pos2;
 use kit_i18n::{Said, says};
@@ -15,6 +16,7 @@ use labcraft_diagram::{Drawing, Port, Shape, beside_a_notch, preview_slide, righ
 
 use crate::moving::GRID;
 use crate::paint::{Key, Painted};
+use crate::pixels::{Ends, Scale};
 use crate::signature::{frame_height, frame_terminal};
 use crate::{entering, parts, wiring};
 
@@ -50,16 +52,23 @@ pub(crate) struct Slid {
     shapes: HashMap<Part, Vec<Shape>>,
     painted: HashMap<Part, Painted>,
     key: Option<Key>,
+    /// The ends of the lines of those shapes, over those of the drawing, which the terminals that slide stand on.
+    ends: Option<Arc<Ends>>,
 }
 
 impl Slid {
     /// What stands for `part` meanwhile, painted once by `paint` for one height and one `key`; none for what is drawn as it is.
-    pub fn painted(&mut self, part: Part, key: Key, paint: impl FnOnce(&[Shape]) -> Painted) -> Option<&Painted> {
+    pub fn painted(&mut self, part: Part, key: Key, scale: &Scale, paint: impl FnOnce(&[Shape], &Scale) -> Painted) -> Option<&Painted> {
         if self.key != Some(key) {
             (self.key, self.painted) = (Some(key), HashMap::new());
         }
         let shapes = self.shapes.get(&part)?;
-        Some(self.painted.entry(part).or_insert_with(|| paint(shapes)))
+        let ends = &mut self.ends;
+        let all = &self.shapes;
+        Some(self.painted.entry(part).or_insert_with(|| {
+            let over = |under| ends.get_or_insert_with(|| Arc::new(Ends::over(all.values().flatten(), under))).clone();
+            paint(shapes, &scale.with_ends(over))
+        }))
     }
 
     /// Whether other shapes stand for `part` meanwhile.
@@ -188,6 +197,7 @@ impl Sliding {
             let groups = groups.into_iter().map(|(index, shapes)| (Part::Group(index), shapes));
             square.shapes = groups.chain(marks.into_iter().map(|(index, shapes)| (Part::Mark(index), shapes))).collect();
             square.painted.clear();
+            square.ends = None;
         }
     }
 

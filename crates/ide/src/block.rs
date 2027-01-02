@@ -167,6 +167,11 @@ impl BlockPane {
         asked
     }
 
+    /// The block as the canvas paints it (`appearance.whole_pixels`).
+    pub fn set_whole_pixels(&mut self, on: bool) {
+        self.view.set_whole_pixels(on);
+    }
+
     /// The block enlarged, then at its real size in both themes, then its warnings.
     fn preview(
         &mut self,

@@ -83,6 +83,8 @@ pub enum Control {
 /// A setting.
 #[derive(Clone, Debug)]
 pub struct Row {
+    /// A heading over it, smaller than that of the group: of this row and of those after it.
+    pub heading: Option<String>,
     /// What names it in an [`Answer`] and to the host that draws its list.
     pub key: &'static str,
     pub title: String,
@@ -211,6 +213,12 @@ impl View {
                     if nth > 0 {
                         // Twice the room of two rows: a row is a title and its help, which must not read as two rows.
                         gap(ui, 2.0 * ROW);
+                    }
+                    if let Some(heading) = &row.heading {
+                        ui.horizontal(|ui| {
+                            ui.add_space(GUTTER);
+                            ui.label(RichText::new(heading).strong());
+                        });
                     }
                     show_row(ui, row, list, answers);
                 }
@@ -488,7 +496,17 @@ mod tests {
     }
 
     fn row(key: &'static str, control: Control) -> Row {
-        Row { key, title: key.to_owned(), help: format!("The help of {key}."), control, held: None, reset: false, note: None, locked: None }
+        Row {
+            heading: None,
+            key,
+            title: key.to_owned(),
+            help: format!("The help of {key}."),
+            control,
+            held: None,
+            reset: false,
+            note: None,
+            locked: None,
+        }
     }
 
     fn group(title: &str, keys: &[&'static str]) -> Group {

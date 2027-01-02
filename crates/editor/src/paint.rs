@@ -16,6 +16,7 @@ use labcraft_diagram::{
 
 use crate::Theme;
 use crate::fonts::family;
+use crate::pixels::Scale;
 
 /// What a cache is good for: one drawing, one theme, one step of zoom, one density of pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,6 +25,8 @@ pub struct Key {
     pub theme: Theme,
     pub step: u32,
     pub pixels: u32,
+    /// Whether the shapes are on whole pixels ([`crate::pixels`]).
+    pub whole: bool,
     /// Whether the zoom is under `zoom.coarse`, where the groups leave their fine shapes out (notation 7).
     pub coarse: bool,
 }
@@ -110,41 +113,41 @@ impl Painter {
         self.stamp = Some(stamp);
     }
 
-    pub fn loose(&mut self, ctx: &egui::Context, drawing: &Drawing, theme: Theme, step: f32) -> Option<Arc<Painted>> {
+    pub fn loose(&mut self, ctx: &egui::Context, drawing: &Drawing, theme: Theme, scale: &Scale) -> Option<Arc<Painted>> {
         if self.loose.is_none() {
-            self.loose = Some(Arc::new(Painted::of(ctx, drawing, &drawing.loose, theme, step)));
+            self.loose = Some(Arc::new(Painted::of(ctx, drawing, &drawing.loose, theme, scale)));
         }
         self.loose.clone()
     }
 
-    pub fn group(&mut self, ctx: &egui::Context, drawing: &Drawing, index: usize, theme: Theme, step: f32) -> Option<Arc<Painted>> {
+    pub fn group(&mut self, ctx: &egui::Context, drawing: &Drawing, index: usize, theme: Theme, scale: &Scale) -> Option<Arc<Painted>> {
         let group = drawing.groups.get(index)?;
         let coarse = self.key.is_some_and(|key| key.coarse);
-        let painted = || Painted::of_group(ctx, drawing, (group, &group.shapes), coarse, theme, step);
+        let painted = || Painted::of_group(ctx, drawing, (group, &group.shapes), coarse, theme, scale);
         Some(self.groups.entry(index).or_insert_with(|| Arc::new(painted())).clone())
     }
 
-    pub fn tab(&mut self, ctx: &egui::Context, drawing: &Drawing, index: usize, shown: bool, theme: Theme, step: f32) -> Option<Arc<Painted>> {
+    pub fn tab(&mut self, ctx: &egui::Context, drawing: &Drawing, index: usize, shown: bool, theme: Theme, scale: &Scale) -> Option<Arc<Painted>> {
         let tab = drawing.tabs.get(index)?;
         let shapes = if shown { &tab.shown } else { &tab.other };
-        Some(self.tabs.entry((index, shown)).or_insert_with(|| Arc::new(Painted::of(ctx, drawing, shapes, theme, step))).clone())
+        Some(self.tabs.entry((index, shown)).or_insert_with(|| Arc::new(Painted::of(ctx, drawing, shapes, theme, scale))).clone())
     }
 
     /// Line `line` of the enlarged array `placed` that scrolls (notation 2.7, "Size"), made when first shown.
-    pub fn row(&mut self, ctx: &egui::Context, drawing: &Drawing, placed: usize, line: usize, theme: Theme, step: f32) -> Option<Arc<Painted>> {
+    pub fn row(&mut self, ctx: &egui::Context, drawing: &Drawing, placed: usize, line: usize, theme: Theme, scale: &Scale) -> Option<Arc<Painted>> {
         let shapes = drawing.placed.get(placed)?.array.as_ref()?.scroll.as_ref()?.rows.get(line)?;
-        Some(self.rows.entry((placed, line)).or_insert_with(|| Arc::new(Painted::of(ctx, drawing, shapes, theme, step))).clone())
+        Some(self.rows.entry((placed, line)).or_insert_with(|| Arc::new(Painted::of(ctx, drawing, shapes, theme, scale))).clone())
     }
 
-    pub fn mark(&mut self, ctx: &egui::Context, drawing: &Drawing, index: usize, theme: Theme, step: f32) -> Option<Arc<Painted>> {
+    pub fn mark(&mut self, ctx: &egui::Context, drawing: &Drawing, index: usize, theme: Theme, scale: &Scale) -> Option<Arc<Painted>> {
         let mark = drawing.marks.get(index)?;
-        Some(self.marks.entry(index).or_insert_with(|| Arc::new(Painted::of(ctx, drawing, &mark.shapes, theme, step))).clone())
+        Some(self.marks.entry(index).or_insert_with(|| Arc::new(Painted::of(ctx, drawing, &mark.shapes, theme, &scale.in_arm(mark.within)))).clone())
     }
 
     /// The disc of an error, around the origin.
-    pub fn disc(&mut self, ctx: &egui::Context, drawing: &Drawing, theme: Theme, step: f32) -> Arc<Painted> {
+    pub fn disc(&mut self, ctx: &egui::Context, drawing: &Drawing, theme: Theme, scale: &Scale) -> Arc<Painted> {
         let shapes = || labcraft_diagram::Disc::shapes((0, 0));
-        self.disc.get_or_insert_with(|| Arc::new(Painted::of(ctx, drawing, &shapes(), theme, step))).clone()
+        self.disc.get_or_insert_with(|| Arc::new(Painted::of(ctx, drawing, &shapes(), theme, scale))).clone()
     }
 
     /// The values of a run changed, an iteration moved: only what is painted of them goes, not the drawing.
@@ -164,7 +167,15 @@ impl Painter {
     }
 
     /// A part of the values of a run, its shapes those of `overlay`.
-    pub fn over(&mut self, ctx: &egui::Context, drawing: &Drawing, overlay: &Overlay, over: Over, theme: Theme, step: f32) -> Option<Arc<Painted>> {
+    pub fn over(
+        &mut self,
+        ctx: &egui::Context,
+        drawing: &Drawing,
+        overlay: &Overlay,
+        over: Over,
+        theme: Theme,
+        scale: &Scale,
+    ) -> Option<Arc<Painted>> {
         let shapes = match over {
             Over::Under(index) => &overlay.under.get(index)?.shapes,
             Over::Banner => &overlay.banner,
@@ -172,7 +183,7 @@ impl Painter {
             Over::Selector(index) => &overlay.selectors.get(index)?.layer.shapes,
             Over::Inputs(_) | Over::SelectedNode(_) | Over::SelectedWire(_) => return None,
         };
-        Some(self.values.entry(over).or_insert_with(|| Arc::new(Painted::of(ctx, drawing, shapes, theme, step))).clone())
+        Some(self.values.entry(over).or_insert_with(|| Arc::new(Painted::of(ctx, drawing, shapes, theme, scale))).clone())
     }
 
     /// A part over the drawing whose shapes are made when it is first painted: the values at the inputs of a node, the
@@ -183,10 +194,10 @@ impl Painter {
         drawing: &Drawing,
         over: Over,
         theme: Theme,
-        step: f32,
+        scale: &Scale,
         make: impl FnOnce() -> Vec<Shape>,
     ) -> Arc<Painted> {
-        self.values.entry(over).or_insert_with(|| Arc::new(Painted::of(ctx, drawing, &make(), theme, step))).clone()
+        self.values.entry(over).or_insert_with(|| Arc::new(Painted::of(ctx, drawing, &make(), theme, scale))).clone()
     }
 }
 
@@ -222,24 +233,31 @@ impl Painted {
         (group, shapes): (&Group, &[Shape]),
         coarse: bool,
         theme: Theme,
-        step: f32,
+        scale: &Scale,
     ) -> Painted {
+        let scale = &scale.in_arm(group.within);
         let Some((from, to)) = group.terminals.as_ref().map(|of| of.fine).filter(|(from, to)| coarse && from < to) else {
-            return Painted::of(ctx, drawing, shapes, theme, step);
+            return Painted::of(ctx, drawing, shapes, theme, scale);
         };
         let kept: Vec<Shape> = shapes.iter().enumerate().filter(|(at, _)| !(from..to).contains(at)).map(|(_, shape)| shape.clone()).collect();
-        Painted::of(ctx, drawing, &kept, theme, step)
+        Painted::of(ctx, drawing, &kept, theme, scale)
     }
 
-    pub(crate) fn of(ctx: &egui::Context, drawing: &Drawing, shapes: &[Shape], theme: Theme, step: f32) -> Painted {
+    pub(crate) fn of(ctx: &egui::Context, drawing: &Drawing, shapes: &[Shape], theme: Theme, scale: &Scale) -> Painted {
+        let (step, pixels) = (scale.step, scale.pixels());
+        let shapes = scale.fitted(drawing, shapes);
         let size = ctx.fonts(|fonts| fonts.font_image_size());
         let discs = Vec::new();
-        let options = ctx.tessellation_options(TessellationOptions::clone);
+        let mut options = ctx.tessellation_options(TessellationOptions::clone);
+        if pixels.is_some() {
+            // They are on pixels already, by a rule of their own.
+            (options.round_rects_to_pixels, options.round_line_segments_to_pixels) = (false, false);
+        }
         let mut tessellator = Tessellator::new(ctx.pixels_per_point(), options, size, discs);
         let mut mesh = Mesh::default();
         let mut texts = Vec::new();
         let mut icons = Vec::new();
-        for shape in shapes {
+        for shape in shapes.iter() {
             match shape {
                 Shape::Text { x, y, size, width, runs, detail, ground } => {
                     if let Some(mut text) = text(ctx, (*x, *y), *size, *width, runs, *detail, theme, step) {
@@ -261,7 +279,8 @@ impl Painted {
                     }
                 }
                 // A closed shape that may be concave, an outline of its own (spec 11.4): filled as the SVG fills it.
-                Shape::Poly { points, closed: true, paint } if paint.fill.is_some() && !convex(points) => {
+                // On pixels too: epaint moves the outline of a shape that it fills when it is under a pixel wide.
+                Shape::Poly { points, closed: true, paint } if paint.fill.is_some() && (pixels.is_some() || !convex(points)) => {
                     closed_shape(points.iter().copied(), paint, theme, step, &mut tessellator, &mut mesh);
                 }
                 // The outline of a block, its points shared by the calls of its function (spec 11.4).
@@ -270,7 +289,7 @@ impl Painted {
                     closed_shape(points.iter().map(|&(px, py)| (px + x, py + y)), paint, theme, step, &mut tessellator, &mut mesh);
                 }
                 other => {
-                    for painted in geometry(other, theme, step) {
+                    for painted in geometry(other, theme, scale) {
                         tessellator.tessellate_shape(painted, &mut mesh);
                     }
                 }
@@ -340,9 +359,18 @@ fn fill_and_stroke(paint: &Paint, theme: Theme, step: f32) -> (Color32, Stroke) 
     (fill, stroke)
 }
 
+/// A line dashed, on pixels when its points are.
+fn dashed(path: &[Pos2], stroke: Stroke, dashes: &[f32], gaps: &[f32], scale: &Scale, out: &mut Vec<Painted2>) {
+    let from = out.len();
+    Painted2::dashed_line_many_with_offset(path, stroke, dashes, gaps, 0.0, out);
+    if let (Some(pixels), Some(drawn)) = (scale.pixels(), out.get_mut(from..)) {
+        pixels.dashes(drawn, dashes, gaps);
+    }
+}
+
 /// The outline of a rectangle dashed, its corners rounded by `radius`, as the SVG dashes it (`stroke-dasharray: 3 2`): a
 /// value of a trace that no longer matches its files (notation 6.1), the pill of a hole to come (2.5).
-fn dashed_outline(rect: Rect, radius: f32, stroke: Stroke, step: f32, out: &mut Vec<Painted2>) {
+fn dashed_outline(rect: Rect, radius: f32, stroke: Stroke, scale: &Scale, out: &mut Vec<Painted2>) {
     let radius = radius.clamp(0.0, rect.width().min(rect.height()) / 2.0);
     let points: Vec<Pos2> = if radius <= 0.0 {
         vec![rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()]
@@ -368,11 +396,12 @@ fn dashed_outline(rect: Rect, radius: f32, stroke: Stroke, step: f32, out: &mut 
         points.extend(points.first().copied());
         points
     };
-    Painted2::dashed_line_many(&points, stroke, 3.0 * step, 2.0 * step, out);
+    dashed(&points, stroke, &[3.0 * scale.step], &[2.0 * scale.step], scale, out);
 }
 
 /// The shapes of epaint for a shape that is not a text or an icon, as the SVG draws it (`diagram::svg`).
-fn geometry(shape: &Shape, theme: Theme, step: f32) -> Vec<Painted2> {
+fn geometry(shape: &Shape, theme: Theme, scale: &Scale) -> Vec<Painted2> {
+    let step = scale.step;
     match shape {
         Shape::Rect { x, y, width, height, radius, paint } => {
             let (fill, stroke) = fill_and_stroke(paint, theme, step);
@@ -380,10 +409,22 @@ fn geometry(shape: &Shape, theme: Theme, step: f32) -> Vec<Painted2> {
             if paint.dashed {
                 let mut out =
                     vec![Painted2::Rect(RectShape::new(rect, CornerRadius::from(length(*radius, step)), fill, Stroke::NONE, StrokeKind::Middle))];
-                dashed_outline(rect, length(*radius, step), stroke, step, &mut out);
+                dashed_outline(rect, length(*radius, step), stroke, scale, &mut out);
                 return out;
             }
-            vec![Painted2::Rect(RectShape::new(rect, CornerRadius::from(length(*radius, step)), fill, stroke, StrokeKind::Middle))]
+            if scale.pixels().is_some() && *radius == 0 && stroke == Stroke::NONE {
+                // Its edges are those of pixels: with nothing to smooth, where epaint would draw a thin one as a line with soft ends.
+                let mut mesh = Mesh::default();
+                mesh.add_colored_rect(rect, fill);
+                return vec![Painted2::mesh(mesh)];
+            }
+            let radius = CornerRadius::from(length(*radius, step));
+            let drawn = |fill: Color32, stroke: Stroke| Painted2::Rect(RectShape::new(rect, radius, fill, stroke, StrokeKind::Middle));
+            if scale.pixels().is_some() && fill != Color32::TRANSPARENT && stroke != Stroke::NONE {
+                // Apart, or epaint moves the outline when it is under a pixel wide.
+                return vec![drawn(fill, Stroke::NONE), drawn(Color32::TRANSPARENT, stroke)];
+            }
+            vec![drawn(fill, stroke)]
         }
         Shape::Circle { x, y, radius, paint } => {
             let (fill, stroke) = fill_and_stroke(paint, theme, step);
@@ -394,7 +435,7 @@ fn geometry(shape: &Shape, theme: Theme, step: f32) -> Vec<Painted2> {
             let points = points.iter().map(|&(x, y)| point(x, y, step)).collect();
             vec![Painted2::Path(PathShape { points, closed: *closed, fill, stroke: PathStroke::from(stroke) })]
         }
-        Shape::Wire { points, style } => wire(points, style, theme, step),
+        Shape::Wire { points, style } => wire(points, style, theme, scale),
         Shape::Text { .. } | Shape::Icon { .. } | Shape::Outline { .. } => Vec::new(),
     }
 }
@@ -430,17 +471,18 @@ fn dash_lengths(dashes: &[i64], unit: f32) -> (Vec<f32>, Vec<f32>) {
 
 /// A wire, as its family draws it (notation 4.1): a stroke, the core of a sheath, the ticks of an array, the chevrons of
 /// an error; dotted or dashed as the SVG.
-fn wire(points: &[(i64, i64)], style: &WireStyle, theme: Theme, step: f32) -> Vec<Painted2> {
+fn wire(points: &[(i64, i64)], style: &WireStyle, theme: Theme, scale: &Scale) -> Vec<Painted2> {
+    let step = scale.step;
     let path = rounded(points, step);
     let color = theme.color(style.token);
     let stroke = Stroke::new(length(style.width, step), color);
     let unit = step;
     let mut out = Vec::new();
     let (dashes, gaps) = dash_lengths(style.pattern.dashes(), unit);
-    match (style.pattern, dashes.as_slice(), gaps.as_slice()) {
-        (Pattern::Dotted, &[dash], &[gap]) => Painted2::dashed_line_many(&path, stroke, dash, gap, &mut out),
-        (Pattern::DashDot | Pattern::Dashed, _, _) => Painted2::dashed_line_many_with_offset(&path, stroke, &dashes, &gaps, 0.0, &mut out),
-        _ => out.push(Painted2::line(path.clone(), stroke)),
+    if dashes.is_empty() {
+        out.push(Painted2::line(path.clone(), stroke));
+    } else {
+        dashed(&path, stroke, &dashes, &gaps, scale, &mut out);
     }
     if let Some(core) = style.core {
         out.push(Painted2::line(path.clone(), Stroke::new(length(style.core_width(), step), theme.color(core))));
@@ -450,7 +492,7 @@ fn wire(points: &[(i64, i64)], style: &WireStyle, theme: Theme, step: f32) -> Ve
         let (dashes, gaps) = dash_lengths(style.tick_dashes(), unit);
         // Across the whole width of the wire: a rung of its color in a sheath, a cut showing the ground otherwise.
         let tick = if style.core.is_some() { color } else { theme.color(style.ground) };
-        Painted2::dashed_line_many_with_offset(&path, Stroke::new(length(style.width, step), tick), &dashes, &gaps, 0.0, &mut out);
+        dashed(&path, Stroke::new(length(style.width, step), tick), &dashes, &gaps, scale, &mut out);
     }
     if style.pattern == Pattern::Beads {
         let radius = length(labcraft_diagram::BEAD, step) / 2.0;
@@ -851,7 +893,7 @@ mod tests {
     fn the_galleys_go_when_the_options_of_the_text_change() {
         let ctx = egui::Context::default();
         ctx.set_theme(egui::Theme::Light);
-        let key = Key { generation: 1, theme: Theme::Light, step: 1, pixels: 1, coarse: false };
+        let key = Key { generation: 1, theme: Theme::Light, step: 1, pixels: 1, whole: false, coarse: false };
         let mut painter = Painter::default();
         assert!(!kept_after_pass(&ctx, &mut painter, key), "nothing kept yet");
         assert!(kept_after_pass(&ctx, &mut painter, key), "kept while nothing changes");
