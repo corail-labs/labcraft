@@ -418,8 +418,8 @@ the latest) and the operator window (section 9: an operator sees their panel and
   progress and `Cancel`, and checks its SHA-256 against
   the line of `SHA256SUMS` of the same release (architecture 8) and its size against the release. A download that
   does not match, or a release with no such file or no such line, is deleted and said in the dialog, and the update
-  stops. The dialog of an update that stopped has, once the newer release is known, `Try again`, which asks as before and downloads what is missing, and
-  `Open the release page`. A download that matches starts
+  stops. The dialog of an update that stopped has, once the newer release is known, `Open the release page`, and `Try again` when this copy can install that
+  release, which asks as before and downloads what is missing. A download that matches starts
   `msiexec /i FILE /passive REBOOT=ReallySuppress /l*v LOG`, its log beside the MSI, which asks Windows for the rights
   of an administrator (the MSI is for every account of the computer) and shows its progress, and LabCraft closes, its runs stopped.
   The SHA-256 is checked again as the installer starts, and from then until it ends no other program can write, rename or

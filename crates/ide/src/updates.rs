@@ -97,11 +97,16 @@ impl Notice {
         let shown = asked && self.dialog == Dialog::Checking;
         let unskip = matches!(&found, Found::Newer(release) if shown && same_version(skipped, &release.version));
         // While `Install now` goes, its release stays: a check of the day changes nothing under it, until it stops.
+        let answers = matches!(found, Found::Newer(_) | Found::UpToDate);
         if self.is_installing() {
-            if matches!(found, Found::Newer(_) | Found::UpToDate) {
+            if answers {
                 self.meanwhile = Some(found);
             }
             return false;
+        }
+        // What an update that was cancelled left is older than this answer.
+        if answers {
+            self.meanwhile = None;
         }
         let answer = match found {
             Found::Newer(release) => {
@@ -225,7 +230,7 @@ impl Notice {
                                 next = Some(Dialog::Confirm);
                             }
                         }
-                        Last::Main => {
+                        Last::Main | Last::Page => {
                             if primary_button(ui, tl!("Open the release page")).clicked() {
                                 asked = Some(Asked::Open(release.page.clone()));
                             }
@@ -439,6 +444,14 @@ mod tests {
         assert_eq!(notice.offered("").map(|release| release.version.as_str()), Some("0.8.0"), "nothing changes under the update");
         notice.install_failed(says!("LabCraft 0.8.0 is no longer the newest release"));
         assert_eq!(notice.offered("").map(|release| release.version.as_str()), Some("0.8.1"));
+
+        // Cancelled, then a check finds a newer one still: what the update left does not come back.
+        notice.dialog = Dialog::Confirm;
+        notice.found(Found::Newer(release("0.8.2")), false, "");
+        notice.dialog = Dialog::Closed;
+        notice.found(Found::Newer(release("0.8.3")), false, "");
+        notice.install_failed(says!("the connection was lost"));
+        assert_eq!(notice.offered("").map(|release| release.version.as_str()), Some("0.8.3"));
     }
 
     #[test]
