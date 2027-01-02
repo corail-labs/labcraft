@@ -1725,7 +1725,11 @@ impl Ide {
         craft_ui_shell::shell::ShellRegion::window().id_salt("ide").show(ui, |ui, _| {
             // The region gives its content the spacing of the Craft tokens; the window keeps the style it installed.
             ui.set_style(ui.ctx().global_style());
-            // The region can draw its content twice in a frame: what the first one asks is asked still.
+            // The region can run its content once more in a frame, only to measure it. That run draws nothing here: the
+            // region fills the window whatever it measures, and a dialog, in a layer of its own, would be painted twice.
+            if craft_ui_contract::runtime::measure::active(ui.ctx()) {
+                return;
+            }
             outward.extend(self.show_window(ui, host, start));
         });
         outward

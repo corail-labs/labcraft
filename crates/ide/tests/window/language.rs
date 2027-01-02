@@ -39,3 +39,23 @@ fn the_search_of_settings_finds_the_french_the_english_and_the_id() {
         assert!(harness.query_by_role_and_label(Role::RadioButton, "Clair").is_none(), "{typed}: the others are gone");
     }
 }
+
+/// A new language changes the widths the region of the window measures: the run that only measures draws no dialog, so
+/// the ground behind the settings is darkened once in every frame.
+#[test]
+fn a_new_language_darkens_the_window_behind_the_dialog_once() {
+    let mut harness = harness_with(fake(), prefs_with("appearance.language", json!("en")));
+    steps(&mut harness, 6);
+    harness.state_mut().ide.ask("ide.settings");
+    steps(&mut harness, 6);
+    let dark = egui::Color32::from_black_alpha(100);
+    for language in ["fr", "en", "fr"] {
+        harness.state().host.session.borrow_mut().execute("settings.set", &json!({ "key": "appearance.language", "value": language })).unwrap();
+        for frame in 0..6 {
+            steps(&mut harness, 1);
+            let shapes = &harness.output().shapes;
+            let grounds = shapes.iter().filter(|clipped| matches!(&clipped.shape, egui::Shape::Rect(shape) if shape.fill == dark)).count();
+            assert_eq!(grounds, 1, "{language}, frame {frame}");
+        }
+    }
+}
