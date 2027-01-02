@@ -1603,7 +1603,8 @@ shown, at three zooms, in `tests/harness`); 60 frames/s is measured by hand befo
   no mesh again: the alignment is a part of the key of the cache, as the density of pixels is. While the zoom moves, and with
   `appearance.whole_pixels` off, the shapes are where the drawing puts them. Nothing outside the painting reads the places moved.
 - **The glide** (2.1): when a new drawing comes, each node goes from its old place to its new one in about 150 ms,
-  eased, found by its key; the new wires and the marks show at the end. The host asks for it when the file of the
+  eased, found by its key; each wire whose route did not change, the shift of the whole drawing apart, stays painted
+  while the nodes glide, and the other wires and the marks show at the end. The host asks for it when the file of the
   function shown changed, not for another function. No glide when `appearance.reduced_motion` is on; until the user sets it,
   it is what the system asks for: `prefers-reduced-motion` in the browser, read when the page starts; on the desktop, what
   `craft-platform` reads (the animation effects of Windows, "Reduce motion" of macOS, the portal, GNOME or KDE on Linux),

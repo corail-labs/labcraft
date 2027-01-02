@@ -1,6 +1,6 @@
 //! The viewport, the glide and the grid that finds what the viewport shows.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use egui::emath::GuiRounding as _;
 use egui::{Pos2, Rect, Response, Vec2};
@@ -170,6 +170,8 @@ fn middle_of_inputs(drawing: &Drawing) -> Option<f32> {
 pub struct Glide {
     /// By node of the new drawing, where it was, from where it is, in units.
     from: Vec<Vec2>,
+    /// By group of the new drawing, whether it is a wire whose route did not change, the shift of the drawing apart.
+    kept_wires: Vec<bool>,
     start: Option<f64>,
     progress: f32,
 }
@@ -205,7 +207,29 @@ impl Glide {
                 before.get(placed.key.as_str()).map_or(Vec2::ZERO, |&(x, y)| Vec2::new((x + dx - now.0) as f32, (y + dy - now.1) as f32) / 100.0)
             })
             .collect();
-        from.iter().any(|offset| *offset != Vec2::ZERO).then_some(Glide { from, start: None, progress: 0.0 })
+        if !from.iter().any(|offset| *offset != Vec2::ZERO) {
+            return None;
+        }
+        let gliding: HashSet<&str> = new
+            .placed
+            .iter()
+            .zip(&from)
+            .filter(|(placed, offset)| **offset != Vec2::ZERO && !placed.key.is_empty())
+            .map(|(placed, _)| placed.key.as_str())
+            .collect();
+        let old_wires: HashSet<_> =
+            old.groups.iter().filter_map(|group| wire_route(group, (dx, dy)).map(|route| (arm_key(old, group.within), route))).collect();
+        let kept_wires: Vec<bool> = new
+            .groups
+            .iter()
+            .map(|group| {
+                let Some(wire) = &group.wire else { return false };
+                let endpoints_still = wire.from_node.as_deref().is_none_or(|key| !gliding.contains(key))
+                    && wire.to_nodes.iter().all(|key| !gliding.contains(key.as_str()));
+                endpoints_still && wire_route(group, (0, 0)).is_some_and(|route| old_wires.contains(&(arm_key(new, group.within), route)))
+            })
+            .collect();
+        Some(Glide { from, kept_wires, start: None, progress: 0.0 })
     }
 
     /// Moves on to `now`; whether it is over.
@@ -221,12 +245,40 @@ impl Glide {
         &self.from
     }
 
+    /// Whether the wire at `group` in the new drawing keeps its old route, the shift of the drawing apart, and stays
+    /// painted while the nodes glide.
+    pub fn keeps_wire(&self, group: usize) -> bool {
+        self.kept_wires.get(group).copied().unwrap_or(false)
+    }
+
     /// Where each node stands from its new place: all the way back at the start, nothing at the end, eased.
     pub fn offsets(&self) -> Vec<Vec2> {
         let left = 1.0 - self.progress;
         let eased = left * left * left;
         self.from.iter().map(|offset| *offset * eased).collect()
     }
+}
+
+/// The arm holding a group in a tabbed structure, by its structure key and rank.
+fn arm_key(drawing: &Drawing, within: Option<usize>) -> Option<(&str, usize)> {
+    let arm = drawing.arms.get(within?)?;
+    Some((arm.structure.as_str(), arm.arm))
+}
+
+/// The polylines of a wire group shifted by `(dx, dy)`, packed as `[len, x0, y0, ...]` per polyline.
+fn wire_route(group: &labcraft_diagram::Group, (dx, dy): (i64, i64)) -> Option<Vec<i64>> {
+    group.wire.as_ref()?;
+    let mut packed = Vec::new();
+    for shape in &group.shapes {
+        if let labcraft_diagram::Shape::Wire { points, .. } = shape {
+            packed.push(points.len() as i64);
+            for &(x, y) in points {
+                packed.push(x + dx);
+                packed.push(y + dy);
+            }
+        }
+    }
+    (!packed.is_empty()).then_some(packed)
 }
 
 /// The groups of a drawing by the cells of the grid that their shapes cover, so that a frame paints only what the

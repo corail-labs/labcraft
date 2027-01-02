@@ -3821,20 +3821,23 @@ impl Canvas {
             if let Some(wire) = &group.wire
                 && frame.offsets.is_some()
             {
-                // The new wires show at the end of the glide.
-                let Some(moving) = self.moving.as_mut().filter(|_| frame.moving) else { continue };
-                // A wire that the drag draws otherwise, to a node moved or in its body: its preview (architecture 12.4,
-                // #707); one inside a structure moved: with it.
-                if let Some(shapes) = moving.rerouted(index) {
-                    let painted = match moving.painted.get(&index) {
-                        Some(painted) => painted.clone(),
-                        None => Arc::new(Painted::of(ctx, drawing, shapes, theme, &plain)),
-                    };
-                    moving.painted.insert(index, painted.clone());
-                    put(&painted, Vec2::ZERO);
+                if let Some(moving) = self.moving.as_mut().filter(|_| frame.moving) {
+                    // A wire that the drag draws otherwise, to a node moved or in its body: its preview (architecture 12.4,
+                    // #707); one inside a structure moved: with it.
+                    if let Some(shapes) = moving.rerouted(index) {
+                        let painted = match moving.painted.get(&index) {
+                            Some(painted) => painted.clone(),
+                            None => Arc::new(Painted::of(ctx, drawing, shapes, theme, &plain)),
+                        };
+                        moving.painted.insert(index, painted.clone());
+                        put(&painted, Vec2::ZERO);
+                        continue;
+                    }
+                    offset = moving.body_offset(wire.body);
+                } else if !self.glide.as_ref().is_some_and(|glide| glide.keeps_wire(index)) {
+                    // Wires whose route changed show at the end of the glide; unchanged ones stay painted.
                     continue;
                 }
-                offset = moving.body_offset(wire.body);
             }
             let placed = group.placed.and_then(|placed| drawing.placed.get(placed));
             if coarse

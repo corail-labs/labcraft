@@ -289,18 +289,23 @@ fn a_new_drawing_glides_then_shows_its_wires() {
     let after = drawing(after, &ViewState::default());
     let wires = after.groups.iter().filter(|group| group.wire.is_some()).count();
     assert!(wires >= 2);
+    let before_drawing = drawing(before, &ViewState::default());
+    let glide = crate::view::Glide::between(&before_drawing, &after).expect("`y` moves right");
+    let changed = (0..after.groups.len()).filter(|&i| after.groups[i].wire.is_some() && !glide.keeps_wire(i)).count();
+    assert!(changed >= 2 && changed < wires, "the unchanged input wire stays while the changed wires wait: {changed}/{wires}");
     canvas.set_drawing(after.clone(), true);
     assert!(canvas.gliding());
     let (start, _) = frame(&ctx, &mut canvas, &Shown::default(), input(1.0));
     assert!(canvas.gliding());
-    frame(&ctx, &mut canvas, &Shown::default(), input(1.0 + GLIDE_SECONDS / 2.0));
+    let (mid, _) = frame(&ctx, &mut canvas, &Shown::default(), input(1.0 + GLIDE_SECONDS / 2.0));
     assert!(canvas.gliding());
     let (end, _) = frame(&ctx, &mut canvas, &Shown::default(), input(1.0 + GLIDE_SECONDS));
     assert!(!canvas.gliding());
-    // The wires show at the end, and only then.
-    assert_eq!(meshes(&end), meshes(&start) + wires);
+    // Unchanged wires stay painted during the glide; changed wires show at the end.
+    assert_eq!(meshes(&mid), meshes(&start));
+    assert_eq!(meshes(&end), meshes(&start) + changed);
     // No glide for another function, which the host says, nor when the system asks for reduced motion.
-    canvas.set_drawing(drawing(before, &ViewState::default()), false);
+    canvas.set_drawing(before_drawing, false);
     assert!(!canvas.gliding());
     canvas.set_drawing(after, true);
     assert!(canvas.gliding());
@@ -308,6 +313,80 @@ fn a_new_drawing_glides_then_shows_its_wires() {
     assert!(!canvas.gliding());
     canvas.set_drawing(drawing(before, &ViewState::default()), true);
     assert!(!canvas.gliding());
+}
+
+/// #1539: halfway through a glide, wires whose route did not change (the shift of the whole drawing apart) stay painted
+/// on the canvas while wires whose route changed wait until the glide ends.
+#[test]
+fn the_glide_keeps_unchanged_wires_and_hides_changed_ones() {
+    let ctx = context();
+    install_fonts(&ctx);
+    let before = drawing(
+        "labcraft 1\n\nuse core\n\nfn main(x: f64, y: f64) -> (out_a: f64, out_b: f64) {\n    u = core.add(x, 1.0)\n    out_a = core.mul(u, 2.0)\n    out_b = core.add(y, 1.0)\n}\n",
+        &ViewState::default(),
+    );
+    let after = drawing(
+        "labcraft 1\n\nuse core\n\nfn main(x: f64, y: f64) -> (out_a: f64, out_b: f64) {\n    u = core.add(x, 1.0)\n    out_a = core.mul(u, 2.0)\n    t = core.mul(y, 2.0)\n    out_b = core.add(t, 1.0)\n}\n",
+        &ViewState::default(),
+    );
+    let glide = crate::view::Glide::between(&before, &after).expect("`out_b` moves right");
+    let wire_group = |name: &str| after.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.value == name)).expect(name);
+    let unchanged = wire_group("u");
+    let changed = wire_group("t");
+    assert!(glide.keeps_wire(unchanged), "wire `u` did not move and stays painted during the glide");
+    assert!(!glide.keeps_wire(changed), "new wire `t` waits until the end of the glide");
+
+    let mut canvas = Canvas::new();
+    canvas.set_drawing(before, true);
+    frame(&ctx, &mut canvas, &Shown::default(), input(0.0));
+    canvas.set_drawing(after.clone(), true);
+    frame(&ctx, &mut canvas, &Shown::default(), input(1.0));
+    let (mid, _) = frame(&ctx, &mut canvas, &Shown::default(), input(1.0 + GLIDE_SECONDS / 2.0));
+    assert!(canvas.gliding());
+    let (end, _) = frame(&ctx, &mut canvas, &Shown::default(), input(1.0 + GLIDE_SECONDS));
+    assert!(!canvas.gliding());
+
+    // Locate each wire's mesh by its screen bounding box halfway through the glide and at the end.
+    let (zoom, origin) = canvas.viewport();
+    let wire_rect = |group_index: usize| {
+        let mut rect = Rect::NOTHING;
+        for shape in &after.groups[group_index].shapes {
+            if let labcraft_diagram::Shape::Wire { points, .. } = shape {
+                for &(x, y) in points {
+                    rect.extend_with((Pos2::new(x as f32 / 100.0, y as f32 / 100.0) - origin) * zoom);
+                }
+            }
+        }
+        rect
+    };
+    let has_wire_mesh = |shapes: &[ClippedShape], expected: Rect| {
+        leaves(shapes).iter().any(|shape| {
+            let Painted::Mesh(mesh) = shape else { return false };
+            let bounds = mesh.calc_bounds();
+            (bounds.center() - expected.center()).length() < 4.0 && (bounds.width() - expected.width()).abs() < 8.0
+        })
+    };
+    assert!(has_wire_mesh(&mid, wire_rect(unchanged)), "unchanged wire `u` is painted halfway through the glide");
+    assert!(!has_wire_mesh(&mid, wire_rect(changed)), "changed wire `t` is not painted halfway through the glide");
+    assert!(has_wire_mesh(&end, wire_rect(unchanged)), "unchanged wire `u` stays painted at the end");
+    assert!(has_wire_mesh(&end, wire_rect(changed)), "changed wire `t` shows at the end");
+
+    // A whole-drawing shift `(dx, dy) != (0, 0)` still recognizes wires whose route stayed the same modulo the shift.
+    let shifted_before = drawing(
+        "labcraft 1\n\nuse core\n\nfn main(x: f64, y: f64) -> (out_a: f64, out_b: f64) {\n    u = core.add(x, 1.0)\n    out_a = core.mul(u, 2.0)\n    out_b = core.add(y, 1.0)\n}\n",
+        &ViewState::default(),
+    );
+    let shifted_after = drawing(
+        "labcraft 1\n\nuse core\n\nfn main(x: f64, y: f64) -> (out_a: f64, out_b: f64) {\n    u = core.add(x, 1.0)\n    out_a = core.mul(u, 2.0)\n    out_b = core.add(y, 1.0)\n}\n\nlayout {\n    node out_b at (200, -120)\n}\n",
+        &ViewState::default(),
+    );
+    let shift = labcraft_diagram::shift_between(&shifted_before, &shifted_after);
+    assert_ne!(shift, (0, 0), "placing `out_b` above the frame shifts the whole drawing");
+    let shifted_glide = crate::view::Glide::between(&shifted_before, &shifted_after).expect("`out_b` glides");
+    let u_group = shifted_after.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "u")).expect("wire `u`");
+    let y_group = shifted_after.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "y")).expect("wire `y`");
+    assert!(shifted_glide.keeps_wire(u_group), "unchanged wire `u` stays painted across a whole-drawing shift {shift:?}");
+    assert!(!shifted_glide.keeps_wire(y_group), "rerouted wire `y` waits until the glide ends");
 }
 
 #[test]
