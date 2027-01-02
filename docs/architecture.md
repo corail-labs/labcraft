@@ -2175,7 +2175,9 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   `show_in_style` is `begin` (the viewport, the glide, what the viewport shows and the pointer is over), `input` and
   `paint`; `describe` gives the tree of AccessKit, the canvas a list box and each node and terminal of the frame an
   option, selected or not, in the units of the drawing under a container that carries the viewport as its transform: a
-  pan or a zoom changes that container alone (#651). The box of a shape is `diagram::extent`; a node is hit on its box,
+  pan or a zoom changes that container alone (#651). Under the option of a terminal, a group with no name for its name
+  (`signature::name_boxes`, which a double-click reads too) and for the box of what it holds (`fields::box_of`, or that
+  of a default of the function), each with an author id, `name` or `value`. The box of a shape is `diagram::extent`; a node is hit on its box,
   a structure on its header and its edges, 6 units wide inside its box (`select::EDGE_GRAB`; the rest of its frames is
   canvas, `BodyDrawn::header` saying how high its header is), a wire within 4 units of its route.
 - **Moving.** `Intent::Move { nodes, by }` and `Intent::Arrange(Selection)`, and `Gesture::Move`. A move

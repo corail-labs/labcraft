@@ -119,7 +119,7 @@ fn a_description_left_for_another_terminal_is_written_for_its_own() {
 fn a_description_left_as_it_is_writes_nothing() {
     let text = "labcraft 1\n\nuse core\n\nfn main(\n    x: f64,\n    /// What came before.\n    err: error = none,\n) -> (y: f64) {\n    y = core.mul(x, 2.0)\n}\n";
     let mut harness = on(text);
-    select(&mut harness, "input err, error");
+    select(&mut harness, "input err, error, default none");
     let (at, held) = field(&harness);
     assert_eq!(held, "What came before.");
     click_at(&mut harness, at.center(), Modifiers::NONE);

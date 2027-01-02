@@ -834,8 +834,12 @@ the canvas shows.
 - **AccessKit.** Each node, terminal of a node, terminal of the frame and structure is an element of the tree of
   AccessKit, with a role and a name made of what 2.5 draws and its tooltips say. A node reads as
   "verdict, `core.lt`, error LC3001", and a terminal as "input high of verdict, `f64[V]`, constant 240 V", "wired from
-  limit", "default 1.0" or "required input, not wired". A wire is reached from its terminals. What the status bar says
-  (an undo and its author, a refusal) is announced.
+  limit", "default 1.0" or "required input, not wired". An input of the function with a default says it: "input voltage,
+  `f64[V]`, default 12 V". Under the element of its terminal, the name of each terminal of the frame of the function and
+  each box of a default or of an inline constant, or the `?` in its place, have their bounds, where a double-click finds
+  them, at every zoom: groups with no name, which give a screen reader nothing to read, that a program finds by their automation id, `name` or `value`. A
+  constant on a terminal of a structure that only its body sees (a `yield`, an `until`, a `next`) has no element yet.
+  A wire is reached from its terminals. What the status bar says (an undo and its author, a refusal) is announced.
 
 ### 2.7 Drawing with the mouse
 
