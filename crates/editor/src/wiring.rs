@@ -11,8 +11,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use labcraft_diagram::{
-    Drawing, Entrance, Exit, FieldFit, FieldOf, Filled, Holds, Inlet, Port, Refusal, Verdict, Wants, constant_wiring, entrances, exits, field_wiring,
-    fields_for, filled_as, inlets, occupied, refusal_of, type_asked, value_of, wants, wiring,
+    Drawing, Entrance, Exit, FieldFit, FieldOf, Filled, Holds, Inlet, Port, Refusal, Verdict, Wants, arm_around, constant_wiring, entrances, exits,
+    field_wiring, fields_for, filled_as, inlets, occupied, refusal_of, type_asked, value_of, wants, wiring,
 };
 
 use crate::asking::{self, Asks};
@@ -315,10 +315,18 @@ pub(crate) fn at_one_point(drawing: &Drawing, a: usize, b: usize) -> bool {
 }
 
 /// Of `port` and the terminal on the other side of its square, the one that makes a terminal of the function on its edge at `at`, within `reach`, in
-/// units: a `next`, not the output of its loop, on the left edge. None on no edge, and when neither does.
-fn terminal_for_the_edge(drawing: &Drawing, port: usize, at: Pos2, reach: f32) -> Option<usize> {
+/// units: a `next`, not the output of its loop, on the left edge. None on no edge, when neither does, and where the left edge of a structure, which that
+/// output goes into, is nearer.
+fn terminal_for_the_edge(drawing: &Drawing, port: usize, (at, reach): (Pos2, f32), visible: &dyn Fn(Option<usize>) -> bool) -> Option<usize> {
     let other = facing(drawing, port)?;
     let input = crate::signature::function_edge(drawing, at, reach)?;
+    let away = |x: f32| (at.x - x).abs();
+    let structures = drawing.placed.iter().filter(|node| !node.holds.is_empty() && visible(arm_around(drawing, node)));
+    let nearest = entering::nearest_edge(structures.map(|node| ((), node)), |node| node.x, (at, reach));
+    let (left, ..) = crate::signature::function_frame(drawing)?;
+    if input && nearest.is_some_and(|(_, node)| away(node.x as f32 / 100.0) <= away(left)) {
+        return None;
+    }
     [port, other].into_iter().find(|&index| drawing.ports.get(index).is_some_and(|found| found.input == input && crate::signature::makes(found)))
 }
 
@@ -533,7 +541,7 @@ impl Wiring {
             return;
         }
         let reach = (6.0 / zoom).max(4.0);
-        let for_the_edge = terminal_for_the_edge(drawing, self.from, at, reach).filter(|_| self.over.is_none());
+        let for_the_edge = terminal_for_the_edge(drawing, self.from, (at, reach), visible).filter(|_| self.over.is_none());
         let from = for_the_edge.or_else(|| terminal_on_the_side_of(drawing, self.from, at));
         let Some(from) = from.filter(|&from| from != self.from) else { return };
         let Some(start) = drawing.ports.get(self.from) else { return };

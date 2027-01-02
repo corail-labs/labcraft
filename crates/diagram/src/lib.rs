@@ -66,8 +66,8 @@ pub use labcraft_trace::Trace;
 pub use marks::{DISC, Disc, DiscOn, MAX_LINES, mark, undrawn};
 pub use own::{BlockFields, CallBlock, Called, Insertion, OutlineChoice, OwnBlock, drawn_area, hole_to_come, written_rgb};
 pub use ports::{
-    Entrance, Exit, FieldFit, Notched, Refusal, Verdict, Wants, beside_a_notch, carry_of, carry_started, constant_wiring, entrances, exits,
-    field_wiring, fields_for, goes_on_the_bottom_line, occupied, passage_refusal, refusal_of, refusal_of_an_array, right_edge,
+    Entrance, Exit, FieldFit, Notched, Refusal, Verdict, Wants, arm_around, beside_a_notch, carry_of, carry_started, constant_wiring, entrances,
+    exits, field_wiring, fields_for, goes_on_the_bottom_line, occupied, passage_refusal, refusal_of, refusal_of_an_array, right_edge,
     stays_on_the_bottom_line, takes_field, takes_heights, type_asked, value_of, wants, wiring,
 };
 pub use preview::{PREVIEW_WORK, Preview, preview, preview_slide, square};

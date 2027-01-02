@@ -132,28 +132,30 @@ fn the_edge_answers_on_its_side_past_the_terminals() {
     assert!(!making(&taken));
 }
 
-/// Of the edge of the function and that of a structure near it, both within reach at a small zoom, the nearer one answers.
+/// Of the edge of the function and that of a structure near it, both within reach at a small zoom, the nearer one answers: for a wire that goes into
+/// the structure, out of it, and for the output of a loop, which its `next` would take on the edge of the function.
 #[test]
 fn between_two_edges_the_nearer_one_answers() {
-    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    y = loop {\n        w = core.neg(?)\n        last w\n        until true\n    }\n}\n\nlayout {\n    frame size (400, 400)\n    frame y size (200, 300)\n    node y at (80, 40)\n}\n";
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = loop carry s = 0.0 {\n        next s = x\n        until true\n    }\n    y = loop {\n        w = core.add(x, ?)\n        last w\n        until true\n    }\n}\n\nlayout {\n    frame size (900, 1200)\n    frame y size (600, 900)\n    input x at 1160\n    output y at 1160\n    node a at (760, 40)\n    node y at (32, 200)\n}\n";
     let drawn = drawing(text, &ViewState::default());
-    let (left, right, origin) = edges(&drawn);
-    let node = drawn.placed.iter().find(|node| node.name == "y").expect("the loop");
-    let (near, far) = (node.x as f32 / 100.0, (node.x + node.width) as f32 / 100.0);
-    assert!(left < near && far < right, "the loop is inside");
-    let y = origin + 300.0;
-    for (from, edge, wall) in [(("w.x", true), left, near), (("w", false), right, far)] {
-        for (share, of_the_function) in [(0.1, true), (0.4, true), (0.6, false), (0.9, false)] {
-            let index = port_named(&drawn, from.0, from.1);
+    let (left, _, origin) = edges(&drawn);
+    let near = drawn.placed.iter().find(|node| node.name == "y").expect("the loop").x as f32 / 100.0;
+    assert_eq!(near - left, 32.0, "where its entry places it");
+    let mut answered = 0;
+    for from in [("w.b", true), ("a.next.s", true), ("a", false)] {
+        // 6 points at 25 % are 24 units: 12.8 and 19.2 from the two edges.
+        for (away, of_the_function) in [(12.8, true), (19.2, false)] {
+            let index = drawn.ports.iter().position(|port| port.name == from.0 && port.input == from.1 && !port.notch).expect("the terminal");
             let mut wiring = Wiring::new(&drawn, index, wiring::centre(&drawn.ports[index]), State::Dragging).expect("a wire");
-            // 6 points at 3 % are 200 units.
-            wiring.lead(&drawn, Pos2::new(edge + (wall - edge) * share, y), 0.03, &|_| true);
-            if wiring.over.is_none() {
-                assert_eq!(making(&wiring), of_the_function, "{from:?} at {share}");
-                assert!(!of_the_function || (wiring.exit.is_none() && wiring.entry.is_none()), "{from:?} at {share}: one edge alone");
-            }
+            wiring.lead(&drawn, Pos2::new(left + away, origin + 700.0), 0.25, &|_| true);
+            assert!(wiring.over.is_none(), "{from:?} at {away}: no terminal near");
+            assert_eq!(making(&wiring), of_the_function, "{from:?} at {away}");
+            let of_the_structure = wiring.entry.is_some() || matches!(wiring.asks, Some(Asks::Input(_)));
+            assert_eq!(of_the_structure, !of_the_function, "{from:?} at {away}: one edge alone");
+            answered += 1;
         }
     }
+    assert_eq!(answered, 6);
 }
 
 /// What makes no terminal there: an `after:`, a value that a structure gives its body, a terminal of the function.
@@ -167,5 +169,19 @@ fn the_other_terminals_make_nothing() {
         let of_the_body = port.frame && !port.input;
         let expected = port.placed.is_some() && !port.name.is_empty() && !port.order && !of_the_body && port.never.is_empty();
         assert_eq!(made.is_some(), expected, "{}", port.name);
+    }
+}
+
+/// A constant that no input has as its default (spec 4): an array with a hole. A `?` in a text is no hole.
+#[test]
+fn a_constant_that_is_no_default_is_refused() {
+    let refused = "What it holds is no constant that an input can have as its default";
+    for (held, element, why) in [("0..3", "i", None), ("[1.0, ?]", "v", Some(refused)), ("[1.0, 2.0]", "v", None), ("[\"a?\", \"1..2\"]", "v", None)]
+    {
+        let text = format!("labcraft 1\n\nfn main(x: f64) -> (y: f64) {{\n    y = for {element} in {held} {{\n        last x\n    }}\n}}\n");
+        let drawn = drawing(&text, &ViewState::default());
+        let index = port_named(&drawn, &format!("y.{element}"), true);
+        let made = signature::made_by_wire(&drawn, index).expect("an input");
+        assert_eq!(made.err().map(|refusal| refusal.message).as_deref(), why, "{held}");
     }
 }

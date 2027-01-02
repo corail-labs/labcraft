@@ -1397,6 +1397,7 @@
 	This cannot be undone.	Cette action est irréversible.
 	This computer does not check for updates (LABCRAFT_NO_UPDATE_CHECK).	Cet ordinateur ne recherche pas de mises à jour (LABCRAFT_NO_UPDATE_CHECK).
 	This computer does not send reports (LABCRAFT_NO_SEND).	Cet ordinateur n’envoie pas de rapports (LABCRAFT_NO_SEND).
+	What it holds is no constant that an input can have as its default	Ce qu’elle contient n’est pas une constante qu’une entrée peut avoir par défaut
 	This constant is too long to become a default from here	Cette constante est trop longue pour devenir une valeur par défaut depuis ici
 	This constant is too long to edit here: edit it in the view {view}	Cette constante est trop longue pour être modifiée ici : la modifier dans la vue {view}
 	This default is too long to edit here: edit it in the {view} view	Cette valeur par défaut est trop longue pour être modifiée ici : la modifier dans la vue {view}

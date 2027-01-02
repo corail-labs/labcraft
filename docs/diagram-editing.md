@@ -617,11 +617,13 @@ the edge does the same (2.7), and the bends are left out.
 
 - **Its name and its type** are those that "Make an input of the function" and "Make an output of the function" give (the context menus, above).
 - **From an input**, of a node or of a structure, wired or not: what it held is replaced, by the rules of a wire drawn back (2.4), "replace only with
-  Alt" included. A constant that it held becomes the default of the new input.
+  Alt" included. A constant that it held becomes the default of the new input. Of the range that a `for` walks, it is the start: `0..n` gives an input
+  whose default is `0`, and `n` keeps its wire.
 - **From an output**, read or not: what reads it keeps its wire, and follows the name that the value takes (2.4, "The name of a value bound to an
   output").
-- **Refused**, with the reason during the drag: a terminal whose type is not known, a constant too long for a field, and the value of a node inside a
-  loop, which the right edge of the loop takes out first.
+- **Refused**, with the reason during the drag: a terminal whose type is not known; a constant too long for a field, or that no input can have as its
+  default (a name that `check` does not know, an array with a hole); and the value of a node inside a loop, which the right edge of the loop takes
+  out first.
 - **Nothing is made** from an `after:`, from a value that a structure gives its body, from a terminal of the function, by a branch, by a wire of a
   field, by an open wire, nor by Ctrl and a drag: a drop there is one on the empty canvas.
 

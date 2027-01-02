@@ -892,8 +892,9 @@ pub struct Port {
     pub caption: String,
     /// Its type, by its index in [`Drawing::types`]; none when `check` does not know it, which takes anything.
     pub ty: Option<usize>,
-    /// For an input that holds a wire or a constant and has no `ty`, since another wire could settle its type variable (`core.neg(2.0)`): the type of
-    /// what it holds, by its index in [`Drawing::types`]. None for another terminal, or when `check` does not know it.
+    /// For an input of a type variable that holds a wire or a constant: the type of what it holds, by its index in [`Drawing::types`], where `ty` is
+    /// that of another input (`0.5` in `core.add(n, 0.5)`, of `n`) or none (`2.0` in `core.neg(2.0)`). None for another terminal, or when `check`
+    /// does not know it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub held: Option<usize>,
     /// The unit of its type, as its name shows it (`V`); none without one.
@@ -921,6 +922,9 @@ pub struct Port {
     /// An input of the function without a default, which a call must give (notation 2). False for another terminal.
     #[cfg_attr(feature = "serde", serde(default))]
     pub required: bool,
+    /// Whether the constant that it holds has a name that `check` does not know: no constant of the language. False for another terminal.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub unknown: bool,
     /// Where the tag of the element that it names is drawn (notation 3.1), its whole box. None without one.
     #[cfg_attr(feature = "serde", serde(default))]
     pub tag: Option<Area>,

@@ -116,6 +116,41 @@ fn a_wire_or_a_constant_gives_its_type() {
     }
 }
 
+/// Of two operands of two types, each keeps its own (spec 3.4): the sum stays an `f64`. An integer beside an `f64` is an `f64`.
+#[test]
+fn an_operand_keeps_its_own_type() {
+    for (other, held, made) in [("n", "0.5", "b: f64 = 0.5"), ("n", "gain", "b: f64"), ("gain", "2", "b: f64 = 2")] {
+        let inputs = "x: f64, n: i32";
+        let before = function(inputs, "y: f64", &format!("    y = core.add({other}, {held})\n"), &["input x at 40", "input n at 72"]);
+        let after = format!("    y = core.add({other}, b)\n");
+        let expected = function(&format!("{inputs}, {made}"), "y: f64", &after, &["input x at 40", "input n at 72", "input b at 152"]);
+        assert_eq!(drops(&before, ("y.b", true), 149.0, "edge-operand"), expected, "{other}, {held}");
+    }
+}
+
+/// The input of a `for` that walks a range is the start of it (commands.md 9.2): a constant there becomes the default, and the end keeps its wire.
+#[test]
+fn the_start_of_a_range_is_taken() {
+    for (start, made) in [("0", "i2: i64 = 0"), ("n", "i2: i64")] {
+        let range = |start: &str| format!("    y = for i in {start}..n {{\n        last x\n    }}\n");
+        let inputs = "x: f64, n: i64";
+        let before = function(inputs, "y: f64", &range(start), &["input x at 40", "input n at 72"]);
+        let expected = function(&format!("{inputs}, {made}"), "y: f64", &range("i2"), &["input x at 40", "input n at 72", "input i2 at 296"]);
+        assert_eq!(drops(&before, ("y.i", true), 298.0, "edge-range"), expected, "{start}");
+    }
+}
+
+/// A value that has the name of the new output gives it by that name alone, read or not (spec 4): no line is added.
+#[test]
+fn a_value_named_as_the_output_gives_it() {
+    for read in ["x", "result"] {
+        let lines = format!("    result = core.neg(x)\n    y = core.add({read}, 2.0)\n");
+        let before = function("x: f64", "y: f64", &lines, &["output y at 40"]);
+        let expected = function("x: f64", "y: f64, result: f64", &lines, &["output y at 40", "output result at 152"]);
+        assert_eq!(drops(&before, ("result", false), 149.0, "edge-output-named"), expected, "{read}");
+    }
+}
+
 /// What the body of a structure gives it, wired or not, and the initial value of a carry, by the names and the types of the menu (#831).
 #[test]
 fn the_inputs_of_a_structure_are_taken() {
@@ -152,15 +187,16 @@ fn an_input_deep_inside_goes_out_past_each_edge() {
     assert_eq!(drops(&before, ("w.b", true), 298.0, "edge-deep"), expected);
 }
 
-/// A type that `check` does not know, and a value inside a loop: nothing is written, and the status bar says why.
+/// A type that `check` does not know, a value inside a loop and what is no constant: nothing is written, and the status bar says why.
 #[test]
 fn what_makes_no_terminal_says_why() {
     let of_a_loop = "    y = for v in [1.0] {\n        w = core.neg(v)\n        last w\n    }\n";
     for (lines, name, input, why) in [
         ("    y = core.neg(gain)\n    z = core.select(true, ?, ?)\n", "z.if_true", true, "Its type is not known"),
         (of_a_loop, "w", false, "`w` is inside a loop: take it out by the right edge of the loop first"),
+        ("    y = core.add(gain, foo)\n", "y.b", true, "What it holds is no constant that an input can have as its default"),
     ] {
-        let before = function("x: f64", "y: f64", lines, &[]);
+        let before = function("x: f64, n: i64", "y: f64", lines, &[]);
         let mut harness = window(&before);
         let (from, to) = (of_a_node(&harness, name, input), edge(&harness, input, 298.0));
         drag_with_alt(&mut harness, from, to, STILL, &format!("edge-refused-{name}"));
@@ -192,6 +228,25 @@ fn by_clicks_and_on_a_terminal() {
     assert_eq!(text_of(&harness, PATH), expected.replace("    gain = ", "    result = ").replace("node gain at", "node result at"));
     let reads_x = function("x: f64", "y: f64", &added("x"), &["input x at 40"]);
     assert_eq!(drops(&before, ("y.b", true), 44.0, "edge-on-a-terminal"), reads_x);
+}
+
+/// With "Replace only with Alt", a click on the edge replaces nothing without Alt, and says why; the wire goes on.
+#[test]
+fn by_clicks_alt_replaces() {
+    let before = function("x: f64", "y: f64", &added("2.0"), &["input x at 40"]);
+    let prefs = prefs_with(labcraft_engine::settings::REPLACE_WITH_ALT, json!(true));
+    let mut harness = harness_with(fake_with(&[(PATH, &before)]), prefs);
+    steps(&mut harness, 4);
+    let (from, to) = (of_a_node(&harness, "y.b", true), edge(&harness, true, 149.0));
+    start_wire_at(&mut harness, from);
+    click_at(&mut harness, to, Modifiers::NONE);
+    steps(&mut harness, 3);
+    assert_eq!(text_of(&harness, PATH), before);
+    assert!(says(&harness, "hold Alt to replace it"));
+    click_at(&mut harness, to, Modifiers::ALT);
+    steps(&mut harness, 5);
+    let expected = function("x: f64, b: f64 = 2.0", "y: f64", &added("b"), &["input x at 40", "input b at 152"]);
+    assert_eq!(text_of(&harness, PATH), expected);
 }
 
 /// A drag in progress on each edge, light and dark, in a window of 1280 by 720 and in a small one.

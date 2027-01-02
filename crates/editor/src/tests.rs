@@ -3018,7 +3018,7 @@ fn a_terminal_of_a_node_that_holds_nothing_becomes_one_of_the_function() {
             to: "output r".to_owned(),
             arm: None,
             default: None,
-            replace: false,
+            replace: true,
             y: None,
         })
     );

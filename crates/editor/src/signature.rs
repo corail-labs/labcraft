@@ -1,7 +1,7 @@
 //! The signature on the canvas (visual notation 2.4; decisions of the owner, 2026-11-19): the terminals of the frame of
 //! the function, renamed, typed, given a default or removed; a terminal of a node that holds nothing made an input or an
-//! output of the function, by its context menu or by a wire dropped on the edge of the frame. The canvas says what it
-//! asks; the commands judge it again (`signature.*`, commands.md 6.7).
+//! output of the function by its context menu, and one that holds something too by a wire dropped on the edge of the
+//! frame. The canvas says what it asks; the commands judge it again (`signature.*`, commands.md 6.7).
 
 use std::collections::BTreeSet;
 
@@ -10,6 +10,8 @@ use kit_i18n::{Said, en, says};
 use labcraft_diagram::{Drawing, Holds, Port, Refusal, Shape, type_asked};
 // For a value, `taken` comes from `names_taken`; `signature.add` and `constant.add` judge the name again.
 pub use labcraft_format::fresh;
+use labcraft_format::{Lexer, TokenKind};
+use labcraft_types::{Interner, Report};
 
 use crate::Intent;
 use crate::fields::FieldKind;
@@ -219,13 +221,21 @@ pub(crate) fn made(drawing: &Drawing, port: &Port, ty: String, y: Option<i64>) -
     }
     let name = fresh(base_name(made_base(port, input), "value"), &taken);
     if input {
-        let default = matches!(port.holds, Holds::Constant(_)).then(|| port.literal.clone());
+        let default = (matches!(port.holds, Holds::Constant(_)) || starts_from_a_constant(port)).then(|| port.literal.clone());
         let (arm, replace) = (crate::fields::arm_of(port), holds_something(port));
         Intent::MakeTerminal { terminal: format!("input {name}"), ty, from: name, to: port.name.clone(), arm, default, replace, y }
     } else {
         let (terminal, from) = (format!("output {name}"), crate::wiring::start_name(drawing, port));
-        Intent::MakeTerminal { to: terminal.clone(), terminal, ty, from, arm: None, default: None, replace: false, y }
+        // A value that has the name of the new output gives it as soon as it is there (commands.md 6.7, `wire.occupied`).
+        let replace = name == port.value;
+        Intent::MakeTerminal { to: terminal.clone(), terminal, ty, from, arm: None, default: None, replace, y }
     }
+}
+
+/// Whether `port` is the range that a `for` walks from a constant to a wired end (`0..n`): it is its start that the name of the input means
+/// (commands.md 9.2), so a new wire replaces that constant, and the end keeps its wire.
+pub(crate) fn starts_from_a_constant(port: &Port) -> bool {
+    port.input && port.holds == Holds::Wire && !port.literal.is_empty() && !port.literal.starts_with('[')
 }
 
 /// Whether an input holds a wire or a constant, which a new wire replaces.
@@ -249,15 +259,28 @@ pub(crate) fn made_by_wire(drawing: &Drawing, at: usize) -> Option<Result<String
     if !port.input && looping() {
         return refused("wire.out_of_scope", format!("`{}` is inside a loop: take it out by the right edge of the loop first", port.name));
     }
-    if cut_constant(drawing, at) {
-        return refused("params.invalid", en!("This constant is too long to become a default from here").to_owned());
+    let asked = if port.input { type_asked(drawing, port) } else { known_type(drawing, port).map_or("", String::as_str) };
+    if matches!(port.holds, Holds::Constant(_)) {
+        if cut_constant(drawing, at) {
+            return refused("params.invalid", en!("This constant is too long to become a default from here").to_owned());
+        }
+        if port.unknown || !is_whole_constant(&port.literal) {
+            return refused("params.invalid", en!("What it holds is no constant that an input can have as its default").to_owned());
+        }
     }
-    let asked = Some(if port.input { type_asked(drawing, port) } else { known_type(drawing, port).map_or("", String::as_str) });
-    let held = || port.held.and_then(|ty| drawing.types.get(ty)).map(String::as_str);
-    match asked.filter(|ty| !ty.is_empty()).or_else(held).filter(|ty| !ty.is_empty()) {
+    // What it holds says more than the other input of its type variable.
+    let held = port.held.and_then(|ty| drawing.types.get(ty)).map(String::as_str);
+    match held.or(Some(asked)).filter(|ty| !ty.is_empty()) {
         Some(ty) => Some(Ok(ty.to_owned())),
         None => refused("params.invalid", en!("Its type is not known: add the terminal from the edge of the frame").to_owned()),
     }
+}
+
+/// Whether the constant `literal`, as the file writes it, is one of the language: no hole in it.
+fn is_whole_constant(literal: &str) -> bool {
+    let (mut names, mut report) = (Interner::new(), Report::new(1));
+    let mut tokens = Lexer::new(literal, &mut names, &mut report);
+    tokens.all(|token| token.is_ok_and(|token| token.kind != TokenKind::Question))
 }
 
 /// The title of the frame of the function (`fn settle`, notation 2): the name of the function, which a field renames,

@@ -50,7 +50,7 @@ impl Making {
 
     /// Whether the drop takes the place of a wire, which then retracts.
     pub fn replaces_a_wire(&self, from: &Port) -> bool {
-        from.input && from.holds == Holds::Wire
+        from.input && from.holds == Holds::Wire && !signature::starts_from_a_constant(from)
     }
 }
 
