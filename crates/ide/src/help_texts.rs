@@ -266,6 +266,13 @@ pub(crate) const FOLDER: Text = text(en!("A library of your project. Its name co
 pub(crate) const LIBRARY: Text =
     text(en!("A library that comes with LabCraft. Every project can call its functions; they can be read, not changed."), PANELS);
 
+pub(crate) const LINKED: Text = text(
+    en!(
+        "A library of another folder, which this project uses where it is. Its functions can be called here, and changed in the project where it lives."
+    ),
+    FUNCTIONS,
+);
+
 /// A panel (ide.md 4). Those to come say what they will do in their own words ([`crate::planned`]): none here.
 pub(crate) fn panel(pane: &Pane) -> Option<Text> {
     let says = match pane {

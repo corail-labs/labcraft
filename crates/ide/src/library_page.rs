@@ -1,7 +1,8 @@
 //! The tab of a library (ide.md 3, "The page of a library"): its page, with the fields of its manifest, its functions and its
 //! types, the text of that manifest, read only, and what `Inspector` says of it. What it shows is asked of the session
 //! (`library.describe`) once for each check and after each of its own writes: the window never waits for it (architecture
-//! 12.7). Each field is one command, one step of undo, sent when it is left.
+//! 12.7). Each field is one command, one step of undo, sent when it is left. The page of a library of another folder is read only: it
+//! sends nothing that writes.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
@@ -16,13 +17,16 @@ use kit_shell::inspector::{Field, Note, Page as Inspected, Section};
 use kit_shell::theme::Tokens;
 use labcraft_editor::Theme;
 
-use labcraft_engine::view::{Opened, Published};
+use labcraft_engine::linked::is_linked_file;
+use labcraft_engine::view::{LinkedLibrary, Opened, Published};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::block::{Picked, picker, swatch_of};
 use crate::host::{Host, Reply};
-use crate::panels::Blocks;
+use crate::linking;
+use crate::panels::{Asked, Blocks};
+use crate::table;
 use crate::type_view::READ_WAIT;
 
 /// The column of the names of the fields, and the least width of a page that has it and the hints after the fields *(proposed)*.
@@ -233,6 +237,8 @@ pub(crate) enum Wanted {
     ShowText,
     /// This file of the disk, in the editor of the system.
     OpenFile(PathBuf),
+    /// What the page of a library of another folder offers.
+    Linked(Asked),
 }
 
 /// The tab of one library.
@@ -305,6 +311,11 @@ impl LibraryPage {
         self.described.as_ref().and_then(|described| described.as_ref().ok())
     }
 
+    /// Of a library of another folder: nothing of it is written from here (ide.md 4).
+    fn is_read_only(&self) -> bool {
+        is_linked_file(&self.file)
+    }
+
     /// A rename was sent and has no answer: the folder is the one before or the one after.
     fn is_renaming(&self) -> bool {
         self.sent.iter().any(|(of, _)| *of == Of::Field(Part::Name))
@@ -336,6 +347,9 @@ impl LibraryPage {
 
     /// Sends a command on the library, once it is known which folder it has.
     fn send(&mut self, host: &dyn Host, of: Of, id: &'static str, mut params: Value) {
+        if self.is_read_only() {
+            return;
+        }
         if self.is_renaming() {
             self.held.push((of, id, params));
             return;
@@ -581,9 +595,17 @@ impl LibraryPage {
     pub fn show(&mut self, ui: &mut egui::Ui, given: &Given<'_>) -> Vec<Wanted> {
         self.blocks.refresh(given.host, given.view.checks, &given.view.settings);
         let mut wanted = Vec::new();
+        let linked = given.view.linked_of(&self.file);
+        if let Some(linked) = linked.filter(|linked| linked.place.is_none()) {
+            not_found(ui, linked, given.reads_folders, &mut wanted);
+            return wanted;
+        }
         let Some(described) = self.described(ui, given) else { return wanted };
         if let Some(why) = &described.unread {
             ui.add_space(8.0);
+            if let Some(linked) = linked {
+                original(ui, linked, &mut wanted);
+            }
             ui.label(RichText::new(tl!("This manifest does not read, so its page cannot be shown:")).strong());
             ui.add(egui::Label::new(RichText::new(kit_i18n::message(why)).weak()).wrap());
             if ui.button(tl!("Show the text")).clicked() {
@@ -595,7 +617,7 @@ impl LibraryPage {
         egui::ScrollArea::vertical().id_salt(self.id("scroll")).auto_shrink([false, false]).show(ui, |ui| {
             ui.set_max_width(WIDEST.min(ui.available_width() - BAR));
             ui.add_space(6.0);
-            self.head(ui, given, &described, entered);
+            self.head(ui, given, &described, entered, &mut wanted);
             ui.add_space(8.0);
             ui.separator();
             self.lists(ui, given, &described, &mut wanted);
@@ -604,14 +626,23 @@ impl LibraryPage {
     }
 
     /// Its name, where it comes from, and the fields of its manifest.
-    fn head(&mut self, ui: &mut egui::Ui, given: &Given<'_>, described: &Described, entered: bool) {
+    fn head(&mut self, ui: &mut egui::Ui, given: &Given<'_>, described: &Described, entered: bool, wanted: &mut Vec<Wanted>) {
         ui.horizontal_wrapped(|ui| {
             icon::leading(ui, Icon::Folder, ui.visuals().text_color());
             ui.label(RichText::new(described.name()).heading().strong());
             let alone = self.folder == ".";
-            let of = if alone { tl!("library").to_owned() } else { tf!("library of {project}", project = given.project) };
+            let of = if self.is_read_only() {
+                tl!("library of another folder: read only").to_owned()
+            } else if alone {
+                tl!("library").to_owned()
+            } else {
+                tf!("library of {project}", project = given.project)
+            };
             ui.label(RichText::new(of).weak());
         });
+        if let Some(linked) = given.view.linked_of(&self.file) {
+            original(ui, linked, wanted);
+        }
         if let Some(copied) = &described.copied_from {
             let path = copied.path.as_deref().unwrap_or("?");
             let from = match &copied.version {
@@ -622,6 +653,12 @@ impl LibraryPage {
         }
         ui.add_space(6.0);
         let none = tl!("None");
+        if self.is_read_only() {
+            for part in [Part::Description, Part::Version, Part::Licence, Part::Band] {
+                self.said(ui, described, part);
+            }
+            return;
+        }
         self.row(ui, given, (Part::Name, ""), entered, None);
         self.row(ui, given, (Part::Description, tl!("One sentence that says what it is for")), entered, None);
         self.row(ui, given, (Part::Version, none), entered, Some(tl!("Change it when you give the library to someone")));
@@ -629,15 +666,33 @@ impl LibraryPage {
         self.row(ui, given, (Part::Band, described.name()), entered, Some(tl!("Written on its blocks, and their colour")));
     }
 
+    /// What the manifest says of a field, which is not written from here.
+    fn said(&self, ui: &mut egui::Ui, described: &Described, part: Part) {
+        ui.horizontal_top(|ui| {
+            name_cell(ui, part);
+            let value = match part.of(described) {
+                "" if part == Part::Band => RichText::new(described.name()),
+                "" => RichText::new(tl!("None")).weak(),
+                value => RichText::new(value),
+            };
+            let colour = described.color.as_deref().filter(|_| part == Part::Band).and_then(labcraft_editor::swatch);
+            if let Some(colour) = colour {
+                let (area, _) = ui.allocate_exact_size(Vec2::splat(ui.spacing().interact_size.y), egui::Sense::hover());
+                ui.painter().rect_filled(area.shrink(3.0), 3.0, colour);
+            }
+            // On the line of its name, also on more lines than one.
+            ui.vertical(|ui| {
+                ui.add_space((ui.spacing().interact_size.y - ui.text_style_height(&egui::TextStyle::Body)).max(0.0) / 2.0);
+                ui.add(egui::Label::new(value).wrap());
+            });
+        });
+    }
+
     /// A field after its name; `says`, what a short one is for, after it, or on hover where there is no room.
     fn row(&mut self, ui: &mut egui::Ui, given: &Given<'_>, (part, hint): (Part, &str), entered: bool, says: Option<&str>) {
         let wide = ui.available_width() >= LEAST_WIDE;
         ui.horizontal(|ui| {
-            let width = ui.available_width();
-            let names = NAMES.min(width * 0.35);
-            let (name, _) = ui.allocate_exact_size(Vec2::new(names, ui.spacing().interact_size.y), egui::Sense::hover());
-            let mut label = ui.new_child(egui::UiBuilder::new().max_rect(name).layout(egui::Layout::left_to_right(egui::Align::Center)));
-            label.add(egui::Label::new(RichText::new(part.label()).weak()).truncate());
+            name_cell(ui, part);
             let short = says.is_some();
             let room = (ui.available_width() - if part == Part::Band { 46.0 } else { 0.0 }).max(24.0);
             let field = self.field(ui, given.host, (part, hint), if short { SHORT.min(room) } else { room }, entered);
@@ -720,6 +775,8 @@ impl LibraryPage {
     /// The functions then the types: only the lines that show are drawn, since a library can have thousands.
     fn lists(&mut self, ui: &mut egui::Ui, given: &Given<'_>, described: &Described, wanted: &mut Vec<Wanted>) {
         let rows = Rc::clone(&self.rows);
+        let of_the_project = || given.view.functions.iter().find(|listed| listed.misread.is_none()).map(|listed| listed.file.as_str());
+        let drawn_in = if self.is_read_only() { of_the_project() } else { described.drawn_in() };
         let (_, room) = ui.allocate_space(Vec2::new(ui.available_width(), self.height));
         for nth in seen(&rows, self.height, room, ui.clip_rect()) {
             let Some((row, top)) = rows.get(nth).copied() else { continue };
@@ -734,7 +791,7 @@ impl LibraryPage {
                 Row::Member { types, at } => {
                     let members = if types { &described.types } else { &described.functions };
                     if let Some(member) = members.get(at) {
-                        self.member(ui, rect, given, described, (member, types), wanted);
+                        self.member(ui, rect, given, (described, drawn_in), (member, types), wanted);
                     }
                 }
             }
@@ -755,7 +812,7 @@ impl LibraryPage {
             egui::UiBuilder::new().id_salt(self.id(("title", types))).max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center));
         let mut ui = ui.new_child(builder);
         ui.label(RichText::new(if types { tl!("Types") } else { tl!("Functions") }).strong());
-        if !types {
+        if !types && !self.is_read_only() {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add_enabled(!self.is_renaming(), egui::Button::new(crate::table::name("function.create"))).clicked() {
                     wanted.push(Wanted::NewFunction(if self.folder == "." { String::new() } else { self.folder.clone() }));
@@ -770,7 +827,7 @@ impl LibraryPage {
         ui: &mut egui::Ui,
         rect: Rect,
         given: &Given<'_>,
-        described: &Described,
+        (described, drawn_in): (&Described, Option<&str>),
         (member, is_type): (&Member, bool),
         wanted: &mut Vec<Wanted>,
     ) {
@@ -782,7 +839,9 @@ impl LibraryPage {
             if is_type {
                 icon::paint(ui, Rect::from_center_size(area.center(), Vec2::splat(20.0)), Icon::Table, tokens.text_weak);
             } else {
-                self.blocks.paint(ui, &member.name, true, area, described.drawn_in().filter(|_| member.reads), given.theme);
+                // Those of a library of another folder are drawn in a file of the project, by the name that it gives them.
+                let call = if self.is_read_only() { format!("{}.{}", described.name(), member.name) } else { member.name.clone() };
+                self.blocks.paint(ui, &call, true, area, drawn_in.filter(|_| member.reads), given.theme);
             }
             left = area.right() + 12.0;
         }
@@ -797,7 +856,13 @@ impl LibraryPage {
         let name = RichText::new(&member.name).strong().color(if private { tokens.text_weak } else { tokens.text });
         let name = lines.add(egui::Button::new(name).frame(false).truncate());
         if name.on_hover_text(&member.file).clicked() {
-            wanted.extend(given.view.tab_of_file(&member.file).map(Wanted::Show));
+            let tab = given.view.tab_of_file(&member.file);
+            // The session lists those of a library of another folder once one is shown.
+            let of_it = || {
+                let name = format!("{}.{}", described.name(), member.name);
+                if is_type { Opened::Type(member.file.clone()) } else { Opened::Function(name) }
+            };
+            wanted.extend(tab.or_else(|| self.is_read_only().then(of_it)).map(Wanted::Show));
         }
         let (doc, colour) = match &member.doc {
             _ if !member.reads => (tl!("Its text does not read"), tokens.danger),
@@ -823,6 +888,13 @@ impl LibraryPage {
         let at = Rect::from_min_size(egui::pos2(end, rect.top()), Vec2::new(BOX, LINE));
         let builder = egui::UiBuilder::new().id_salt(self.id(("private", &member.name, is_type))).max_rect(at);
         let mut side = ui.new_child(builder.layout(egui::Layout::right_to_left(egui::Align::Center)));
+        if self.is_read_only() {
+            if private {
+                side.label(RichText::new(tl!("Private")).weak());
+                icon::leading(&mut side, Icon::Lock, tokens.text_weak);
+            }
+            return;
+        }
         let response = side.add(egui::Checkbox::new(&mut ticked, tl!("Private")));
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, ticked, tf!("Private: {name}", name = member.name)));
         if response.changed() {
@@ -843,6 +915,10 @@ impl LibraryPage {
         }
         let Some(text) = described.text.as_deref() else {
             if described.unread.is_some() {
+                return wanted;
+            }
+            if self.is_read_only() {
+                ui.add(egui::Label::new(RichText::new(tl!("This library has no manifest")).weak()).wrap());
                 return wanted;
             }
             let view = tl!("Page");
@@ -917,6 +993,47 @@ impl LibraryPage {
     }
 }
 
+/// The name of a field, in the column of the names.
+fn name_cell(ui: &mut egui::Ui, part: Part) {
+    let names = NAMES.min(ui.available_width() * 0.35);
+    let (name, _) = ui.allocate_exact_size(Vec2::new(names, ui.spacing().interact_size.y), egui::Sense::hover());
+    let mut label = ui.new_child(egui::UiBuilder::new().max_rect(name).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    label.add(egui::Label::new(RichText::new(part.label()).weak()).truncate());
+}
+
+/// Where a library of another folder is, and what opens it there.
+fn original(ui: &mut egui::Ui, linked: &LinkedLibrary, wanted: &mut Vec<Wanted>) {
+    ui.horizontal_wrapped(|ui| {
+        let place = linked.shown_place().unwrap_or_default();
+        let path = linked.path.as_deref().unwrap_or(&place);
+        ui.add(egui::Label::new(RichText::new(path).weak()).truncate()).on_hover_text(&place);
+        if let Some(place) = &linked.place
+            && ui.button(kit_i18n::text(table::EDIT_ORIGINAL)).on_hover_text(tl!("Changes are made there, in the project where it lives")).clicked()
+        {
+            wanted.push(Wanted::Linked(Asked::Linked(linking::Asked::Edit(place.clone()))));
+        }
+    });
+}
+
+/// The page of a library that is not where its entry says, and what can be done. `reads_folders`: the window can choose one.
+fn not_found(ui: &mut egui::Ui, linked: &LinkedLibrary, reads_folders: bool, wanted: &mut Vec<Wanted>) {
+    let name = &linked.page.name;
+    ui.add_space(8.0);
+    let path = linked.path.as_deref().unwrap_or("?");
+    ui.add(egui::Label::new(RichText::new(tf!("The library {name} is not at {path}.", name, path)).strong()).wrap());
+    if reads_folders {
+        ui.add(egui::Label::new(RichText::new(linking::ask_for(name).to_string()).weak()).wrap());
+    }
+    ui.horizontal_wrapped(|ui| {
+        if reads_folders && ui.button(kit_i18n::text(linking::CHOOSE_ITS_FOLDER)).clicked() {
+            wanted.push(Wanted::Linked(Asked::Linked(linking::Asked::Choose(name.clone()))));
+        }
+        if ui.button(table::name("library.unlink")).clicked() {
+            wanted.push(Wanted::Linked(linking::remove(name)));
+        }
+    });
+}
+
 /// The lines of `rows` that show in `clip`, `height` high in all, of a list that has the room `room`.
 fn seen(rows: &[(Row, f32)], height: f32, room: Rect, clip: Rect) -> Range<usize> {
     let (from, to) = (clip.top() - room.top(), clip.bottom() - room.top());
@@ -934,6 +1051,8 @@ pub(crate) struct Given<'a> {
     pub view: &'a Published,
     /// The name of the project.
     pub project: &'a str,
+    /// The window reads folders of the disk, as that of the web does not.
+    pub reads_folders: bool,
     pub theme: Theme,
 }
 

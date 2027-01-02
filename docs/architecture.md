@@ -2325,6 +2325,13 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   gives it up once an answer asked for after the write has it, so that the old value never flashes. The ids of its widgets are made from a
   number of its own, which a rename keeps, and the keyboard with it. What `Problems` offers for an `LC2027` is asked of
   `labcraft_check::kept_by`, never read in the message by the window.
+- **The libraries of other folders** (ide.md 4) are `Published::linked`, made with the check of the root, found or not: the tree lists them
+  (`What::Linked`), and the page of one is a `LibraryPage` that sends nothing that writes (`LibraryPage::send` is its one way out).
+  `linking` of `ide` holds what is asked of them, each one command whose answer comes at a later frame: a copy in the place of a link, another
+  folder, the question of a copy that another library needs too, and the dialog `Add library` (`add_library`), which asks
+  `library.look` of the folder given and keeps its answer with that folder, so that it never shows for another one. A folder of the disk
+  is asked of the app (`Outward::ChooseFolder`, then `Ide::folder_chosen`), and so is the window of an original (`Outward::EditOriginal`): a
+  process started on its manifest, which finds its project (`target::resolve` of `apps/labcraft`).
 - **What the window says** (ide.md 2, "The messages") goes through the module `messages` of `ide`, which draws nothing.
   `Messages` holds the message that passes, one at a time for all the windows, with the window that says it and its kind (a refusal, a tip, the end of a run, the answer
   of `Save`, the step that an undo undid), which says how long it stays and what takes it away; the canvas gives a refusal as `Intent::Say` and a tip

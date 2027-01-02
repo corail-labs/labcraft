@@ -836,7 +836,9 @@ not read opens on `Text`.
 - **A copy** says `Copied from ../bench_a/meas, version 1.2.0`.
 - A manifest that does not read opens on `Text`, with why. One that stops reading while its tab is open keeps its view, as a type
   does: `Page` says why, and offers the text.
-- **A library of `dependencies`** *(planned)* has its page read only, with where it is and `Edit the original in its window`.
+- **A library of `dependencies`** has its page read only: its fields and its box `Private` are texts, `New function…` is not there, and
+  under its name are the path of its folder and `Edit the original in its window`. Its blocks are drawn as the project draws them. One that is
+  not found has its page too, which says where it is looked for, with `Choose its folder…` and `Remove the link`.
 
 ## 4. The panels
 
@@ -901,7 +903,7 @@ not read opens on `Text`.
     is a file over the size limit (`LC0006`), which undo could not put back: the entry is greyed, with the reason on hover. A text
     typed that does not read yet stays in the recovery folder ([commands.md](commands.md) 9.1);
   - a `+` in the header of the panel, in the left or the right area, has `New function…`, `New type ▸` and `New library…`, in the folder of the
-    line that has the keyboard or had it last, else at the root;
+    line that has the keyboard or had it last, else at the root, then `Add library…`;
   - the header and its menu have `Show the current function` too, which opens the folders above the function or the type of the tab
     shown, gives the keyboard to its line and scrolls to it (`view.show_in_project`), greyed when no tab is shown, with the reason on
     hover; and `Collapse all`, which folds every folder under the root line (`view.collapse_project`). The command palette has both,
@@ -1104,33 +1106,42 @@ not read opens on `Text`.
 - The menu of a library has `Open its page` (Enter) and `Open in a window` (`Dock` for one that has a window of its own) first.
 - A private function or type is in weak text, with a padlock after its name; what the padlock means is on hover, and said to a screen reader.
 
+- **`Added libraries`**, a group between the project and `Shipped libraries`, there when the project has some, open at first: a line
+  for each library of `dependencies`, with its version and `linked`, or `not found` in red. Under it, its functions and its types, read
+  only, as those of a shipped library, the private ones too, then its sub-libraries. Its menu: `Open its page` (Enter), `Open in a window`,
+  `Edit the original in its window`, `Copy into the project`, `Choose another folder…`, `Remove the link`, `Help`. What needs the
+  library is greyed for one that is not found, with why.
+- **`Edit the original in its window`** opens the nearest folder above the library that a session opened once (it
+  holds `.labcraft/`, as for a file opened from the system, section 10), with the page of the library shown; else the
+  folder of the library. So a rename made there also reaches the project where the library was born. A window that shows that project
+  already shows the page.
+- **`Copy into the project`** says in the status bar
+  `Copied meas into the project: it no longer follows ../bench_a/meas`, and which files it left out. When another library of
+  `dependencies` uses one that would be copied with it, a dialog names it and offers `Copy both` (`Copy all 3`), or `Cancel`.
+- **`Choose another folder…`** asks for the folder; one that holds another library is refused, and the status bar says why.
+- **When a linked library changed** since the project was last open here, the status bar says once
+  `meas changed since you last opened this project. Open its page`, until the user is there, and a click opens its page. One that only
+  another library brings is named too, and has no page.
+
 Planned for release 0.10.0 ([acceptance-0.10.0.md](acceptance-0.10.0.md)):
 
 - **`Move to ▸`**, in the menu of a function or a type, lists the libraries of the project and its root, then
   `New library…`. When what it calls would stay behind, a dialog names it and offers `Move both` (`Move all 3`), or
   `Cancel`.
-- **`Added libraries`**, a group between the project and `Shipped libraries`, there when the project has some: a line
-  each, with its version and `linked`, or `not found` in red. Under it, its functions and its types, read only, as
-  those of a shipped library. Its menu: `Open its page`, `Edit the original in its window`, `Copy into the project`,
-  `Choose another folder…`, `Remove the link`, `Help`.
-- **`Edit the original in its window`** opens the nearest folder above the library that a session opened once (it
-  holds `.labcraft/`, as for a file opened from the system, section 10), with the page of the library shown; else the
-  folder of the library. So a rename made there also reaches the project where the library was born.
-- **`Copy into the project`** says in the status bar
-  `Copied meas into the project: it no longer follows ../bench_a/meas`.
-- **When a linked library changed** since the project was last open here, a message of the window says
-  `meas changed since you last opened this project`, with `Open its page`.
 
-**The dialog `Add library`** *(planned)*. `Add library…`, in the `+` of `Project` and in the menu of the root line,
-asks for the folder of a library, then shows what is in it: blocks of its public functions, its name, its version, its
+**The dialog `Add library`**. `Add library…`, in the `+` of `Project`, in the menu of the root line and in the command palette,
+asks for the folder of a library, typed in its field or chosen by `Choose…`, then shows what is in it: blocks of its public functions, as many as a row holds, its name, its version, its
 description, how many public functions it has and what it calls. Two choices follow, each with what it means:
-`Link to the folder`, the default, and `Copy into the project`. The button names the library: `Add meas`.
+`Link to the folder`, the default, and `Copy into the project`, which names the libraries that it brings. The button names the library: `Add meas`. Once it is added, its line in
+`Project` has the keyboard.
 
-What stops it is said in the dialog before the click, and the button is greyed: the folder holds no library; the name
+What stops it is said in the dialog before the click (`library.look`), and the button is greyed: the folder holds no library; the name
 is taken, and by which one; a library that it calls is missing, and its name. On another drive, `Link to the folder`
-is greyed, with why.
+is greyed, with why, and the copy is chosen. A folder typed is looked at once the keys stop for 0.4 s *(proposed)*, or on Enter; Enter adds
+the library once it is known. Nothing said of a folder stays for the next one.
 
-On the web, the entry is greyed, with why: the page cannot read a folder outside the project. A folder dropped on the
+On the web, the entry is greyed, with why: the page cannot read a folder outside the project, and no more can `Choose another folder…`
+and `Edit the original in its window`. A folder dropped on the
 page is read with its manifests `labcraft.toml`, which `Download` puts in the zip (section 12 names them beside the
 program files).
 
@@ -1138,8 +1149,9 @@ In `Problems`:
 
 - `LC2027` has `Make to_volts public in meas` under it when `meas` is a library of the project, one step of undo (`library.set_private`);
   none when it is linked. A click on a problem of the manifest of a library opens its text, unless it names a function.
-- *(planned)* `LC0109` has `Choose its folder…` and `Remove the link`, and under it
-  `Ask whoever gave you this project for the folder meas, then choose it here.`
+- `LC0109`, in the manifest of the project, has under it
+  `Ask whoever gave you this project for the folder meas, then choose it here.`, `Choose its folder…` (`library.set_folder`) and
+  `Remove the link` (`library.unlink`). On the web, where its message says what to do, it has `Remove the link` alone.
 
 ## 5. The command palette
 
@@ -1431,7 +1443,7 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
 - **A file opened from the system** (a double click on a `.lcf` or a `.lct` in the Explorer of Windows, or
   `labcraft FILE`) opens the nearest folder above it that a session opened once (it holds `.labcraft/`), else its own
   folder, and shows it in a tab that stays; a window that shows that project already shows it, and comes to the front
-  ([cli.md](cli.md) 8).
+  ([cli.md](cli.md) 8). The `labcraft.toml` of a library opens the project above its folder, on the page of the library.
 - **The seven examples** (`projectile`, `read_voltage`, `check_voltage`, `two_benches`, `soak_bench`, `run_station` and
   `first_bench`) are one project, the folder `examples/`, so one link, `The examples`, opens them all, on the first; the
   start page names the seven under it, as text. `The programs of the RFCs` is a second link.

@@ -72,8 +72,8 @@ pub(crate) struct Listed {
     entries: Vec<Entry>,
 }
 
-/// The functions and the types that the libraries of `dependencies` offer the project, and their sub-libraries: those that only another
-/// library names, and the private ones, are of no use to it. The check of the project was just made: what it read is not read again, and a
+/// The functions and the types of the libraries of `dependencies`, and of their sub-libraries, the private ones said so: those that only
+/// another library names are of no use to the project. The check of the project was just made: what it read is not read again, and a
 /// library whose files did not change since the last time is not parsed again. True when some are left out: all of them together are bounded
 /// as what a check reads of them is.
 pub(crate) fn entries(session: &mut Session) -> (Vec<Entry>, bool) {
@@ -173,7 +173,7 @@ fn entries_in(name: &str, source: &LibrarySource, limits: &Limits) -> Vec<Entry>
         let manifest = library.manifest.as_ref().and_then(|text| text.as_ref().ok());
         let manifest = manifest.and_then(|text| Manifest::read(text.trim_start_matches('\u{feff}')).ok());
         let private = manifest.map(|(manifest, _)| private_of(&manifest)).unwrap_or_default();
-        entries.extend(entries_of(&called, &files, &mut names, None, &private).into_iter().filter(|entry| !entry.private));
+        entries.extend(entries_of(&called, &files, &mut names, None, &private));
         for below in &library.sub_libraries {
             let segment = normalize(&below.name);
             if is_name(&segment) {

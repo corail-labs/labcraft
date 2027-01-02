@@ -54,8 +54,9 @@ usage: labcraft [--lib-path DIR]... [--theme light|dark] [--style FILE] [FOLDER 
 
 Opens FOLDER, a folder of LabCraft files, as a project in the window of the IDE, and draws its functions again
 when its files change. Without FOLDER, the window opens on the start page. FILE, a .lcf or a .lct, opens the
-nearest folder above it that was opened as a project (it holds .labcraft), else its own folder, and shows it; a
-window that shows that project already shows it instead.
+nearest folder above it that was opened as a project (it holds .labcraft), else its own folder, and shows it; the
+labcraft.toml of a library opens the project above its folder on the page of the library. A window that shows that
+project already shows it instead.
 
 options:
   --lib-path DIR       also look for libraries in this folder; can be given several times

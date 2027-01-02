@@ -1,5 +1,5 @@
-//! What `labcraft PATH` opens (`docs/cli.md`, section 8): a folder, or the project of a `.lcf` or `.lct` file, with
-//! that file to show.
+//! What `labcraft PATH` opens (`docs/cli.md`, section 8): a folder, or the project of a `.lcf` or `.lct` file or of the manifest of a
+//! library, with that file to show.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -20,7 +20,8 @@ pub struct Target {
 /// What `path` opens: a folder, or what does not exist, as it is (the window says what is wrong); a `.lcf` or a `.lct`
 /// file, in the nearest folder above it that holds [`MARK`], the folder of the file itself first, at most
 /// [`MAX_ABOVE`], never the home folder, a folder above it or the root of a drive (mcp.md 1); with none, the folder of
-/// the file. Another file is a wrong usage: why.
+/// the file. The manifest of a library, `labcraft.toml`, opens the project above its folder, which can have been opened alone too, so that
+/// a name changed there is changed in that project. Another file is a wrong usage: why.
 pub fn resolve(path: &Path) -> Result<Target, String> {
     if !path.is_file() {
         return Ok(Target { folder: path.to_path_buf(), file: None });
@@ -29,8 +30,9 @@ pub fn resolve(path: &Path) -> Result<Target, String> {
         .extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| extension.eq_ignore_ascii_case("lcf") || extension.eq_ignore_ascii_case("lct"));
-    if !is_program {
-        return Err(format!("`{}` is neither a folder nor a .lcf or .lct file", path.display()));
+    let is_manifest = path.file_name().is_some_and(|name| name == labcraft_engine::walk::MANIFEST);
+    if !is_program && !is_manifest {
+        return Err(format!("`{}` is neither a folder nor a .lcf, a .lct or a labcraft.toml file", path.display()));
     }
     let path = std::path::absolute(path).map_err(|error| format!("`{}`: {error}", path.display()))?;
     // On Unix `absolute` keeps `..`, which the walk up would take for a folder: taken off here, as Windows does.
@@ -45,16 +47,24 @@ pub fn resolve(path: &Path) -> Result<Target, String> {
         kept
     });
     let Some(own) = path.parent() else { return Ok(Target { folder: path.clone(), file: None }) };
+    let folder = if is_manifest { project_above(own) } else { opened_from(own).unwrap_or(own).to_path_buf() };
+    let file = path.strip_prefix(&folder).ok().map(labcraft_engine::walk::slashed);
+    Ok(Target { folder, file })
+}
+
+/// The nearest folder, from `folder` up, that was opened as a project.
+fn opened_from(folder: &Path) -> Option<&Path> {
     let home = std::env::home_dir().and_then(|home| std::fs::canonicalize(home).ok());
-    let folder = own
+    folder
         .ancestors()
         .take(MAX_ABOVE)
         .take_while(|above| std::fs::canonicalize(above).is_ok_and(|real| labcraft_cli::mcp::too_wide(&real, home.as_deref()).is_none()))
         .find(|above| above.join(MARK).is_dir())
-        .unwrap_or(own)
-        .to_path_buf();
-    let file = path.strip_prefix(&folder).ok().map(labcraft_engine::walk::slashed);
-    Ok(Target { folder, file })
+}
+
+/// The project where the library of `folder` lives: the nearest folder above it that was opened as one, else its own folder.
+pub fn project_above(folder: &Path) -> PathBuf {
+    folder.parent().and_then(opened_from).unwrap_or(folder).to_path_buf()
 }
 
 #[cfg(test)]
@@ -106,6 +116,22 @@ mod tests {
         assert_eq!(resolve(&deep).unwrap().folder, scratch.0.join("proj").join("power"));
     }
 
+    /// `Edit the original in its window` (ide.md 4): a name changed there reaches the project where the library was born.
+    #[test]
+    fn the_manifest_of_a_library_opens_the_project_above_it() {
+        let scratch = Scratch::new("manifest");
+        let manifest = scratch.file("bench_a/meas/labcraft.toml");
+        let (bench, meas) = (scratch.0.join("bench_a"), scratch.0.join("bench_a").join("meas"));
+        let page = |folder: &Path, file: &str| Ok(Target { folder: folder.to_path_buf(), file: Some(file.to_owned()) });
+        assert_eq!(resolve(&manifest), page(&meas, "labcraft.toml"), "`bench_a` was never opened");
+        // Opened alone once, it is still a library of `bench_a`.
+        std::fs::create_dir_all(meas.join(MARK)).unwrap();
+        assert_eq!(resolve(&manifest), page(&meas, "labcraft.toml"));
+        std::fs::create_dir_all(bench.join(MARK)).unwrap();
+        assert_eq!(resolve(&manifest), page(&bench, "meas/labcraft.toml"));
+        assert_eq!(project_above(&meas), bench);
+    }
+
     #[test]
     fn a_folder_stays_a_folder_and_another_file_is_wrong_usage() {
         let scratch = Scratch::new("other");
@@ -113,7 +139,7 @@ mod tests {
         let missing = scratch.0.join("missing.lcf");
         assert_eq!(resolve(&missing), Ok(Target { folder: missing.clone(), file: None }));
         let notes = scratch.file("notes.txt");
-        assert_eq!(resolve(&notes), Err(format!("`{}` is neither a folder nor a .lcf or .lct file", notes.display())));
+        assert_eq!(resolve(&notes), Err(format!("`{}` is neither a folder nor a .lcf, a .lct or a labcraft.toml file", notes.display())));
         // The extension in any case, as Windows gives it.
         assert!(resolve(&scratch.file("Main.LCF")).is_ok_and(|target| target.file.as_deref() == Some("Main.LCF")));
     }

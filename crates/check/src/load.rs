@@ -330,6 +330,17 @@ fn over_the_limit(limits: &Limits) -> String {
     format!("files left out: over the limit of {} bytes in a folder", limits.max_library_size)
 }
 
+/// What follows the name in the message of `LC0109`.
+const NOT_AT: &str = "` is not at `";
+
+/// The library of `dependencies` that an `LC0109` does not find, as its message names it: none for another code, and for a name too long for
+/// a report.
+pub fn lost_by(diagnostic: &Diagnostic) -> Option<&str> {
+    let message = diagnostic.message.strip_prefix("the library `").filter(|_| diagnostic.code() == Code::Lc0109)?;
+    let (name, _) = message.split_once(NOT_AT)?;
+    (!labcraft_types::is_cut(name)).then_some(name)
+}
+
 impl Loader<'_> {
     /// Sub-libraries are flattened with a stack of our own: `check` does not know how deep its host walked.
     fn add_root(&mut self, root: LibrarySource) {
@@ -1037,8 +1048,7 @@ impl Loader<'_> {
 
     fn link_entry(&mut self, scope: usize, entry: &Dependency, place: &Path) -> Result<Target, (Code, String, Vec<Related>)> {
         let name = &entry.name;
-        let not_there =
-            |path: &str, why: &str| (Code::Lc0109, format!("the library `{name}` is not at `{}`: {why} (4.3)", cut_text(path)), Vec::new());
+        let not_there = |path: &str, why: &str| (Code::Lc0109, format!("the library `{name}{NOT_AT}{}`: {why} (4.3)", cut_text(path)), Vec::new());
         let path = entry.path.as_ref().map_err(|why| (Code::Lc0108, why.clone(), Vec::new()))?;
         let root = self.scopes.first().filter(|root| root.name.as_ref() == Some(name));
         let root = root.map(|root| Related { message: "the project bears this name".to_owned(), file: root.manifest.clone(), span: None });

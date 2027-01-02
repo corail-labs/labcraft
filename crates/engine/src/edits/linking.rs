@@ -189,7 +189,7 @@ pub(super) fn name_of(session: &Session, folder: &Path) -> Result<(String, Says)
 /// The path that an entry of the project writes for this folder.
 fn path_to(session: &Session, folder: &Path) -> Result<String, CommandError> {
     paths::relative(&session.root, folder).ok_or_else(|| {
-        let message = "no relative path leads there from the project, as from another drive: the library can only be copied, with `mode` `copy`";
+        let message = "no relative path leads there from the project, as from another drive: the library can only be copied";
         CommandError::of("params.invalid", "from", message)
     })
 }

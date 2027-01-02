@@ -2,6 +2,7 @@
 # context<TAB>English<TAB>French, sorted. Contexts: none, a meaning, @plural (one|other), @id (a command), @msg (a message), key (a key of the keyboard).
 	 places	 places
 	(the project)	(le projet)
+	../bench_a/meas	../bench_a/meas
 	1 iteration	1 itération
 	A `for parallel` takes no `until` (spec 6.2)	Une `for parallel` ne prend pas de `until` (spec 6.2)
 	A `for parallel` takes no carry (spec 6.2)	Une `for parallel` ne prend pas de carry (spec 6.2)
@@ -11,6 +12,7 @@
 	A `loop` takes no value: draw it on the empty canvas	Un `loop` ne prend aucune valeur : le dessiner sur le canvas vide
 	A `match` looks at a boolean, an integer without a unit, a text or an enumeration	Un `match` examine un booléen, un entier sans unité, un texte ou une énumération
 	A bend goes on the empty canvas: a click on a terminal ends the wire	Un coude se pose sur le canvas vide : un clic sur un terminal termine le wire
+	A change made in that folder changes this project too. Whoever gets this project needs the folder as well.	Une modification faite dans ce dossier change aussi ce projet. Qui reçoit ce projet a aussi besoin du dossier.
 	A click brings a window to the front	Un clic met la fenêtre au premier plan
 	A connection to an instrument or a device. Wire it through each node that uses it: they then run in that order.	Une connexion à un instrument ou à un appareil. La faire passer par chaque node qui s’en sert : ils s’exécutent alors dans cet ordre.
 	A constant goes in the frame of its node or in one around it, where its input sees it	Une constante va dans le frame de son node ou dans un frame qui l’entoure, là où son entrée la voit
@@ -26,8 +28,11 @@
 	A function, a type or a value: 240 V	Une fonction, un type ou une valeur : 240 V
 	A graphical dataflow language and IDE, in Rust. MIT OR Apache-2.0.	Un langage et un IDE de programmation graphique à flot de données, en Rust. MIT OR Apache-2.0.
 	A length of time.	Une durée.
+	A library of another folder, which this project uses where it is. Its functions can be called here, and changed in the project where it lives.	Une bibliothèque d’un autre dossier, que ce projet utilise là où elle est. Ses fonctions s’appellent d’ici, et se modifient dans le projet où elle se trouve.
+	A library of another project. What it holds is shown here before it is added.	Une bibliothèque d’un autre projet. Son contenu s’affiche ici avant qu’elle soit ajoutée.
 	A library of your project. Its name comes before that of its functions: `psu.set_voltage`.	Une bibliothèque du projet. Son nom précède celui de ses fonctions : `psu.set_voltage`.
 	A library that comes with LabCraft. Every project can call its functions; they can be read, not changed.	Une bibliothèque fournie avec LabCraft. Tout projet peut appeler ses fonctions ; elles se lisent mais ne se modifient pas.
+	A library that comes with {asked} is used by {others} too. One name is one library, so all are copied together, in one step.	Une bibliothèque qui vient avec {asked} sert aussi à {others}. Un nom désigne une seule bibliothèque : tout est donc copié ensemble, en une seule étape.
 	A line of this description is too long to edit here: edit it in the {view} view	Une ligne de cette description est trop longue pour être modifiée ici : la modifier dans la vue {view}
 	A line of this documentation is too long to edit here: edit it in the {view} view	Une ligne de cette documentation est trop longue pour être modifiée ici : la modifier dans la vue {view}
 	A line outside the structure reads this field: change it in the view `{view}`	Une ligne hors de la structure lit ce champ : le modifier dans la vue `{view}`
@@ -89,6 +94,7 @@
 	Above	Au-dessus
 	Accept a wire of the wrong type	Accepter un wire du mauvais type
 	Actual size	Taille réelle
+	Add	Ajouter
 	Add LabCraft to the MCP clients of this computer	Ajouter LabCraft aux clients MCP de cet ordinateur
 	Add `carry name = initial` to a loop	Ajouter `carry name = initial` à une loop
 	Add `collect value` to a loop	Ajouter `collect value` à une loop
@@ -121,6 +127,7 @@
 	Add input	Ajouter une entrée
 	Add last	Ajouter un last
 	Add library	Ajouter une bibliothèque
+	Add library…	Ajouter une bibliothèque…
 	Add member	Ajouter un membre
 	Add node	Ajouter un node
 	Add one node that reads the element `{input}`, and wire to it what read `{input}` as a value	Ajouter un node qui lit l’élément `{input}`, et y relier ce qui lisait `{input}` comme une valeur
@@ -138,7 +145,9 @@
 	Add value	Ajouter une valeur
 	Add variant	Ajouter une variante
 	Add yield	Ajouter un yield
+	Add {name}	Ajouter {name}
 	Add {n} holes	Ajouter {n} holes
+	Added libraries	Bibliothèques ajoutées
 	Added to the front panel: control `{name}: {kind}`	Ajouté au panneau : contrôle `{name}: {kind}`
 	Added to the front panel: indicator `{name}: {kind}`	Ajouté au panneau : indicateur `{name}: {kind}`
 	Adds a node: type a few letters of its name.	Ajoute un node : taper quelques lettres de son nom.
@@ -178,6 +187,7 @@
 	Ask GitHub for a newer release	Demander à GitHub s’il existe une version plus récente
 	Ask GitHub for a newer release at start and once a day.	Demander à GitHub s’il existe une version plus récente, au démarrage et une fois par jour.
 	Ask an agent…	Demander à un agent…
+	Ask whoever gave you this project for the folder {name}, then choose it here.	Demander le dossier {name} à la personne qui a donné ce projet, puis le choisir ici.
 	Asking…	Interrogation…
 	Asks to connect: answer in the dialog of the window	Demande à se connecter : répondre dans la boîte de dialogue de la fenêtre
 	Attach to its input	Attacher à son entrée
@@ -217,6 +227,7 @@
 	Change the type that an alias names	Changer le type que nomme un alias
 	Change the view state of a function that its file does not hold	Changer l’état de la vue d’une fonction, que son fichier ne contient pas
 	Change what an agent may do, or disconnect it	Modifier ce qu’un agent a le droit de faire, ou le déconnecter
+	Changes are made there, in the project where it lives	Les modifications se font là-bas, dans le projet où elle se trouve
 	Channel color	Couleur des canaux
 	Check a library and every library it uses, and return the diagnostics	Vérifier une bibliothèque et toutes les bibliothèques qu’elle utilise, et renvoyer les diagnostics
 	Check a library, then run one of its functions and return its report	Vérifier une bibliothèque, puis lancer une de ses fonctions et renvoyer son rapport
@@ -227,8 +238,14 @@
 	Check the name: its spelling, the library before it, and whether something else has it already.	Vérifier le nom : son orthographe, la bibliothèque qui le précède, et s’il n’est pas déjà pris.
 	Checking…	Vérification…
 	Checks the voltage of a multimeter against its limits	Vérifie la tension d’un multimètre par rapport à ses limites
+	Choose another folder	Choisir un autre dossier
+	Choose another folder…	Choisir un autre dossier…
+	Choose its folder…	Choisir son dossier…
+	Choose the folder of a library	Choisir le dossier d’une bibliothèque
+	Choose the folder of a library first	Choisir d’abord le dossier d’une bibliothèque
 	Choose the type of {call} first, or Escape to add it without one	Choisir d’abord le type de {call}, ou Échap pour l’ajouter sans
 	Choose what to look in	Choisir où chercher
+	Choose…	Choisir…
 	Clear	Effacer
 	Clear constant	Effacer la constante
 	Click a node, a wire or a terminal	Cliquer sur un node, un wire ou un terminal
@@ -236,6 +253,7 @@
 	Click the line to see the node on the canvas, then follow its wires: where they come from, and what its structure must give.	Cliquer sur la ligne pour voir le node sur le canvas, puis suivre ses wires : d’où ils viennent, et ce que sa structure doit donner.
 	Click to go to the error	Cliquer pour aller à l’erreur
 	Click to go to the node	Cliquer pour aller au node
+	Click to open its page	Cliquer pour ouvrir sa page
 	Click to open the report	Cliquer pour ouvrir le rapport
 	Click to report this bug	Cliquer pour signaler ce bug
 	Click to show Run	Cliquer pour afficher Exécution
@@ -282,7 +300,12 @@
 	Controls	Contrôles
 	Copied from {path}	Copiée de {path}
 	Copied from {path}, version {version}	Copiée de {path}, version {version}
+	Copied {libraries} into the project: they no longer follow their folders	{libraries} copiés dans le projet : ils ne suivent plus leurs dossiers
+	Copied {name} into the project	{name} copié dans le projet
+	Copied {name} into the project: it no longer follows {path}	{name} copié dans le projet : il ne suit plus {path}
 	Copy	Copier
+	Copy all {count}	Copier les {count}
+	Copy both	Copier les deux
 	Copy fragment	Copier un fragment
 	Copy into the project	Copier dans le projet
 	Copy picture	Copier l’image
@@ -375,6 +398,7 @@
 	Edit	Édition
 	Edit patterns of `{name}`…	Modifier les patterns de `{name}`…
 	Edit text	Modifier le texte
+	Edit the original in its window	Modifier l’original dans sa fenêtre
 	Editor	Éditeur
 	Edits	Modifications
 	Element	Élément
@@ -453,6 +477,7 @@
 	Fold every folder of the project in the panel Project	Replier tous les dossiers du projet dans le panneau Projet
 	Fold {title}	Replier {title}
 	Folder	Dossier
+	Folder of the library	Dossier de la bibliothèque
 	Follow it on GitHub	Suivre sur GitHub
 	Follow the mask	Suivre le masque
 	For a desktop that keeps Alt+drag.	Pour un bureau qui réserve Alt+glisser.
@@ -524,13 +549,20 @@
 	Install and close LabCraft	Installer et fermer LabCraft
 	Install and run an example	Installer LabCraft et lancer un exemple
 	Install now	Installer maintenant
+	It brings {libraries}, which it uses.	Elle amène {libraries}, qu’elle utilise.
 	It calls	Elle appelle
+	It calls {libraries}, from a folder of libraries given to LabCraft.	Elle appelle {libraries}, d’un dossier de bibliothèques donné à LabCraft.
+	It calls {libraries}, from other folders.	Elle appelle {libraries}, d’autres dossiers.
+	It calls {libraries}, of this project.	Elle appelle {libraries}, de ce projet.
+	It calls {libraries}, shipped with LabCraft.	Elle appelle {libraries}, fourni avec LabCraft.
 	It carries no value: the node at its end waits for the one at its start.	Il ne porte aucune valeur : le node à son arrivée attend celui à son départ.
 	It changes files of the project, and runs a program.	Modifie des fichiers du projet et exécute un programme.
 	It changes files of the project.	Modifie des fichiers du projet.
 	It goes nowhere yet, so the function does not run. Click its end, then click it again to go on; {key:ide.delete} removes it.	Il ne mène encore nulle part, la fonction ne s’exécute donc pas. Cliquer sur son extrémité, puis cliquer à nouveau pour continuer ; {key:ide.delete} le retire.
 	It has no default: a call has to give it already	Il n’y a pas de valeur par défaut : un appel doit déjà la donner
 	It has no documentation yet.	Pas encore de documentation.
+	It is being added	Ajout en cours
+	It is not found: choose its folder first	Elle est introuvable : choisir d’abord son dossier
 	It is the first line	C’est la première ligne
 	It is the last line	C’est la dernière ligne
 	It is the only arm: delete the structure instead	C’est le seul arm : supprimer plutôt la structure
@@ -597,6 +629,7 @@
 	Line	Ligne
 	Line {line} of {file} draws no node: the view {text} shows it	La ligne {line} de {file} ne dessine aucun node : la vue {text} la montre
 	Line {line}, column {column}	Ligne {line}, colonne {column}
+	Link to the folder	Lier au dossier
 	Linux box	Machine Linux
 	List	Liste
 	List commands	Lister les commandes
@@ -654,6 +687,7 @@
 	Menu of {title}	Menu de {title}
 	Minimize	Réduire
 	More buttons	Plus de boutons
+	More than {count} public functions.	Plus de {count} fonctions publiques.
 	Move	Déplacer
 	Move a detached tab back among the tabs of the project	Ramener un onglet détaché parmi les onglets du projet
 	Move a field or a variant to a position	Déplacer un champ ou une variante à une position
@@ -739,6 +773,7 @@
 	No function yet	Pas encore de fonction
 	No glide when nodes move.	Pas de glissement quand les nodes bougent.
 	No indicator of the front panel shows a value of this type	Aucun indicateur du panneau ne montre une valeur de ce type
+	No library is there	Il n’y a pas de bibliothèque à cet endroit
 	No library to call yet	Aucune bibliothèque à appeler pour l’instant
 	No node gives this input its value	Aucun node ne donne sa valeur à cette entrée
 	No node goes into this wire	Aucun node ne s’insère dans ce wire
@@ -835,6 +870,7 @@
 	Open the front panel in a window of its own: the person who runs the bench sees the panel, and nothing else.	Ouvrir le panneau dans sa propre fenêtre : la personne qui fait tourner le banc voit le panneau, et rien d’autre.
 	Open the function of the call selected, or show where the name at the cursor is defined	Ouvrir la fonction de l’appel sélectionné, ou montrer où est défini le nom sous le curseur
 	Open the operator window of a function: its panel alone, with Run and Abort	Ouvrir la fenêtre opérateur d’une fonction : son panneau seul, avec Lancer et Interrompre
+	Open the page of {name}	Ouvrir la page de {name}
 	Open the release page	Ouvrir la page de la version
 	Operator window	Fenêtre opérateur
 	Or find every use of a function, a type or an element of the front panel.	Ou trouver toutes les utilisations d’une fonction, d’un type ou d’un élément du panneau.
@@ -948,7 +984,6 @@
 	Remove fixed position	Retirer la position fixe
 	Remove fixed positions so that the automatic placement arranges them	Retirer les positions fixées pour que le placement automatique les réorganise
 	Remove last `{name}`	Retirer le last `{name}`
-	Remove library link	Retirer le lien vers une bibliothèque
 	Remove member	Retirer un membre
 	Remove part	Retirer une partie
 	Remove terminal	Retirer un terminal
@@ -961,6 +996,7 @@
 	Remove the fixed position	Retirer la position fixe
 	Remove the fixed position of elements of the panel	Retirer la position fixe d’éléments du panneau
 	Remove the fixed size	Retirer la taille fixe
+	Remove the link	Retirer le lien
 	Remove the types	Retirer les types
 	Remove the value	Retirer la valeur
 	Remove this branch	Retirer cette branche
@@ -1066,6 +1102,7 @@
 	Save the project held in memory as a zip	Enregistrer dans un zip le projet gardé en mémoire
 	Say what a library of another folder holds, and what stops it from being added	Dire ce que contient une bibliothèque d’un autre dossier, et ce qui empêche de l’ajouter
 	Say what a library of the project holds, what it uses and what uses it	Dire ce que contient une bibliothèque du projet, ce qu’elle utilise et ce qui l’utilise
+	Say where a library of another folder is now	Indiquer où se trouve maintenant une bibliothèque d’un autre dossier
 	Scroll bars	Barres de défilement
 	Search	Rechercher
 	Search a command, or type an id and a JSON object	Rechercher une commande, ou saisir un id et un objet JSON
@@ -1112,7 +1149,6 @@
 	Set documentation	Définir la documentation
 	Set element argument	Définir l’argument élément
 	Set label	Définir le label
-	Set library folder	Modifier le dossier d’une bibliothèque
 	Set library manifest	Modifier le manifeste d’une bibliothèque
 	Set library mask	Définir le masque de la bibliothèque
 	Set member type	Définir le type d’un membre
@@ -1279,6 +1315,7 @@
 	The last step of the history	La dernière étape de l’historique
 	The layout of the window and the recent projects are not kept in `{folder}`: {why}	La disposition de la fenêtre et les projets récents ne sont pas conservés dans `{folder}` : {why}
 	The library has more than this page shows.	La bibliothèque contient plus que ce que cette page affiche.
+	The library {name} is not at {path}.	La bibliothèque {name} n’est pas dans {path}.
 	The lines that the last run of the function wrote with `console.write_line`, as they come, each with its time. `Copy` in the menu of a right click copies a line.	Les lignes que la dernière exécution de la fonction a écrites avec `console.write_line`, à mesure qu’elles arrivent, chacune avec son heure. `Copier` dans le menu d’un clic droit copie une ligne.
 	The list is cut: search to narrow it	La liste est coupée : rechercher pour la réduire
 	The list of the functions does not have it, or not yet. Open it to see what it is.	La liste des fonctions ne le contient pas, ou pas encore. L’ouvrir pour voir ce que c’est.
@@ -1297,6 +1334,7 @@
 	The programs of the RFCs	Les programmes des RFC
 	The programs that the RFCs of the language give	Les programmes que donnent les RFC du langage
 	The project changed since this search.	Le projet a changé depuis cette recherche.
+	The project has all it needs. A change made in that folder no longer comes here.	Le projet a tout ce qu’il lui faut. Une modification faite dans ce dossier n’arrive plus ici.
 	The project holds `{key}`: change it in {settings}	Le projet contient `{key}` : le modifier dans {settings}
 	The project holds no setting to reset	Le projet ne contient aucun réglage à réinitialiser
 	The project kept for an MCP client started in a folder that no window shows.	Le projet gardé pour un client MCP démarré dans un dossier qu’aucune fenêtre n’affiche.
@@ -1340,6 +1378,7 @@
 	The value that the match looks at	La valeur que le match examine
 	The values of the last run on the wires.	Les valeurs de la dernière exécution sur les wires.
 	The values shown are those of the last run recorded: this goes back to them from a trace opened by hand	Les valeurs affichées sont celles de la dernière exécution enregistrée : ceci y revient depuis une trace ouverte à la main
+	The web page cannot read a folder outside the project	La page web ne peut pas lire un dossier hors du projet
 	The whole array	Le tableau entier
 	The whole file as it is written, with its names and its constants.	Le fichier entier tel qu’il est écrit, avec ses noms et ses constantes.
 	The whole of `{function}`.	Tout `{function}`.
@@ -1375,6 +1414,7 @@
 	This is about LabCraft, not your program. The button of the line, when it has one, opens what to correct.	Ceci concerne LabCraft, pas le programme. Le bouton de la ligne, quand elle en a un, ouvre ce qu’il faut corriger.
 	This is about the front panel, the layout or the block. Correct it in the view `Panel`, `Block` or `Diagram`, or in `Text`.	Ceci concerne le panneau, la disposition ou le bloc. Corriger dans la vue `Panneau`, `Bloc` ou `Diagramme`, ou dans `Texte`.
 	This key acts on the diagram: click it first	Cette touche agit sur le diagramme : cliquer d’abord dessus
+	This library has no manifest	Cette bibliothèque n’a pas de manifeste
 	This library has no manifest: a field of its {view} makes one	Cette bibliothèque n’a pas de manifeste : un champ de sa vue {view} en crée un
 	This loop no longer stops on the first error: only a carry of an `error` stops it (spec 6.3)	Cette loop ne s’arrête plus à la première erreur : seul un carry d’une `error` l’arrête (spec 6.3)
 	This loop will stop on the first error that the carry holds (spec 6.3)	Cette loop s’arrêtera à la première erreur que contient le carry (spec 6.3)
@@ -1432,6 +1472,7 @@
 	Update to {version}	Mettre à jour vers {version}
 	Updates	Mises à jour
 	Use a library of another folder, by a link or a copy	Utiliser une bibliothèque d’un autre dossier, par un lien ou une copie
+	Use a library of another project, by a link to its folder or a copy	Utiliser une bibliothèque d’un autre projet, par un lien vers son dossier ou par une copie
 	Used	Utilisé
 	Used of {member}: {text}	Utilisations de {member} : {text}
 	User	Utilisateur
@@ -1657,8 +1698,10 @@
 	label `{label}` removed	label `{label}` supprimé
 	later	plus tard
 	library	bibliothèque
+	library of another folder: read only	bibliothèque d’un autre dossier : lecture seule
 	library of {project}	bibliothèque de {project}
 	library {path}	bibliothèque {path}
+	linked	liée
 	loop	loop
 	match…	match…
 	more than {limit} bytes	plus de {limit} octets
@@ -1842,6 +1885,7 @@
 	{kind} as control: drag it onto the panel	{kind} en contrôle : le faire glisser sur le panneau
 	{kind} as indicator: drag it onto the panel	{kind} en indicateur : le faire glisser sur le panneau
 	{kind}: show the diagram of a function to draw it there	{kind} : afficher le diagramme d’une fonction pour l’y dessiner
+	{libraries} changed since you last opened this project	{libraries} : modifié depuis la dernière ouverture de ce projet
 	{line}, copied into your documents	{line}, copié dans les documents
 	{line}, opened in this page, in memory	{line}, ouvert dans cette page, en mémoire
 	{list} and {last}	{list} et {last}
@@ -1861,6 +1905,8 @@
 	{node} lost {n} errors: {category}: {message}	{node} a perdu {n} erreurs : {category} : {message}
 	{problem}: the values are read only once	{problem} : les valeurs ne sont lues qu’une fois
 	{read} of {count} iterations, spread evenly	{read} itérations sur {count}, réparties régulièrement
+	{said}. {files}: {first}	{said}. {files} : {first}
+	{said}. {open}	{said}. {open}
 	{send} goes to the maintainers of LabCraft, in a private place. No account needed.	{send} s’adresse aux mainteneurs de LabCraft, dans un endroit privé. Aucun compte nécessaire.
 	{settings}: {why}	{settings} : {why}
 	{step} in {function}	{step} dans {function}
@@ -1870,6 +1916,7 @@
 	{title} logo	Logo de {title}
 	{title}: changed	{title} : modifié
 	{ty}, optional	{ty}, facultatif
+	{version} · linked	{version} · liée
 	{view} holds changes not written yet: read only until they are	{view} contient des modifications pas encore écrites : lecture seule jusque-là
 	{view}: it has no icon at the bottom, where its tab is always there	{view} : elle n’a pas d’icône en bas, où son onglet est toujours là
 	{what} passes the 4 GiB of a zip without zip64, which LabCraft does not write	{what} dépasse les 4 GiB d’un zip sans zip64, que LabCraft n’écrit pas
@@ -1894,7 +1941,11 @@
 @msg	`{first}` and {v1} other files have changed since this run	`{first}` et {v1} autres fichiers ont changé depuis cette exécution
 @msg	`{first}` has changed since this run	`{first}` a changé depuis cette exécution
 @msg	`{found}` where `{expected}` is expected	`{found}` là où `{expected}` est attendu
+@msg	`{given}` is a file, not the folder of a library	`{given}` est un fichier, pas le dossier d’une bibliothèque
+@msg	`{given}` is in the project: a folder of it is a library already, which a `use` finds with no entry	`{given}` est dans le projet : un de ses dossiers est déjà une bibliothèque, qu’un `use` trouve sans entrée
 @msg	`{named}` is a structure: moving a structure into another frame is not done yet; move the nodes it holds	`{named}` est une structure : le déplacement d’une structure dans un autre frame n’est pas encore fait ; déplacer les nodes qu’elle contient
+@msg	`{name}` is in the `dependencies` of the project already: `library.set_folder` gives it another folder	`{name}` est déjà dans les `dependencies` du projet : `library.set_folder` lui donne un autre dossier
+@msg	`{name}` is the name of a library of LabCraft, which this one would hide	`{name}` est le nom d’une bibliothèque de LabCraft, que celle-ci masquerait
 @msg	`{name}` would no longer be seen where it is read: another value hides it (R-3)	`{name}` ne serait plus visible là où il est lu : une autre valeur le masque (R-3)
 @msg	`{read}` cannot be seen from there: a value of the same name hides it (R-3)	`{read}` n’est pas visible de là : une valeur de même nom le masque (R-3)
 @msg	`{v1}` already holds `{held}`: hold Alt to replace it	`{v1}` contient déjà `{held}` : maintenir Alt pour le remplacer
@@ -1928,14 +1979,19 @@
 @msg	no default: a call gives it	pas de valeur par défaut : un appel la donne
 @msg	no node to move	aucun node à déplacer
 @msg	no parameter of the callee, nor a field of its template, names this argument: it takes no wire	aucun paramètre de la fonction appelée, ni aucun champ de son template, ne nomme cet argument : il ne prend pas de wire
+@msg	no relative path leads there from the project, as from another drive: the library can only be copied	aucun chemin relatif n’y mène depuis le projet, par exemple depuis un autre disque : la bibliothèque peut seulement être copiée
 @msg	nothing inside reads it yet	rien ne le lit encore à l’intérieur
 @msg	nothing reads `{name}`: a wire gives its value to what reads it (spec 5.1)	rien ne lit `{name}` : un wire donne sa valeur à ce qui la lit (spec 5.1)
 @msg	runs need threads, which the WASM build of M0 does not have (D-22)	une exécution demande des threads, que la version WASM n’a pas (D-22)
 @msg	something that it uses has an error, which `Problems` lists	quelque chose qu’elle utilise a une erreur, que `Problèmes` liste
 @msg	the callee has no input of this name: it takes no wire and no other constant	la fonction appelée n’a pas d’entrée de ce nom : elle ne prend ni wire ni autre constante
 @msg	the constant is inside a structure that this input does not see: drop it on an input that sees it	la constante est dans une structure que cette entrée ne voit pas : la déposer sur une entrée qui la voit
+@msg	the folder holds no library: no function, no type and no manifest directly in it	le dossier ne contient pas de bibliothèque : ni fonction, ni type, ni manifeste directement dedans
+@msg	the library `{name}` holds the project itself: it can only be linked	la bibliothèque `{name}` contient le projet lui-même : elle peut seulement être liée
+@msg	the library there is `{v1}`, not `{name}`: `library.add` adds it	la bibliothèque qui s’y trouve est `{v1}`, pas `{name}` : `library.add` l’ajoute
 @msg	the move would close a cycle: a structure would read what it gives (spec 6.2)	le déplacement fermerait un cycle : une structure lirait ce qu’elle donne (spec 6.2)
 @msg	the nodes are in that frame already	les nodes sont déjà dans ce frame
+@msg	the project has a folder or a file `{name}` already, where the copy would go	le projet a déjà un dossier ou un fichier `{name}`, là où irait la copie
 @msg	the run stopped on a fault	l’exécution s’est arrêtée sur une erreur
 @msg	the run was aborted	l’exécution a été interrompue
 @msg	the source of an arm is written in the arm: a double-click on its tab, or the context menu, changes it	la source d’un arm s’écrit dans l’arm : un double-clic sur son onglet, ou le menu contextuel, la modifie
@@ -1943,7 +1999,9 @@
 @msg	the trace has no end: the run did not finish writing it	la trace n’a pas de fin : l’exécution n’a pas fini de l’écrire
 @msg	the trace was cut: the values end at the last iteration traced	la trace a été coupée : les valeurs s’arrêtent à la dernière itération tracée
 @msg	the value does not go to `{expected}`	la valeur ne va pas vers `{expected}`
+@msg	there is no folder `{given}`	il n’y a pas de dossier `{given}`
 @msg	this structure has no name that a command gives it: give it a label first	cette structure n’a aucun nom qu’une commande lui donne : lui donner d’abord un label
+@msg	{who} of `{v1}` uses the library `{v2}`, which it does not find here{hint}	{who} de `{v1}` utilise la bibliothèque `{v2}`, introuvable ici{hint}
 @plural	({n} error)|({n} errors)	({n} erreur)|({n} erreurs)
 @plural	Make {n} edits at once|Make {n} edits at once	Faire {n} modifications à la fois|Faire {n} modifications à la fois
 @plural	Removed `{member}`: more than {n} uses are now unknown. {ctrl}+Z puts it back.|Removed `{member}`: more than {n} uses are now unknown. {ctrl}+Z puts it back.	`{member}` supprimé : plus de {n} utilisation est devenue inconnue. {ctrl}+Z le remet.|`{member}` supprimé : plus de {n} utilisations sont devenues inconnues. {ctrl}+Z le remet.
@@ -1962,6 +2020,7 @@
 @plural	{n} event|{n} events	{n} événement|{n} événements
 @plural	{n} file does not read: its results are missing|{n} files do not read: their results are missing	{n} fichier ne se lit pas : ses résultats manquent|{n} fichiers ne se lisent pas : leurs résultats manquent
 @plural	{n} file does not read: its uses are missing|{n} files do not read: their uses are missing	{n} fichier ne se lit pas : ses utilisations manquent|{n} fichiers ne se lisent pas : leurs utilisations manquent
+@plural	{n} file left out, which is no simulation file|{n} files left out, which are no simulation files	{n} fichier laissé, qui n’est pas un fichier de simulation|{n} fichiers laissés, qui ne sont pas des fichiers de simulation
 @plural	{n} function|{n} functions	{n} fonction|{n} fonctions
 @plural	{n} more in {problems}|{n} more in {problems}	{n} de plus dans {problems}|{n} de plus dans {problems}
 @plural	{n} more line not kept|{n} more lines not kept	{n} ligne de plus, non conservée|{n} lignes de plus, non conservées
@@ -1970,6 +2029,7 @@
 @plural	{n} or more file does not read: its uses are missing|{n} or more files do not read: their uses are missing	{n} fichier ou plus ne se lit pas : ses utilisations manquent|{n} fichiers ou plus ne se lisent pas : leurs utilisations manquent
 @plural	{n} point|{n} points	{n} point|{n} points
 @plural	{n} problem|{n} problems	{n} problème|{n} problèmes
+@plural	{n} public function.|{n} public functions.	{n} fonction publique.|{n} fonctions publiques.
 @plural	{n} result in {places}|{n} results in {places}	{n} résultat dans {places}|{n} résultats dans {places}
 @plural	{n} result|{n} results	{n} résultat|{n} résultats
 @plural	{n} setting of this computer ({store}) will be reset.|{n} settings of this computer ({store}) will be reset.	{n} réglage de cet ordinateur ({store}) sera réinitialisé.|{n} réglages de cet ordinateur ({store}) seront réinitialisés.

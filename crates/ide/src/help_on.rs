@@ -25,6 +25,8 @@ pub enum Topic {
     Folder(String),
     /// A shipped library, or the group of them all.
     Library(String),
+    /// A library of another folder, a sub-library of one, or the group of them all.
+    Linked(String),
     /// A function or a type, as `functions.list` names it; `file`: none for a primitive.
     Callable {
         name: String,

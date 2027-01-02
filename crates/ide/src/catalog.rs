@@ -212,6 +212,14 @@ fn level(examples: &[Example]) -> Option<start::Level> {
     Some(start::Level { name: kit_i18n::text(name).to_owned(), line: kit_i18n::text(line).to_owned(), holds })
 }
 
+/// Why no library of another folder is added, chosen or opened on the web (ide.md 4).
+pub const NO_FOLDERS: &str = en!("The web page cannot read a folder outside the project");
+
+/// Whether this command reads a folder outside the project, which [`NO_FOLDERS`] stops.
+fn reads_a_folder(id: &str) -> bool {
+    matches!(id, "library.add" | "library.look" | "library.copy_into_project" | "library.set_folder")
+}
+
 /// Why `project.download` does not run in a window whose project is on the disk: only a project held in memory, as on
 /// the web, is downloaded (ide.md 12).
 pub const DOWNLOAD_ON_DISK: &str = en!("web page only: here the files are on the disk");
@@ -287,6 +295,8 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
     for command in registry::commands().iter().filter(built) {
         let state = if command.id == keys::DOWNLOAD && !offers.in_memory {
             State::Disabled(kit_i18n::text(DOWNLOAD_ON_DISK).to_owned())
+        } else if offers.in_memory && reads_a_folder(command.id) {
+            State::Disabled(kit_i18n::text(NO_FOLDERS).to_owned())
         } else if !project && !opens(command.id) {
             State::Disabled(kit_i18n::text(NO_PROJECT).to_owned())
         } else if offers.in_windows && matches!(command.id, "view.dock" | "view.dock_all") {
@@ -312,8 +322,9 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
             .collect();
         let said = table::row_of(command.id).map_or_else(|| table::of_registry(command), |row| (row.name(), row.says()));
         let english = kit_i18n::in_english(|| table::name(command.id)).to_owned();
-        // `New library…`: the field in the tree of `Project`, which says why a name cannot be as it is typed (ide.md 4).
-        let asks = command.id == "library.create";
+        // `New library…`: the field in the tree of `Project`, which says why a name cannot be as it is typed; `Add library…`: its dialog
+        // (ide.md 4).
+        let asks = matches!(command.id, "library.create" | "library.add");
         entries.push(Entry { english, params, asks, ..named(&CommandRef::new(command.id), said, state) });
     }
     entries

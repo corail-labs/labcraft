@@ -22,7 +22,7 @@ use crate::help_texts::{Carries, Text};
 use crate::inspect::Selected;
 use crate::pane::Pane;
 use crate::panels::{Asked, Callable, Callables, call_of};
-use crate::project::SHIPPED_LIBRARIES;
+use crate::project::{ADDED_LIBRARIES, SHIPPED_LIBRARIES};
 use crate::{catalog, help_texts, keys, table};
 
 /// The name of the panel, in its header.
@@ -115,6 +115,7 @@ impl<'a> Subject<'a> {
             Some(Topic::View(kind)) => Subject::view(*kind, true),
             Some(Topic::Folder(name)) => says(name.as_str(), help_texts::FOLDER),
             Some(Topic::Library(name)) => says(if name == SHIPPED_LIBRARIES { kit_i18n::text(SHIPPED_LIBRARIES) } else { name }, help_texts::LIBRARY),
+            Some(Topic::Linked(name)) => says(if name == ADDED_LIBRARIES { kit_i18n::text(ADDED_LIBRARIES) } else { name }, help_texts::LINKED),
             Some(Topic::Callable { name, file }) => {
                 let found = callables.list.iter().find(|callable| callable.name == *name && callable.file == *file);
                 match found {
@@ -138,7 +139,8 @@ impl<'a> Subject<'a> {
     fn selected(selection: &'a Selection, published: &'a Published, shown: &'a Shown, callables: &'a Callables) -> Subject<'a> {
         let Some(function) = shown.function.as_deref() else {
             if let Some(file) = &shown.library {
-                return says(Pane::Library(file.clone()).title_in(published), help_texts::PAGE);
+                let text = if published.linked_of(file).is_some() { help_texts::LINKED } else { help_texts::PAGE };
+                return says(Pane::Library(file.clone()).title_in(published), text);
             }
             let Some(file) = &shown.type_file else { return Subject::Nothing };
             return says(Pane::Type(file.clone()).title(), help_texts::TYPE);

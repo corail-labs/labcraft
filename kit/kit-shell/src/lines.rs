@@ -36,6 +36,8 @@ pub enum Tone {
     Weak,
     /// In the colour of a warning.
     Warn,
+    /// In that of an error: what the line names is not there.
+    Error,
     /// The text plain, the icon in the colour of an error, or of a warning.
     ErrorIcon,
     WarningIcon,
@@ -264,6 +266,7 @@ fn paint(ui: &egui::Ui, rect: Rect, line: &Line<'_>, lit: bool, keyboard: bool) 
         Tone::Holder => (tokens.text, tokens.text_weak),
         Tone::Weak => (tokens.text_weak, tokens.text_weak),
         Tone::Warn => (tokens.warn, tokens.warn),
+        Tone::Error => (tokens.danger, tokens.danger),
         Tone::ErrorIcon => (tokens.text, tokens.danger),
         Tone::WarningIcon => (tokens.text, tokens.warn),
     };

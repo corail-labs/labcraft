@@ -1,4 +1,4 @@
-//! `Project` (ide.md 4): the tree of the folder under its root line, then the shipped libraries, a line each
+//! `Project` (ide.md 4): the tree of the folder under its root line, then the libraries of other folders and the shipped ones, a line each
 //! (`kit_shell::lines`). The lines are made again when what they show changes, and only those that show are drawn: a
 //! project can have thousands of functions.
 
@@ -12,10 +12,12 @@ use kit_shell::icon::Icon;
 use kit_shell::lines::{self, Line, Place, Step, Tone};
 use labcraft_editor::insertion::Catalog;
 use labcraft_editor::own_name;
-use labcraft_engine::view::{Listed, ListedType, Opened, Published};
+use labcraft_engine::linked::is_linked_file;
+use labcraft_engine::view::{LinkedLibrary, Listed, ListedType, Opened, Published};
 
 use crate::context::{DELETE_KEY, RENAME_KEY, entry, leading, named};
 use crate::help_on::{self, On, Topic};
+use crate::linking;
 use crate::pane::Pane;
 use crate::panels::{self, Asked, Callable, Callables, Makes, NewFunction, Renaming};
 use crate::refused::NoRun;
@@ -30,6 +32,11 @@ const PRIVATE: &str = en!("Private: only its library can use it");
 /// The entry that opens the page of a library, and its key, which its line reads.
 const OPEN_ITS_PAGE: &str = en!("Open its page");
 const PAGE_KEY: &str = "Enter";
+
+/// The key of the line **Added libraries**, which starts those of the lines that it holds.
+const ADDED: &str = "<added>";
+/// The name of that group.
+pub(crate) const ADDED_LIBRARIES: &str = en!("Added libraries");
 
 /// The key of the line **Shipped libraries**, which starts those of the lines that it holds.
 const SHIPPED: &str = "<shipped>";
@@ -47,8 +54,12 @@ enum What {
     Function(usize),
     /// A type of the project, by its place in `Published::types`.
     Type(usize),
-    /// A function or a type of a shipped library, by its place in `Callables::list`.
+    /// A function or a type of a library that the project only reads, by its place in `Callables::list`.
     Callable(usize),
+    /// A library of another folder, by its place in `Published::linked`.
+    Linked(usize),
+    /// The group of these libraries, or a sub-library of one: its name.
+    Added(String),
     /// A title, the group of the shipped libraries, one of them: it opens nothing and has no menu.
     Other,
 }
@@ -112,7 +123,7 @@ pub struct Given<'a> {
     pub preview_tabs: bool,
     /// The setting `view.click_raises_window`.
     pub click_raises_window: bool,
-    /// What `functions.list` gives, for the shipped libraries.
+    /// What `functions.list` gives, for the libraries that the project only reads.
     pub callables: &'a Callables,
     /// The field of "New function", "New type" or "New library".
     pub new: &'a mut NewFunction,
@@ -125,6 +136,8 @@ pub struct Given<'a> {
     pub can_run: &'a dyn Fn(&str) -> Result<(), NoRun>,
     /// Of a file.
     pub can_delete: Can<'a>,
+    /// Whether the window reads folders of the disk, outside the project, or why not.
+    pub reads_folders: Result<(), &'static str>,
 }
 
 /// A field in place among the lines.
@@ -213,6 +226,7 @@ impl Tree {
                 && made.view.functions == given.view.functions
                 && made.view.types == given.view.types
                 && made.view.libraries == given.view.libraries
+                && made.view.linked == given.view.linked
             {
                 made.view = given.view.clone();
             }
@@ -223,6 +237,7 @@ impl Tree {
         }
         let old = std::mem::take(&mut self.held);
         self.of_project(given.view, given.project, folder);
+        self.of_added(&given.view.linked, &given.callables.list);
         self.of_shipped(&given.callables.list);
         let before = self.at.and_then(|at| Some((at, old.get(at)?)));
         let place = |held: &Held| self.held.iter().position(|now| now.key == held.key);
@@ -315,6 +330,62 @@ impl Tree {
         held
     }
 
+    /// The group line **Added libraries** and its lines, when the project has some: open, a line for each library of `dependencies`, open
+    /// too, and in each its functions then its types, the private ones included, and its sub-libraries.
+    fn of_added(&mut self, linked: &[LinkedLibrary], list: &[Callable]) {
+        if linked.is_empty() {
+            return;
+        }
+        let mut libraries: BTreeMap<&str, Vec<(usize, &Callable)>> = BTreeMap::new();
+        for (at, callable) in list.iter().enumerate().filter(|(_, callable)| callable.file.as_deref().is_some_and(is_linked_file)) {
+            libraries.entry(callable.library.as_str()).or_default().push((at, callable));
+        }
+        let what = What::Added(ADDED_LIBRARIES.to_owned());
+        let name = Said::kept_english(ADDED_LIBRARIES);
+        let group = Held { tone: Tone::Holder, strong: true, ..Held::new(what, ADDED.to_owned(), 0, Icon::Folder, name) };
+        if !self.hold(group, true) {
+            return;
+        }
+        for (at, library) in linked.iter().enumerate() {
+            let name = &library.page.name;
+            let held = Held::new(What::Linked(at), key_of_added(name), 1, Icon::Folder, Said::as_it_is(name.clone()));
+            if library.place.is_none() {
+                self.held.push(Held { tone: Tone::Error, icon: Icon::Warning, note: Some(says!("not found")), ..held });
+                continue;
+            }
+            let note = library.version.as_ref().map_or_else(|| says!("linked"), |version| says!("{version} · linked", version));
+            if !self.hold(Held { tone: Tone::Holder, note: Some(note), ..held }, true) {
+                continue;
+            }
+            self.callables(ADDED, 2, libraries.remove(name.as_str()).unwrap_or_default());
+            let below = format!("{name}.");
+            let inside: Vec<&str> = libraries.keys().filter(|library| library.starts_with(&below)).copied().collect();
+            for library in inside {
+                let (what, name) = (What::Added(library.to_owned()), Said::as_it_is(library.to_owned()));
+                let held = Held { tone: Tone::Holder, ..Held::new(what, key_of_added(library), 2, Icon::Folder, name) };
+                if self.hold(held, true) {
+                    self.callables(ADDED, 3, libraries.remove(library).unwrap_or_default());
+                }
+            }
+        }
+    }
+
+    /// The functions of a library, then its types, each by name. `group`: the key of the group that holds them.
+    fn callables(&mut self, group: &str, depth: usize, mut callables: Vec<(usize, &Callable)>) {
+        callables.sort_by_key(|(_, callable)| (callable.kind == "type", callable.name.as_str()));
+        for (at, callable) in callables {
+            let name = own_name(&callable.name);
+            let (icon, name) =
+                if callable.kind == "type" { (Icon::File, says!("type {name}", name)) } else { (Icon::Diagram, Said::as_it_is(name.to_owned())) };
+            let mut held = Held::new(What::Callable(at), format!("{group}/{}", callable.name), depth, icon, name);
+            // A primitive has nothing to open.
+            if callable.file.is_none() {
+                held.tone = Tone::Holder;
+            }
+            self.held.push(held);
+        }
+    }
+
     /// The group line **Shipped libraries** and its lines (#697): closed by default, a line per library inside, closed by default
     /// too, and in each its functions then its types. Every shipped library is there, whatever the project uses.
     fn of_shipped(&mut self, list: &[Callable]) {
@@ -334,24 +405,11 @@ impl Tree {
         if !self.hold(group, false) {
             return;
         }
-        for (library, mut callables) in libraries {
+        for (library, callables) in libraries {
             let (key, name) = (format!("{SHIPPED}/{library}"), Said::as_it_is(library.to_owned()));
             let held = Held { tone: Tone::Holder, ..Held::new(What::Other, key, 1, Icon::Folder, name) };
-            if !self.hold(held, false) {
-                continue;
-            }
-            // Its functions, then its types, each by name.
-            callables.sort_by_key(|(_, callable)| (callable.kind == "type", callable.name.as_str()));
-            for (at, callable) in callables {
-                let name = own_name(&callable.name);
-                let (icon, name) =
-                    if callable.kind == "type" { (Icon::File, says!("type {name}", name)) } else { (Icon::Diagram, Said::as_it_is(name.to_owned())) };
-                let mut held = Held::new(What::Callable(at), format!("{SHIPPED}/{}", callable.name), 2, icon, name);
-                // A primitive has nothing to open.
-                if callable.file.is_none() {
-                    held.tone = Tone::Holder;
-                }
-                self.held.push(held);
+            if self.hold(held, false) {
+                self.callables(SHIPPED, 2, callables);
             }
         }
     }
@@ -409,17 +467,30 @@ impl Tree {
                     Opened::Type(file) => view.types.iter().find(|listed| listed.file == *file).map(|listed| &listed.file),
                     Opened::Library(_) => None,
                 };
-                if matches!(tab, Opened::Library(_)) {
+                if matches!(&tab, Opened::Library(file) if is_linked_file(file)) {
+                    self.turned.remove(ADDED);
+                } else if matches!(tab, Opened::Library(_)) {
                     // Its line is that of its folder, or the root line, open or not.
                     self.turned.remove(&root);
                 } else if let Some(file) = file {
                     self.turned.remove(&root);
                     self.turned.remove(&key_of_folder(&root, split_file(file).0));
                 } else {
-                    let of_tab =
-                        |(at, callable): &(usize, &Callable)| callable.shipped() && tab_of(&What::Callable(*at), given).as_ref() == Some(&tab);
+                    let of_tab = |(at, callable): &(usize, &Callable)| {
+                        !callable.of_the_project() && tab_of(&What::Callable(*at), given).as_ref() == Some(&tab)
+                    };
                     let Some((_, callable)) = given.callables.list.iter().enumerate().find(of_tab) else { return false };
-                    self.turned.extend([SHIPPED.to_owned(), format!("{SHIPPED}/{}", callable.library)]);
+                    if callable.shipped() {
+                        self.turned.extend([SHIPPED.to_owned(), format!("{SHIPPED}/{}", callable.library)]);
+                    } else {
+                        self.turned.remove(ADDED);
+                        // That of a sub-library is under that of its library.
+                        let library = &callable.library;
+                        let above = library.match_indices('.').filter_map(|(at, _)| library.get(..at)).chain([library.as_str()]);
+                        for library in above {
+                            self.turned.remove(&key_of_added(library));
+                        }
+                    }
                 }
                 self.made = None;
                 self.follow(given, folder);
@@ -624,7 +695,10 @@ impl Tree {
             ui.spacing_mut().item_spacing.y = gap;
             // The room left under the tree: its menu writes at the root.
             let room = egui::Vec2::new(ui.available_width(), ui.available_height().clamp(lines::HEIGHT, 4_000.0));
-            ui.allocate_response(room, egui::Sense::click()).context_menu(|ui| new_menu(ui, "", given.new));
+            ui.allocate_response(room, egui::Sense::click()).context_menu(|ui| {
+                new_menu(ui, "", given.new);
+                asked.extend(add_entry(ui, given.reads_folders));
+            });
         });
         // Now that the field took its keys: the session can answer a new name before the next frame.
         if let Some(file) = &given.renaming.file {
@@ -662,14 +736,21 @@ impl Tree {
             Some(Opened::Library(file)) => view.main.library.as_deref() == Some(file.as_str()),
             None => false,
         };
-        let private = held.file().is_some_and(|file| given.callables.is_private(file));
+        let file = match held.what {
+            What::Callable(at) => given.callables.list.get(at).and_then(|callable| callable.file.as_deref()),
+            _ => held.file(),
+        };
+        let private = file.is_some_and(|file| given.callables.is_private(file));
         let means = kit_i18n::text(PRIVATE);
         let detached = tab.as_ref().is_some_and(|tab| view.is_tab_detached(tab));
         let (name, note) = (held.name.to_string(), held.note.as_ref().map(Said::to_string));
         let in_its_window = kit_i18n::text(IN_ITS_WINDOW);
+        // The version of a library of another folder; that it is not found is beside its name, in red too.
+        let at_the_end = matches!(held.what, What::Linked(_)) && held.tone != Tone::Error;
         let line = Line {
             depth: held.place.depth,
-            note: note.as_deref(),
+            note: note.as_deref().filter(|_| !at_the_end),
+            tail: note.as_deref().filter(|_| at_the_end),
             badge: private.then_some((Icon::Lock, means)),
             tone: if private && held.tone == Tone::Plain { Tone::Weak } else { held.tone },
             strong: held.strong,
@@ -701,7 +782,7 @@ impl Tree {
             self.at = Some(at);
         }
         // The keyboard stays on the line, for the arrows to go on from it, and for the keys that its menu shows.
-        if response.clicked() || (response.secondary_clicked() && !matches!(held.what, What::Other)) {
+        if response.clicked() || (response.secondary_clicked() && !matches!(held.what, What::Other | What::Added(_))) {
             lines::focus(ui, id);
         }
         match &held.what {
@@ -716,7 +797,23 @@ impl Tree {
                         ui.separator();
                     }
                     new_menu(ui, folder, given.new);
+                    if held.what == What::Root {
+                        asked.extend(add_entry(ui, given.reads_folders));
+                    }
                 });
+            }
+            What::Linked(at) => {
+                if let Some((library, tab)) = view.linked.get(*at).zip(tab.as_ref()) {
+                    response.context_menu(|ui| {
+                        if named(ui, kit_i18n::text(OPEN_ITS_PAGE), Some(PAGE_KEY), Ok(())) {
+                            asked.push(Asked::Enter(tab.clone()));
+                        }
+                        asked.extend(window_entry(ui, tab, detached, view));
+                        asked.extend(linked_entries(ui, library, given.reads_folders));
+                        ui.separator();
+                        asked.extend(help_entry(ui, held, given));
+                    });
+                }
             }
             What::Function(_) | What::Type(_) => {
                 if let Some((file, name)) = file_of(&held.what, view) {
@@ -777,7 +874,7 @@ impl Tree {
                     asked.extend(help_entry(ui, held, given));
                 });
             }
-            What::Other => {}
+            What::Other | What::Added(_) => {}
         }
         if let Some(tab) = tab {
             if held.place.open.is_some() {
@@ -810,6 +907,30 @@ fn window_entry(ui: &mut egui::Ui, tab: &Opened, detached: bool, view: &Publishe
     }
     let can = if view.in_windows { Err(kit_i18n::text(crate::catalog::DOCKED_BY_THE_MODE).to_owned()) } else { Ok(()) };
     entry(ui, "view.dock", None, can).then(|| Asked::Command("view.dock".to_owned(), tab.params()))
+}
+
+/// What is done with a library of another folder. `reads`: whether the window reads folders of the disk.
+fn linked_entries(ui: &mut egui::Ui, library: &LinkedLibrary, reads: Result<(), &'static str>) -> Vec<Asked> {
+    let mut asked = Vec::new();
+    let name = &library.page.name;
+    let reads = reads.map_err(|why| kit_i18n::text(why).to_owned());
+    let found = library.place.as_ref().ok_or_else(|| tl!("It is not found: choose its folder first").to_owned());
+    let found = reads.clone().and(found);
+    ui.separator();
+    if named(ui, kit_i18n::text(table::EDIT_ORIGINAL), None, found.clone().map(|_| ())) {
+        asked.extend(library.place.clone().map(|place| Asked::Linked(linking::Asked::Edit(place))));
+    }
+    ui.separator();
+    if entry(ui, "library.copy_into_project", None, found.map(|_| ())) {
+        asked.push(Asked::Linked(linking::Asked::Copy(vec![name.clone()])));
+    }
+    if entry(ui, "library.set_folder", None, reads) {
+        asked.push(Asked::Linked(linking::Asked::Choose(name.clone())));
+    }
+    if entry(ui, "library.unlink", None, Ok(())) {
+        asked.push(linking::remove(name));
+    }
+    asked
 }
 
 /// `Find every use` of a line.
@@ -848,6 +969,8 @@ fn topic_of(held: &Held, view: &Published, callables: &Callables) -> Topic {
             known.map_or_else(|| Topic::Callable { name: listed.name.clone(), file: Some(listed.file.clone()) }, Topic::callable)
         }),
         What::Callable(at) => callables.list.get(*at).map_or_else(panel, Topic::callable),
+        What::Linked(at) => view.linked.get(*at).map_or_else(panel, |library| Topic::Linked(library.page.name.clone())),
+        What::Added(name) => Topic::Linked(name.clone()),
         What::Other => Topic::Library(held.name.english()),
     }
 }
@@ -867,6 +990,17 @@ pub fn new_menu(ui: &mut egui::Ui, folder: &str, new: &mut NewFunction) {
     if entry(ui, "library.create", None, Ok(())) {
         new.open(folder, Makes::Library);
     }
+}
+
+/// `Add library…`, greyed where no folder outside the project is read.
+pub fn add_entry(ui: &mut egui::Ui, reads: Result<(), &'static str>) -> Option<Asked> {
+    let can = reads.map_err(|why| kit_i18n::text(why).to_owned());
+    entry(ui, "library.add", None, can).then_some(Asked::Linked(linking::Asked::Add))
+}
+
+/// The key of the line of a library of another folder: its `/` tells it from that of a function.
+fn key_of_added(library: &str) -> String {
+    format!("{ADDED}/{library}/")
 }
 
 /// The lines of the project where the keyboard can go from the line `at`: those after it, then those before it, the nearest first.
@@ -901,6 +1035,7 @@ fn tab_of(what: &What, given: &Given<'_>) -> Option<Opened> {
         What::Folder(folder) => page(folder),
         What::Function(at) => given.view.functions.get(*at).map(|listed| Opened::Function(listed.function.clone())),
         What::Type(at) => given.view.types.get(*at).map(|listed| Opened::Type(listed.file.clone())),
+        What::Linked(at) => given.view.linked.get(*at).map(|library| Opened::Library(library.page.file.clone())),
         What::Callable(at) => {
             let callable = given.callables.list.get(*at)?;
             let file = callable.file.as_ref()?;
@@ -921,7 +1056,12 @@ fn says(what: &What, given: &Given<'_>) -> Option<String> {
             format!("{name}\n{}", listed.file)
         }),
         What::Callable(at) => given.callables.list.get(*at).map(Callable::help),
-        What::Other => None,
+        What::Linked(at) => given.view.linked.get(*at).map(|library| {
+            let path = library.path.as_deref().unwrap_or_default();
+            let place = library.shown_place().unwrap_or_else(|| tl!("No library is there").to_owned());
+            format!("{path}\n{place}")
+        }),
+        What::Added(_) | What::Other => None,
     }
 }
 

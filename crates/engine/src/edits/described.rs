@@ -1,19 +1,22 @@
 //! `library.describe` (commands.md 6.7): what the page of a library shows (ide.md 3). Its manifest as it is now, and from the check of
-//! the root what it holds, what it uses and what uses it. It changes nothing.
+//! the root what it holds, what it uses and what uses it; of a library of `dependencies`, what a check of it where it is says. It changes
+//! nothing.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
-use labcraft_check::{Checked, DeclaredLibrary};
+use labcraft_check::{Checked, DeclaredLibrary, LINKED};
 use labcraft_graph::{Attached, Decl};
 use labcraft_types::{Interner, Name, normalize};
 use serde_json::{Map, Value, json};
 use toml_edit::{Document, Item};
 
+use super::looking::{self, Held};
 use super::members::{self, MAX_USES};
 use super::uses::joined;
 use crate::error::CommandError;
 use crate::files::MAX_READ;
+use crate::linked::reading::linked_in;
 use crate::params::Params;
 use crate::paths::{self, Wanted};
 use crate::session::Session;
@@ -28,6 +31,9 @@ const MAX_DECLARED: usize = 5000;
 type Named = HashMap<Name, u64>;
 
 pub(crate) fn describe_library(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
+    if let Some(name) = params.text("folder")?.strip_prefix(LINKED) {
+        return describe_linked(session, &normalize(name));
+    }
     let (path, folder) = paths::existing_in_project(&*session.ws, &session.root, params.text("folder")?, "folder", Wanted::Folder)?;
     let root = session.root.clone();
     session.checked(&root)?;
@@ -51,17 +57,66 @@ pub(crate) fn describe_library(session: &mut Session, params: &Params) -> Result
     let prefix = if folder == "." { String::new() } else { format!("{folder}/") };
     let in_it = |file: &String| file.strip_prefix(&prefix).is_some_and(|rest| !rest.contains('/'));
     let unread: Vec<String> = members::unread_under(session, &path, Some(checked)).into_iter().filter(in_it).collect();
-    let (functions, types, more) = declared_by(checked, names, (index, library), &users, unread);
+    let declared = declared_by(checked, names, (index, library), unread);
+    members_said(&mut said, (checked, names, library), &users, (declared, used_by_it(session, checked, library)));
+    Ok(Value::Object(said))
+}
+
+/// The library `name` of `dependencies`, whose folder is `<linked>/name`, as [`describe_library`] describes one of the project.
+fn describe_linked(session: &mut Session, name: &str) -> Result<Value, CommandError> {
+    let root = session.root.clone();
+    session.checked(&root)?;
+    let session = &*session;
+    let kept = session.kept_root().and_then(|kept| kept.checked.checked.first());
+    let found = kept.and_then(|(checked, names)| {
+        let library = linked_in(checked).find(|library| library.seen && library.called == name)?;
+        let index = checked.libraries.iter().position(|of| std::ptr::eq(of, library))?;
+        Some((checked, names, library, u32::try_from(index).ok()?))
+    });
+    let Some((checked, names, library, index)) = found else {
+        let message = format!("`{}` is no library of `dependencies` that the project finds", labcraft_edit::cut(name));
+        return Err(CommandError::of("path.not_found", "folder", message));
+    };
+    let held = Held::of(session, name, &library.place).ok_or_else(|| {
+        let message = format!("the library `{name}` cannot be checked where it is");
+        CommandError::of("params.invalid", "folder", message)
+    })?;
+    let folder = format!("{LINKED}{name}");
+    let mut said = said_by(session, &library.place);
+    said.insert("folder".to_owned(), json!(folder));
+    said.insert("file".to_owned(), json!(labcraft_check::manifest::shown(&folder)));
+    said.insert("name".to_owned(), json!(name));
+    let users = users_of(checked, names, index);
+    let uses = held.uses(session, name)?;
+    let (types, functions) = held.declared.into_iter().partition(|declared| declared.is_type);
+    let in_the_folder = |list: Vec<looking::Declared>| -> Vec<Declared> {
+        let named =
+            |looking::Declared { name, file, doc, private, reads, .. }| Declared { name, file: format!("{folder}/{file}"), doc, private, reads };
+        list.into_iter().map(named).collect()
+    };
+    let lists = (in_the_folder(functions), in_the_folder(types));
+    members_said(&mut said, (checked, names, library), &users, (lists, uses));
+    Ok(Value::Object(said))
+}
+
+/// What the library declares, uses, and what uses it, in the answer.
+fn members_said(
+    said: &mut Map<String, Value>,
+    (checked, names, library): (&Checked, &Interner, &DeclaredLibrary),
+    users: &BTreeMap<usize, Named>,
+    ((functions, types), mut uses): ((Vec<Declared>, Vec<Declared>), Vec<Value>),
+) {
+    let outside = outside_of(checked, names, library, users);
+    let (functions, more_functions) = listed(functions, &outside);
+    let (types, more_types) = listed(types, &outside);
     let used_by: Vec<Value> = users.iter().take(MAX_USES).filter_map(|(file, user)| used_by(checked, names, library, *file, user)).collect();
+    let more = uses.len() > MAX_USES || users.len() > MAX_USES || users.values().any(|user| user.len() > MAX_USES);
+    uses.truncate(MAX_USES);
     said.insert("functions".to_owned(), json!(functions));
     said.insert("types".to_owned(), json!(types));
-    let mut uses = used_by_it(session, checked, library);
-    let more = more || uses.len() > MAX_USES || users.len() > MAX_USES || users.values().any(|user| user.len() > MAX_USES);
-    uses.truncate(MAX_USES);
     said.insert("uses".to_owned(), json!(uses));
     said.insert("used_by".to_owned(), json!(used_by));
-    said.insert("truncated".to_owned(), json!(more));
-    Ok(Value::Object(said))
+    said.insert("truncated".to_owned(), json!(more || more_functions || more_types));
 }
 
 /// The library of the project in this folder.
@@ -135,16 +190,11 @@ struct Declared {
     reads: bool,
 }
 
-/// The functions and the types of the library by their names, each with its file, those of `unread` included, and, of a private one, the
-/// files outside that name it against `LC2027`; whether some are left out.
-fn declared_by(
-    checked: &Checked,
-    names: &Interner,
-    (index, library): (u32, &DeclaredLibrary),
-    users: &BTreeMap<usize, Named>,
-    unread: Vec<String>,
-) -> (Vec<Value>, Vec<Value>, bool) {
-    let mut outside: HashMap<&str, (Vec<Value>, usize)> = HashMap::new();
+/// By private name, the first files outside that name it against `LC2027`, and how many do.
+type Outside<'n> = HashMap<&'n str, (Vec<Value>, usize)>;
+
+fn outside_of<'n>(checked: &Checked, names: &'n Interner, library: &DeclaredLibrary, users: &BTreeMap<usize, Named>) -> Outside<'n> {
+    let mut outside = Outside::new();
     for (file, user) in users {
         for (name, times) in user.iter().filter(|(name, _)| library.private.contains(name)) {
             let (of_name, count) = outside.entry(names.resolve(*name)).or_default();
@@ -157,6 +207,27 @@ fn declared_by(
             }
         }
     }
+    outside
+}
+
+/// The functions, or the types, by their names, with who names a private one; whether some are left out.
+fn listed(mut list: Vec<Declared>, outside: &Outside<'_>) -> (Vec<Value>, bool) {
+    list.sort();
+    let more = list.len() > MAX_DECLARED;
+    let entry = |Declared { name, file, doc, private, reads }: Declared| {
+        let (by, count) = outside.get(name.as_str()).map_or((&[][..], 0), |(by, count)| (by.as_slice(), *count));
+        json!({ "name": name, "file": file, "doc": doc, "private": private, "reads": reads, "outside": by, "outside_count": count })
+    };
+    (list.into_iter().take(MAX_DECLARED).map(entry).collect(), more)
+}
+
+/// The functions and the types of the library of the project, each with its file, those of `unread` included.
+fn declared_by(
+    checked: &Checked,
+    names: &Interner,
+    (index, library): (u32, &DeclaredLibrary),
+    unread: Vec<String>,
+) -> (Vec<Declared>, Vec<Declared>) {
     let (mut functions, mut types) = (Vec::new(), Vec::new());
     for file in checked.files.iter().filter(|file| file.library == index && !checked.block_files.contains(&file.shown)) {
         let (comments, list) = match &file.file.decl {
@@ -180,16 +251,7 @@ fn declared_by(
         let list = if file.ends_with(".lct") { &mut types } else { &mut functions };
         list.push(Declared { name, file, doc: None, private, reads: false });
     }
-    let more = functions.len() > MAX_DECLARED || types.len() > MAX_DECLARED;
-    let written = |mut list: Vec<Declared>| -> Vec<Value> {
-        list.sort();
-        let entry = |Declared { name, file, doc, private, reads }: Declared| {
-            let (by, count) = outside.get(name.as_str()).map_or((&[][..], 0), |(by, count)| (by.as_slice(), *count));
-            json!({ "name": name, "file": file, "doc": doc, "private": private, "reads": reads, "outside": by, "outside_count": count })
-        };
-        list.into_iter().take(MAX_DECLARED).map(entry).collect()
-    };
-    (written(functions), written(types), more)
+    (functions, types)
 }
 
 /// The first line of a documentation, cut as a report cuts a text.

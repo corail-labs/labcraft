@@ -445,6 +445,8 @@ impl Page {
             Outward::OpenLink(link) => ctx.open_url(egui::OpenUrl::new_tab(link)),
             // No problem of the page has a file of the disk.
             Outward::OpenFile(_) => {}
+            // The window never asks them here (`catalog::NO_FOLDERS`).
+            Outward::ChooseFolder(_) | Outward::EditOriginal(_) => {}
             Outward::OpenTrace(_) => self.say(says!("A trace comes from a run, which the web page cannot make: runs need the desktop app (D-22)")),
             // Greyed on the page (`catalog::EXPORT_IN_MEMORY`).
             Outward::ExportDiagram(..) => {}

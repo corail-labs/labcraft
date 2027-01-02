@@ -1205,7 +1205,9 @@ labcraft [--lib-path DIR]... [--theme light|dark] [--style FILE] [FOLDER | FILE]
   folder that holds `.labcraft/` (a folder a session opened once: its journal, its settings), from the folder of the
   file up, at most 64 folders, never the home folder, a folder above it or the root of a drive
   ([mcp.md](mcp.md), 1); with none, the folder of the file. The function of a `.lcf` is shown first, in a tab that
-  stays, as a double click opens it (ide.md 3), and so is the type of a `.lct`, in its tab; a file that is no function
+  stays, as a double click opens it (ide.md 3), and so is the type of a `.lct`, in its tab. The `labcraft.toml` of a library opens the
+  project that it lives in, looked for from the folder above that of the library, else the library alone, on its page; the root of a project has none, and
+  opens as its folder does. A file that is no function
   and no type of the project opens its project and says so. When a window shows that project already, that window
   shows the file and comes to the front (the system may only make it flash in the task bar), and the process ends: one
   project per window, which keeps its own `--lib-path`, theme and `--style`. It asks through the control channel of the window (mcp.md 1), proving that it holds the token

@@ -4,12 +4,12 @@
 //! drawable, and the report `labcraft-diagram/1`.
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
-use labcraft_check::manifest::{self, Manifest};
-use labcraft_check::{Checked, LibrarySource, check};
+use labcraft_check::manifest::{self, Dependency, Manifest};
+use labcraft_check::{Checked, DeclaredLibrary, LINKED, LibrarySource, check};
 use labcraft_diagram::{Appearance, DiagramLimits, Drawing, Drawn, MAX_LINES, Overlay, Theme, ViewState, draw, mark, svg_with, undrawn};
 use labcraft_trace::Trace;
 use labcraft_types::{CheckCounts, CheckSummary, Code, Diagnostic, Fix, Interner, Limits, Report, Status, cut_text, normalize};
@@ -19,12 +19,13 @@ use serde_json::{Value, json};
 use crate::error::CommandError;
 use crate::folders::{Host, library_of, readable_lib_paths, roots};
 use crate::linked::Links;
+use crate::linked::reading::{is_never_used, linked_in};
 use crate::panics::last_panic;
 use crate::params::Params;
 use crate::paths::{self, Wanted};
 use crate::session::Session;
 use crate::shipped::Shipped;
-use crate::view::ListedLibrary;
+use crate::view::{LinkedLibrary, ListedLibrary};
 use crate::walk::{self, slashed};
 use crate::workspace::Workspace;
 
@@ -55,6 +56,8 @@ pub struct Loaded {
     pub type_files: Vec<String>,
     /// The libraries of the folder that have a page (ide.md 3), whatever the check says of them.
     pub libraries: Vec<ListedLibrary>,
+    /// The libraries of the `dependencies` of the folder, found or not.
+    pub linked: Vec<LinkedLibrary>,
     /// The folder, as reports show it; none when it could not be read.
     pub root: Option<String>,
     /// The SHA-256 of each file of the folder that `check` read, by its name in reports: what a trace is judged
@@ -91,7 +94,7 @@ pub fn load_following(
     let Some(root) = roots(ws, &folders, current).into_iter().next() else {
         let (functions, type_files, libraries) = (Vec::new(), Vec::new(), Vec::new());
         let counts = CheckCounts::default();
-        return Loaded { report, counts, checked: None, names, functions, type_files, libraries, root: None, hashes: Vec::new() };
+        return Loaded { report, counts, checked: None, names, functions, type_files, libraries, linked: Vec::new(), root: None, hashes: Vec::new() };
     };
     let mut functions = functions_of(&root.real, &walked);
     let type_files: Vec<String> = walked
@@ -106,10 +109,12 @@ pub fn load_following(
     let mut counts = CheckCounts::default();
     let mut hashes = Vec::new();
     let mut libraries = Vec::new();
+    let mut entries = Vec::new();
     let checked = match library_of(ws, &root.real, &root.shown, &mut walked, limits, None) {
         Some(source) => {
             crate::folders::hash_files(&source, &mut hashes, false);
             libraries = with_a_page(&source);
+            entries = entries_of(&source);
             let work = || check(source, &host, &mut names, limits);
             match panic::catch_unwind(AssertUnwindSafe(work)) {
                 Ok(mut checked) => {
@@ -137,12 +142,41 @@ pub fn load_following(
         let message = if has_types { "no function to draw here, only types" } else { "no function to draw here" };
         report.push(Diagnostic::new(Code::Lc7003, message, root.shown.as_str()));
     }
-    Loaded { report, counts, checked, names, functions, type_files, libraries, root: Some(root.shown), hashes }
+    let linked = linked_by(entries, checked.as_ref());
+    Loaded { report, counts, checked, names, functions, type_files, libraries, linked, root: Some(root.shown), hashes }
 }
 
 /// A manifest as `check` reads it, or why it does not read: what its tab and its page say.
 pub(crate) fn manifest_read(text: &str) -> Result<Manifest, String> {
     Manifest::read(text).map(|(manifest, _)| manifest).map_err(|why| format!("it is not TOML: {why}"))
+}
+
+/// The entries of `dependencies` of the manifest of a folder, but those that no `use` reads (`LC0110`).
+fn entries_of(root: &LibrarySource) -> Vec<Dependency> {
+    let manifest = root.manifest.as_ref().and_then(|text| manifest_read(text.as_ref().ok()?).ok());
+    let mut entries = manifest.map(|manifest| manifest.dependencies).unwrap_or_default();
+    entries.retain(|entry| !is_never_used(&entry.name));
+    entries
+}
+
+/// The library of each entry, as the check found it or did not, by name.
+fn linked_by(entries: Vec<Dependency>, checked: Option<&Checked>) -> Vec<LinkedLibrary> {
+    let found: BTreeMap<&str, &DeclaredLibrary> =
+        checked.into_iter().flat_map(linked_in).filter(|library| library.seen).map(|library| (library.called.as_str(), library)).collect();
+    let of_entry = |Dependency { name, path, .. }: Dependency| {
+        let library = found.get(name.as_str());
+        let folder = format!("{LINKED}{name}");
+        LinkedLibrary {
+            page: ListedLibrary { file: manifest::shown(&folder), folder, unread: None, name },
+            path: path.ok(),
+            place: library.map(|library| labcraft_runtime::io::plain(&library.place)),
+            version: library.and_then(|library| library.linked.as_ref()?.version.clone()),
+        }
+    };
+    let mut linked: Vec<LinkedLibrary> = entries.into_iter().map(of_entry).collect();
+    linked.sort_by(|a, b| a.page.name.cmp(&b.page.name));
+    linked.dedup_by(|a, b| a.page.name == b.page.name);
+    linked
 }
 
 /// The libraries of a folder that have a page (ide.md 3), by their folders: each that holds a program or a manifest, but the folder
@@ -201,7 +235,18 @@ pub fn read_only_loaded(mut checked: Checked, names: Interner, folder: &str, pro
     functions.sort_by(|a, b| a.name.cmp(&b.name));
     let type_files = files.into_iter().filter(|shown| shown.ends_with(".lct")).collect();
     let counts = checked.counts;
-    Loaded { report, counts, checked: Some(checked), names, functions, type_files, libraries: Vec::new(), root: None, hashes: Vec::new() }
+    Loaded {
+        report,
+        counts,
+        checked: Some(checked),
+        names,
+        functions,
+        type_files,
+        libraries: Vec::new(),
+        linked: Vec::new(),
+        root: None,
+        hashes: Vec::new(),
+    }
 }
 
 /// Every `.lcf` file under the folder, read or not, named from the folder by its path: `dmm_driver/measure.lcf` is

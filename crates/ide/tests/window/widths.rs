@@ -324,12 +324,44 @@ const NAMED: &str = "labcraft 1\n\nuse core\n\n/// Measures.\nfn zz_measure_the_
 const PANEL: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64 = 1.0) -> (y: f64) {\n    a = core.mul(x, 2.0)\n    y = core.add(a, 1.0)\n}\n\npanel {\n    control x: numeric\n    indicator y: numeric\n}\n";
 const TYPE: &str = "labcraft 1\n\n/// A step.\ntype zz_Step = struct { zz_low: f64[V], zz_high: f64[V] }\n";
 
+/// A library of another folder that the project uses, one that is not there, and one that it can add.
+const LINK: (&str, &str) = (
+    "/p/labcraft.toml",
+    "[dependencies]\nzz_readings_of_the_first_supply = { path = \"../zz_bench_a/zz_readings_of_the_first_supply\" }\nzz_gone = { path = \"../zz_gone\" }\n",
+);
+const LINKED: [(&str, &str); 3] = [
+    (
+        "/zz_bench_a/zz_readings_of_the_first_supply/labcraft.toml",
+        "version = \"1.2.0\"\ndescription = \"zz_readings of the first supply, as zz_bench_a takes them at night\"\nprivate = [\"zz_own\"]\n",
+    ),
+    ("/zz_bench_a/zz_readings_of_the_first_supply/zz_own.lcf", "labcraft 1\n\nfn zz_own() -> () {}\n"),
+    ("/zz_bench_a/zz_limits/zz_within.lcf", "labcraft 1\n\nuse core\n\nfn zz_within(x: f64) -> (y: f64) {\n    y = core.abs(x)\n}\n"),
+];
+const LINKED_PAGE: &str = "<linked>/zz_readings_of_the_first_supply/labcraft.toml";
+
+/// The dialog `Add library`, on this folder.
+fn add_library(harness: &mut Harness<'_, State>, folder: &str) {
+    harness.state_mut().ide.ask("library.add");
+    steps(harness, 3);
+    harness.input_mut().events.push(egui::Event::Text(folder.to_owned()));
+    steps(harness, 12);
+}
+
 const LIBRARY: (&str, &str) = ("/p/zz_meas/labcraft.toml", "name = \"zz_meas\"\nversion = \"1.2.0\"\ndescription = \"zz_readings_of_each_supply\"\n");
 
 /// The window at this size, with no margin around it, its words `by` times as wide, and what `more` shows over it. In the `column`,
 /// every function has its window.
 pub(super) fn window(size: Vec2, by: f32, column: bool, more: fn(&egui::Context)) -> Harness<'static, State> {
-    let host = fake_with(&[("/p/zz_measure_the_voltage_of_the_first_supply.lcf", NAMED), ("/p/main.lcf", PANEL), ("/p/zz_Step.lct", TYPE), LIBRARY]);
+    let host = fake_with(&[
+        ("/p/zz_measure_the_voltage_of_the_first_supply.lcf", NAMED),
+        ("/p/main.lcf", PANEL),
+        ("/p/zz_Step.lct", TYPE),
+        LIBRARY,
+        LINK,
+        LINKED[0],
+        LINKED[1],
+        LINKED[2],
+    ]);
     let mut prefs = simulated(Prefs::default());
     let ctx = egui::Context::default();
     if column {
@@ -448,6 +480,10 @@ pub(super) fn views() -> Vec<(String, Open)> {
         });
         all.push((format!("the view {view} of a library"), open));
     }
+    for (name, file) in [("found", LINKED_PAGE), ("not found", "<linked>/zz_gone/labcraft.toml")] {
+        let open: Open = Box::new(move |harness| execute(harness, "view.show_file", &json!({ "file": file })));
+        all.push((format!("the page of a library of another folder, {name}"), open));
+    }
     all.push(("the start page".to_owned(), Box::new(|harness| harness.state_mut().ide.ask("ide.home"))));
     all
 }
@@ -479,6 +515,8 @@ pub(super) fn dialogs() -> Vec<(String, Open)> {
         all.push((name.to_owned(), Box::new(open)));
     }
     let mut more = |name: &str, open: fn(&mut Harness<'_, State>)| all.push((name.to_owned(), Box::new(open)));
+    more("Add library, a folder read", |harness| add_library(harness, "../zz_bench_a/zz_limits"));
+    more("Add library, a folder refused", |harness| add_library(harness, "../zz_bench_a/zz_readings_of_the_first_supply"));
     more("the export", |harness| harness.state_mut().ide.ask("ide.export_diagram"));
     more("the command palette", palette_key);
     more("the first connection of an agent", |harness| agent_asks(harness, Asks::Connect));

@@ -49,7 +49,7 @@ pub use declare::{ICON_GRIDS, ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSeg
 pub use fields::{FIELD_DEPTH, Field, Fields, MOST_FIELDS};
 pub use file_name::{case_key, kept_by_windows, stem};
 pub use literal::{NoNotch, carry_is_no_notch, carry_keeps_its_type, literal_type};
-pub use load::{LINKED, read_shipped};
+pub use load::{LINKED, lost_by, read_shipped};
 pub use passed_in::{MAX_PASSED_IN, PassedIn, passed_in};
 pub use reach::{Reach, Refusal, Unresolved};
 pub use resolved::{Coercion, Meaning, PlacedNotch, PlacedOutput, PrimitiveLibrary, Resolved, ResolvedCall, Terminal};

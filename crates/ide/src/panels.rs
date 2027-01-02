@@ -103,6 +103,8 @@ pub enum Asked {
     RunOn(crate::running::RunOn),
     /// This tab shown, then moved into a window of its own: "Open in a window" of a line of `Project` (ide.md 4).
     OpenInWindow(Opened),
+    /// What is done with a library of another folder (ide.md 4).
+    Linked(crate::linking::Asked),
 }
 
 impl Asked {

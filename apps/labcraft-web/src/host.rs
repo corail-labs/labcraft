@@ -354,6 +354,7 @@ fn listing(view: &Published, report: &Report) -> Listing {
         functions: view.functions.iter().map(listed).collect(),
         types: view.types.iter().map(|listed| (listed.name.clone(), listed.file.clone(), listed.reads)).collect(),
         libraries: view.libraries.clone(),
+        linked: view.linked.clone(),
         problems: report
             .diagnostics()
             .iter()

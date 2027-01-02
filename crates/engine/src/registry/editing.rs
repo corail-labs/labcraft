@@ -1292,7 +1292,15 @@ pub(super) fn catalog() -> Vec<Command> {
                 "Describe library",
                 "Say what a library of the project holds, what it uses and what uses it",
                 "Returns what the page of the library in `folder` shows. What its manifest says, `null` for what it does not: `manifest` says whether there is one, `text` is its text, 1 MiB of it at most, `unread` why it does not read, and `copied_from` where a copy comes from, its `path` from the root of the project. Its functions and its types, each with its file, whether it reads, and the first line of its documentation; `outside`, of a private one, lists the files that are not directly in its folder and name it, each with its number of errors (`LC2027`). `uses` gives the libraries that it uses, but for those of the primitives: `from` is `project`, `linked` (a library of `dependencies`), `labcraft`, `lib_path` or `missing`. `used_by` gives the files outside that name something of it, its private names apart. At most 5000 functions and 5000 types, and 200 of each other list, then `truncated`. A folder that is no library is `params.invalid`. It changes nothing.",
-                object(&[("folder", string("The folder of the library, from the root of the project; `.` for the root."))], &["folder"]),
+                object(
+                    &[(
+                        "folder",
+                        string(
+                            "The folder of the library, from the root of the project; `.` for the root, `<linked>/meas` for one of `dependencies`.",
+                        ),
+                    )],
+                    &["folder"],
+                ),
                 EDIT_ERRORS,
                 &[],
             )
@@ -1425,7 +1433,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "library.set_folder",
-            "Set library folder",
+            "Choose another folder",
             "Write another path for a library of `dependencies`",
             "Writes another path for a library of `dependencies`, when its folder moved. The library found there must have the same name (`params.invalid`) and find what it uses, as for `library.add`. `names.path` gives the path written. Only the user calls it: an agent gets `agent.not_allowed`. It does not go in a `commands.batch`.",
             object(&[("name", string(ENTRY)), ("from", string(FROM)), ("expected_revision", revision())], &["name", "from"]),
@@ -1434,7 +1442,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "library.unlink",
-            "Remove library link",
+            "Remove the link",
             "Remove a library from `dependencies`",
             "Removes a library from `dependencies`, in the manifest of the project; the table goes with its last entry, and the manifest when nothing else is in it. The files that use the library are not changed: `diagnostics` says which. Nothing changes in the folder of the library. It does not go in a `commands.batch`.",
             object(&[("name", string(ENTRY)), ("expected_revision", revision())], &["name"]),

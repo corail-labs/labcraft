@@ -7,6 +7,7 @@ use egui::{Id, Key, RichText};
 use kit_i18n::{says, tf, tl};
 use kit_shell::icon::Icon;
 use kit_shell::lines::{self, Line, Place, Step, Tone};
+use labcraft_engine::linked::is_linked_file;
 use labcraft_engine::view::{ListedLibrary, Opened, Published, Shown};
 use labcraft_types::printed::{diagnostic_line, printable_line};
 use labcraft_types::{Diagnostic, Node, Severity};
@@ -14,6 +15,7 @@ use serde_json::json;
 
 use crate::context::{OfLine, line_clicked, line_from, line_menu, right_clicked};
 use crate::help_on::{self, On, Said, Topic};
+use crate::linking;
 use crate::messages::{Notice, Offer};
 use crate::pane::Pane;
 use crate::panels::{Asked, counted};
@@ -43,6 +45,17 @@ enum What<'a> {
         name: &'a str,
         library: &'a ListedLibrary,
     },
+    /// Under an `LC0109` of the manifest of the project, what to do for the library of this name.
+    Lost(&'a str, Lost),
+}
+
+/// A line under an `LC0109`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Lost {
+    /// Who has it.
+    Ask,
+    /// The buttons: the link removed, and before it, where a folder can be chosen, another folder.
+    Act { choose: bool },
 }
 
 /// A line of the list.
@@ -73,6 +86,8 @@ pub struct Problems {
     wanted: Option<Fault>,
     /// F8 went to that line: the panel, once it shows, scrolls to it.
     stepped: bool,
+    /// The window reads folders of the disk: a library that is not found can be chosen elsewhere.
+    pub reads_folders: bool,
     /// The function or the type of the line whose menu is open: a report of that line offers its text.
     menu_of: Option<String>,
 }
@@ -138,13 +153,13 @@ impl<'a> Held<'a> {
 
     /// A problem or its file: what the keyboard goes through, and not what a problem offers under it.
     fn is_line(&self) -> bool {
-        !matches!(self.what, What::Public { .. })
+        !matches!(self.what, What::Public { .. } | What::Lost(..))
     }
 
     /// Where a click or Enter on it goes.
     fn leads(&self, published: &Published) -> Option<Asked> {
         match self.what {
-            What::File(_) | What::Public { .. } => None,
+            What::File(_) | What::Public { .. } | What::Lost(..) => None,
             What::Typed(text) => {
                 let function = function_of(published, self.file)?;
                 Some(Asked::ShowAt { function, file: self.file.to_owned(), line: text.line.unwrap_or(1), column: 1, node: None })
@@ -179,7 +194,7 @@ impl<'a> Held<'a> {
             What::File(count) => Some(count.to_string()),
             What::Typed(text) => text.line.map(|line| line.to_string()),
             What::Found(diagnostic) => diagnostic.span.map(|span| format!("{}:{}", span.start.line, span.start.column)),
-            What::Public { .. } => None,
+            What::Public { .. } | What::Lost(..) => None,
         }
     }
 
@@ -191,6 +206,8 @@ impl<'a> Held<'a> {
             // The message of a diagnostic stays in English.
             What::Found(diagnostic) => kit_i18n::Said::as_it_is(diagnostic.message.clone()),
             What::Public { name, library } => says!("Make {name} public in {library}", name, library = &library.name),
+            What::Lost(name, Lost::Ask) => linking::ask_for(name),
+            What::Lost(_, Lost::Act { .. }) => crate::table::name_kept("library.unlink"),
         }
     }
 
@@ -203,20 +220,20 @@ impl<'a> Held<'a> {
                 printable_line(&format!("{}{at}: error: {}", self.file, self.message().english()))
             }
             What::Found(diagnostic) => diagnostic_line(diagnostic),
-            What::Public { .. } => self.message().english(),
+            What::Public { .. } | What::Lost(..) => self.message().english(),
         }
     }
 
     fn names(&self) -> Option<&'a Node> {
         match self.what {
             What::Found(diagnostic) => diagnostic.node.as_ref(),
-            What::File(_) | What::Typed(_) | What::Public { .. } => None,
+            What::File(_) | What::Typed(_) | What::Public { .. } | What::Lost(..) => None,
         }
     }
 
     fn topic(&self) -> Topic {
         match self.what {
-            What::File(_) | What::Public { .. } => Topic::Panel(Pane::Problems),
+            What::File(_) | What::Public { .. } | What::Lost(..) => Topic::Panel(Pane::Problems),
             What::Typed(text) => Topic::said(Said::Unwritten, kit_i18n::Said::as_it_is(text.message.to_owned())),
             What::Found(diagnostic) => Topic::diagnostic(diagnostic),
         }
@@ -348,10 +365,14 @@ impl Problems {
                 let Some(line) = held.get(nth) else { continue };
                 let rect = lines::place(room, nth);
                 if let What::Public { name, library } = line.what {
-                    if offered(ui, rect, line) {
+                    if offered(&mut under(ui, rect, line, None), &line.message().to_string()) {
                         let params = json!({ "folder": library.folder, "name": name, "private": false });
                         asked = Some(Asked::Command("library.set_private".to_owned(), params));
                     }
+                    continue;
+                }
+                if let What::Lost(name, what) = line.what {
+                    asked = lost_line(ui, rect, line, name, what).or(asked.take());
                     continue;
                 }
                 if self.one(ui, rect, line)
@@ -404,9 +425,19 @@ impl Problems {
                     lines.push(Held { file, nth: Some(nth), what: *what });
                     if let What::Found(diagnostic) = *what
                         && let Some((name, manifest)) = labcraft_engine::kept_by(diagnostic)
-                        && let Some(library) = published.library_of(manifest)
+                        && let Some(library) = published.library_of(manifest).filter(|library| !is_linked_file(&library.file))
                     {
                         lines.push(Held { file, nth: Some(nth), what: What::Public { name, library } });
+                    }
+                    if let What::Found(diagnostic) = *what
+                        && let Some(name) = labcraft_engine::lost_by(diagnostic)
+                        && published.linked.iter().any(|linked| linked.page.name == name && linked.place.is_none())
+                        && file == labcraft_engine::walk::MANIFEST
+                    {
+                        // The page of the web reads no folder of the disk: the problem itself says what to do.
+                        let choose = self.reads_folders;
+                        let under = choose.then_some(Lost::Ask).into_iter().chain([Lost::Act { choose }]);
+                        lines.extend(under.map(|lost| Held { file, nth: Some(nth), what: What::Lost(name, lost) }));
                     }
                 }
             }
@@ -525,7 +556,7 @@ impl Problems {
                 let (icon, tone) = if severity == Severity::Error { (Icon::Problems, Tone::ErrorIcon) } else { (Icon::Warning, Tone::WarningIcon) };
                 Line { icon, code: Some(code), tone, says: Some(&says), ..line }
             }
-            What::Public { .. } => line,
+            What::Public { .. } | What::Lost(..) => line,
         };
         let id = held.id();
         let mut response = lines::show(ui, id, rect, &line);
@@ -551,12 +582,32 @@ impl Problems {
     }
 }
 
-/// What a problem offers, as a button under it, where its message starts; whether it is pressed.
-fn offered(ui: &mut egui::Ui, rect: egui::Rect, held: &Held<'_>) -> bool {
+/// The room of a line under a problem, where its message starts. `of`: which of them it is.
+fn under(ui: &mut egui::Ui, rect: egui::Rect, held: &Held<'_>, of: Option<Lost>) -> egui::Ui {
     let from = egui::pos2(rect.left() + lines::indent(2), rect.top());
-    let builder = egui::UiBuilder::new().id_salt(("problem-offer", held.file, held.nth)).max_rect(egui::Rect::from_min_max(from, rect.max));
-    let mut ui = ui.new_child(builder.layout(egui::Layout::left_to_right(egui::Align::Center)));
-    ui.add(egui::Button::new(held.message().to_string()).small().truncate()).clicked()
+    let builder = egui::UiBuilder::new().id_salt(("problem-offer", held.file, held.nth, of)).max_rect(egui::Rect::from_min_max(from, rect.max));
+    ui.new_child(builder.layout(egui::Layout::left_to_right(egui::Align::Center)))
+}
+
+/// What a problem offers, as a button under it; whether it is pressed.
+fn offered(ui: &mut egui::Ui, text: &str) -> bool {
+    ui.add(egui::Button::new(text).small().truncate()).clicked()
+}
+
+/// A line under a library that is not found: what to do, or the buttons that do it.
+fn lost_line(ui: &mut egui::Ui, rect: egui::Rect, held: &Held<'_>, name: &str, what: Lost) -> Option<Asked> {
+    let mut ui = under(ui, rect, held, Some(what));
+    match what {
+        Lost::Ask => {
+            ui.add(egui::Label::new(RichText::new(held.message().to_string()).weak()).truncate());
+            None
+        }
+        Lost::Act { choose } => {
+            let chosen = choose && offered(&mut ui, kit_i18n::text(linking::CHOOSE_ITS_FOLDER));
+            let removed = offered(&mut ui, &held.message().to_string());
+            chosen.then(|| Asked::Linked(linking::Asked::Choose(name.to_owned()))).or_else(|| removed.then(|| linking::remove(name)))
+        }
+    }
 }
 
 /// The problems of LabCraft itself, at the top of `Problems` whatever its filters (ide.md 4): each with what it offers.

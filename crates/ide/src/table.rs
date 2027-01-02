@@ -183,6 +183,8 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         row(keys::NEW_ENUM, en!("New enum type…"), en!("Make a type that is one of a few names")).in_submenu(en!("Enum…")),
         row(keys::NEW_ALIAS, en!("New type alias…"), en!("Give a name to a type, chosen in a list")).in_submenu(en!("Alias…")),
         row("library.create", en!("New library…"), en!("Make a library: a folder of the project with its page, and no function yet")),
+        row("library.add", en!("Add library…"), en!("Use a library of another project, by a link to its folder or a copy")),
+        row("library.set_folder", en!("Choose another folder…"), en!("Say where a library of another folder is now")),
         // Editing.
         session("history.undo").keyed(&["Cmd+Z"]),
         session("history.redo").keyed(&["Cmd+Y", "Cmd+Shift+Z"]),
@@ -351,6 +353,9 @@ pub fn short(id: &str) -> &'static str {
     row_of(id).and_then(Row::short).unwrap_or_else(|| name(id))
 }
 
+/// What opens the folder of a library of another folder in the window of its project (ide.md 4).
+pub const EDIT_ORIGINAL: &str = en!("Edit the original in its window");
+
 /// The entries of a line of the view `Type` (ide.md 3).
 pub const MOVE_UP: &str = en!("Move up");
 pub const MOVE_DOWN: &str = en!("Move down");
@@ -501,7 +506,7 @@ mod tests {
         ("functions", "list block"),
         ("project", "describe uses search"),
         ("file", "read write rename delete format"),
-        ("library", "add check copy_into_project describe look move rename set_folder set_manifest set_private set_mask unlink"),
+        ("library", "check describe look move rename set_manifest set_private set_mask"),
         ("simulation", "describe"),
         ("run", "start wait status panel set_element abort trace queues"),
         ("diagram", "svg export"),
@@ -545,6 +550,10 @@ mod tests {
         keys::NEW_ENUM,
         keys::NEW_ALIAS,
         "library.create",
+        "library.add",
+        "library.copy_into_project",
+        "library.set_folder",
+        "library.unlink",
         "function.rename",
         "type.rename",
     ];

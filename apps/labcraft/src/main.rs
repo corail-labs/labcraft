@@ -45,7 +45,7 @@ use labcraft_engine::settings as keyed;
 use labcraft_engine::view::export::Export;
 use labcraft_engine::workspace::Held;
 use labcraft_ide::catalog::{FOLDERS, Folder};
-use labcraft_ide::{Host, Ide, Lasting, LeftOpen, Notice, Outward, Reply, StartList};
+use labcraft_ide::{FolderFor, Host, Ide, Lasting, LeftOpen, Notice, Outward, Reply, StartList};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -599,6 +599,8 @@ enum Ask {
     Trace(Option<String>),
     /// Where the picture of this function goes.
     Export(String, Export),
+    /// The folder of a library (ide.md 4).
+    Folder(FolderFor),
 }
 
 /// A project being opened: its session started, `view.open` not answered yet.
@@ -869,7 +871,9 @@ impl App {
         let Some(result) = self.opening.as_ref().and_then(|pending| pending.reply.take()) else { return };
         let Some(pending) = self.opening.take() else { return };
         match result {
-            Ok(_) => {
+            Ok(answer) => {
+                let changed = answer.get("changed_libraries").and_then(Value::as_array).into_iter().flatten();
+                self.ide.libraries_changed(changed.filter_map(Value::as_str).map(str::to_owned).collect());
                 let folder = pending.folder.display().to_string();
                 ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!(
                     "{} — LabCraft",
@@ -1057,6 +1061,15 @@ impl App {
                 if let Err(why) = craft_platform::open::open_file(&path) {
                     self.ide.say(says!("`{path}` could not be opened: {why}", path = path.display(), why = why.to_string()));
                 }
+            }
+            Outward::ChooseFolder(chosen_for) => {
+                self.dialogs.ask(FileDialog::folder().title(tl!("Choose the folder of a library")), Ask::Folder(chosen_for));
+            }
+            // The program started there finds the project where it lives, as for a file (`target::resolve`).
+            Outward::EditOriginal(place) => {
+                let manifest = place.join(labcraft_engine::walk::MANIFEST).is_file().then_some(labcraft_engine::walk::MANIFEST);
+                let folder = if manifest.is_some() { place } else { target::project_above(&place) };
+                self.another_window(&folder, manifest);
             }
             Outward::OpenTrace(function) => {
                 self.dialogs.ask(FileDialog::open().title(tl!("Open a trace")).filter(tl!("Trace"), &["jsonl"]), Ask::Trace(function))
@@ -1283,6 +1296,11 @@ impl App {
             Ask::Trace(function) => {
                 if let Some(project) = &self.project {
                     project.open_trace(function, &path);
+                }
+            }
+            Ask::Folder(chosen_for) => {
+                if let Some(project) = &self.project {
+                    self.ide.folder_chosen(project, chosen_for, &path);
                 }
             }
             Ask::Export(function, export) => {

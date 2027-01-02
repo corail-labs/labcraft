@@ -176,15 +176,19 @@ fn functions_list_gives_what_a_linked_library_offers() {
     let all = [
         ("meas.raw.twice", "<linked>/meas/raw/twice.lcf"),
         ("meas.read_volts", "<linked>/meas/read_volts.lcf"),
+        ("meas.to_volts", "<linked>/meas/to_volts.lcf"),
         ("meas.within", "<linked>/meas/within.lcf"),
     ];
-    assert_eq!(listed(&mut session), named(&all), "`to_volts` is private");
+    assert_eq!(listed(&mut session), named(&all));
+    let listed_all = ok(&mut session, "functions.list", json!({ "library": "meas" }));
+    let private = listed_all["entries"].as_array().unwrap().iter().filter(|entry| entry["private"] == true);
+    assert_eq!(private.map(|entry| &entry["name"]).collect::<Vec<_>>(), [&json!("meas.to_volts")]);
     let only = ok(&mut session, "functions.list", json!({ "library": "meas", "filter": "within" }));
     assert_eq!(only["entries"][0]["signature"], "fn meas.within(x: f64) -> (y: f64)");
     // A change in a sub-library that nothing uses is seen too, and a file that does not read gives nothing.
     memory.put("/bench_a/meas/raw/thrice.lcf", leaf("thrice"));
     memory.put("/bench_a/meas/within.lcf", "labcraft 1\n\nfn within(");
-    assert_eq!(listed(&mut session), named(&[("meas.raw.thrice", "<linked>/meas/raw/thrice.lcf"), all[0], all[1]]));
+    assert_eq!(listed(&mut session), named(&[("meas.raw.thrice", "<linked>/meas/raw/thrice.lcf"), all[0], all[1], all[2]]));
     ok(&mut session, "library.unlink", json!({ "name": "meas" }));
     assert_eq!(listed(&mut session), []);
 }

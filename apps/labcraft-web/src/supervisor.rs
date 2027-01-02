@@ -587,6 +587,7 @@ impl Supervisor {
                 .map(|(name, file, reads)| view::ListedType { name: name.clone(), file: file.clone(), reads: *reads })
                 .collect(),
             libraries: self.listing.libraries.clone(),
+            linked: self.listing.linked.clone(),
             shipped: seen.shipped.iter().map(listed).collect(),
             shipped_types: seen
                 .shipped_types

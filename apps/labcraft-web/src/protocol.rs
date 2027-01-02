@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use labcraft_diagram::Drawing;
-use labcraft_engine::view::{ListedLibrary, Opened};
+use labcraft_engine::view::{LinkedLibrary, ListedLibrary, Opened};
 use serde::{Deserialize, Serialize};
 
 /// A folder as the page read it: its name, as the window shows it, its program files, and the folders that no file
@@ -184,6 +184,9 @@ pub struct Listing {
     /// The libraries of the folder that have a page.
     #[serde(default)]
     pub libraries: Vec<ListedLibrary>,
+    /// Those of its `dependencies`, which the page does not find.
+    #[serde(default)]
+    pub linked: Vec<LinkedLibrary>,
     pub problems: Vec<Problem>,
     pub errors: u64,
     pub warnings: u64,

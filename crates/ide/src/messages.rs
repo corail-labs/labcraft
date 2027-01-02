@@ -27,6 +27,8 @@ pub(crate) const REVEAL_RUN_SAID: &str = "status.reveal_run_said";
 pub(crate) const REPORT_SAID: &str = "status.report_said";
 /// Nor this: a click on the message of a report that did not arrive opens its form again.
 pub(crate) const SEND_SAID: &str = "status.send_said";
+/// A click on the message of the libraries that changed opens the page of the first.
+pub(crate) const CHANGED_SAID: &str = "status.changed_said";
 /// How long an error said is the last one, for a report, in seconds *(proposed)*.
 const LAST_ERROR_SECONDS: f64 = 60.0;
 
@@ -99,6 +101,8 @@ pub(crate) enum Kind {
     Sent { failed: bool },
     /// What an undo made in the window undid: the step of this number.
     Undone(u64),
+    /// Libraries of other folders changed since the project was last open: said once, it waits for the user. `page`: a click opens one.
+    Changed { page: bool },
 }
 
 struct Message {
@@ -242,7 +246,7 @@ impl Messages {
         let Some(message) = &mut self.message else { return };
         message.shown = true;
         message.window.take_if(|tab| !seen(tab));
-        if message.since.is_none() && (moved || !matches!(message.kind, Kind::Run { .. } | Kind::Sent { .. })) {
+        if message.since.is_none() && (moved || !matches!(message.kind, Kind::Run { .. } | Kind::Sent { .. } | Kind::Changed { .. })) {
             message.since = Some(now);
         }
         if let Some(since) = message.since {
@@ -269,7 +273,8 @@ impl Messages {
                 if failed || lost { segment.alert() } else { segment }
             }
             Kind::Sent { failed: true } => segment.command(SEND_SAID).hover(tl!("Click to open the report")).alert(),
-            Kind::Tip | Kind::Save | Kind::Undone(_) | Kind::Sent { failed: false } => segment,
+            Kind::Changed { page: true } => segment.command(CHANGED_SAID).hover(tl!("Click to open its page")),
+            Kind::Tip | Kind::Save | Kind::Undone(_) | Kind::Sent { failed: false } | Kind::Changed { page: false } => segment,
         };
         Some((self.said, segment))
     }
@@ -295,6 +300,11 @@ impl Messages {
     /// The bug of LabCraft that the message says, in English, for a report.
     pub fn bug(&self) -> Option<String> {
         self.message.as_ref().map(|message| message.text.english()).filter(|text| is_bug(text))
+    }
+
+    /// Whether a message is said, or waits to be.
+    pub fn is_saying(&self) -> bool {
+        self.message.is_some()
     }
 
     /// Whether the message was said after the bar was drawn, and waits for the next frame.

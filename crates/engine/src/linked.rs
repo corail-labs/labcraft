@@ -9,7 +9,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use labcraft_check::{LINKED, LibrarySource};
+pub use labcraft_check::LINKED;
+use labcraft_check::LibrarySource;
 
 use crate::folders::{hash_files, leads_to};
 use crate::runs::{in_place, own_folder};

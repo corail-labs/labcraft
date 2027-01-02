@@ -20,6 +20,7 @@ mod holes;
 mod kept_entries;
 mod library;
 mod linked_files;
+mod linked_pages;
 mod linking;
 mod looking;
 mod members;
