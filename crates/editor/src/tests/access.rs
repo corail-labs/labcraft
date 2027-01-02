@@ -110,7 +110,7 @@ fn under(update: &egui::accesskit::TreeUpdate, label: &str) -> Vec<(String, egui
 fn written(drawing: &Drawing, text: &str) -> egui::accesskit::Rect {
     let mut found = drawing.groups.iter().flat_map(|group| &group.shapes).filter_map(|shape| match shape {
         Shape::Text { x, y, size, width, runs, .. } if runs.iter().map(|run| run.text.as_str()).collect::<String>() == text => {
-            let (size, width) = (i64::from(*size), i64::from(*width));
+            let (size, width) = (i64::from(*size), *width);
             let unit = |hundredths: i64| f64::from(hundredths as f32 / 100.0);
             let below = f64::from(size as f32 / 100.0 * 0.3);
             Some(egui::accesskit::Rect { x0: unit(*x), y0: unit(*y - size), x1: unit(*x + width), y1: unit(*y) + below })
