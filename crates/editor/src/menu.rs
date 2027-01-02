@@ -1119,7 +1119,7 @@ impl Canvas {
             Target::Square(port) => Some(Clicked::Square(*port)),
             // As a click there would take it: by the box of its constant, or by its dot.
             Target::Terminal(port) | Target::Port(port) => match self.click_takes(frame, at, false) {
-                Some(taken @ Clicked::Constant(found, _)) if found == *port => Some(taken),
+                Some(taken @ (Clicked::Constant(found, _) | Clicked::Square(found) | Clicked::Name(found))) if found == *port => Some(taken),
                 _ => Some(Clicked::Terminal(*port)),
             },
             Target::Wire { group, .. } => {
@@ -1149,9 +1149,10 @@ impl Canvas {
             if inside.is_none()
                 && let Some(square) = wiring::square_at(drawing, at, &visible)
             {
-                return Target::Square(square);
+                let of_the_function = drawing.ports.get(square).is_some_and(signature::of_the_function);
+                return if of_the_function { Target::Terminal(square) } else { Target::Square(square) };
             }
-            let near = || crate::terminal_pressed(drawing, &self.index, at, zoom, &visible);
+            let near = || crate::terminal_pressed(drawing, &self.index, at, zoom, &visible).map(|(port, _)| port);
             let default = || signature::terminal_by_label(drawing, at);
             let around = boxed.filter(|_| Detail::Name.shown_at(zoom) || !crate::in_a_node(drawing, &self.index, at, &visible));
             if let Some(port) = inside.map(|(port, _)| port).or_else(near).or_else(default).or(around.map(|(port, _)| port)) {

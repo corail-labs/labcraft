@@ -2393,8 +2393,8 @@ impl Canvas {
                     return;
                 }
             }
-            // The square of a value on the edge of a structure is none of its terminals: no wire starts there (notation 2.6).
-            // That of an outer value or of an output slides along its edge (notation 2.4).
+            // The square of a value on the edge of a structure or of the function is none of its terminals: no wire starts there
+            // (notation 2.6). That of the function, of an outer value or of an output slides along its edge (notation 2.4).
             if let Some((from, square)) = from.and_then(|from| Some((from, wiring::square_at(drawing, from, &visible)?))) {
                 match edge::Sliding::square(drawing, square, from.y) {
                     Ok(sliding) => self.sliding = Some(sliding),
@@ -2427,10 +2427,9 @@ impl Canvas {
             let port = from.filter(|_| inside.is_none()).and_then(|from| port_pressed(drawing, &self.index, from, zoom, &visible));
             // The same setting as for a wire (notation 2.6): Shift and Alt when Alt alone is the desktop's.
             let moves_terminal = shown.alt_routes(modifiers);
-            // A terminal of the frame of the function moves along its edge by its name, the box of its default, or Alt on
-            // its square; a plain drag on its square draws a wire, as on any terminal (notation 2.6, #380). It goes before a
-            // structure near it.
-            let of_the_function = |port: usize| drawing.ports.get(port).is_some_and(|found| found.frame && found.placed.is_none());
+            // A terminal of the frame of the function moves along its edge by its name and the box of its default, as by its square, or
+            // with Alt; a plain drag from it draws a wire, as from any terminal (notation 2.6, #380). It goes before a structure near it.
+            let of_the_function = |port: usize| drawing.ports.get(port).is_some_and(signature::of_the_function);
             // Its name first: at a small zoom, the reach of its dot covers the name beside it; not a dot of a node there, nor
             // with Ctrl, which takes the end of a wire.
             let slides = from.and_then(|from| {
@@ -2834,8 +2833,14 @@ impl Canvas {
                 self.focus_terminal(port, input);
                 return;
             }
-            // The default of an input of the function selects that input, whatever a click on a terminal does.
-            Some(Clicked::Constant(port, _)) => {
+            // The square of a value on the edge of a structure is selected alone, whatever a click on a terminal does.
+            Some(Clicked::Square(square)) if !drawing.ports.get(square).is_some_and(signature::of_the_function) => {
+                self.focus_square(square, input);
+                return;
+            }
+            // The square of an input or an output of the function selects it, and so does the default of an input, whatever a click on a
+            // terminal does.
+            Some(Clicked::Constant(port, _) | Clicked::Square(port)) => {
                 let name = drawing.ports.get(port).and_then(signature::frame_terminal);
                 name.and_then(|name| self.index.terminal(&name)).map(|terminal| (terminal, None))
             }
@@ -2863,7 +2868,7 @@ impl Canvas {
             }
             // A terminal of a node takes the focus, as the box of its constant gives it, so that Delete empties it; one of the
             // frame of the function is selected, by its dot or its name.
-            Some(Clicked::Terminal(port)) => {
+            Some(Clicked::Terminal(port) | Clicked::Name(port)) => {
                 if shown.click_terminal.wires(self.terminal_selected(drawing, port)) {
                     self.wiring = Wiring::new(drawing, port, at, wiring::State::Clicks);
                 }
@@ -2888,11 +2893,6 @@ impl Canvas {
                     return;
                 }
                 self.selects_at(frame, at)
-            }
-            // The square of a value on the edge of a structure, alone too, whatever a click on a terminal does.
-            Some(Clicked::Square(square)) => {
-                self.focus_square(square, input);
-                return;
             }
             Some(Clicked::Selects(hit, branch)) => Some((hit, branch)),
             Some(Clicked::Control) => self.selects_at(frame, at),
@@ -3370,7 +3370,7 @@ impl Canvas {
             },
         };
         sliding.state = edge::State::Keys { last: now };
-        sliding.step(by);
+        sliding.step(drawing, by);
     }
 
     /// With the focus: Tab and Shift+Tab, the arrows, Enter and Escape move the selection, which is the focus (notation
@@ -3746,7 +3746,8 @@ impl Canvas {
             }
             // What a square that slides draws otherwise (architecture 12.4).
             if let Some(square) = self.sliding.as_mut().and_then(|sliding| sliding.square.as_mut())
-                && let Some(painted) = square.painted(index, key, |shapes| Painted::of_group(ctx, drawing, (group, shapes), coarse, theme, step))
+                && let Some(painted) =
+                    square.painted(edge::Part::Group(index), key, |shapes| Painted::of_group(ctx, drawing, (group, shapes), coarse, theme, step))
             {
                 put(painted, Vec2::ZERO);
                 continue;
@@ -3825,6 +3826,9 @@ impl Canvas {
             if frame.offsets.is_none() {
                 for port in 0..drawing.ports.len() {
                     if let Some(area) = pins::terminal_area(drawing, port) {
+                        // With the square that slides.
+                        let by = self.sliding.as_ref().filter(|sliding| sliding.square_port() == Some(port));
+                        let area = area.translate(Vec2::new(0.0, by.map_or(0.0, edge::Sliding::by)));
                         pins::paint(&painter, Rect::from_min_max(to_screen(area.min.to_vec2()), to_screen(area.max.to_vec2())), theme, zoom);
                     }
                 }
@@ -3897,14 +3901,18 @@ impl Canvas {
         );
         // The selection (notation 2.5): the halo of each wire, the outline of each node, a ring around each terminal.
         let selected_nodes: Vec<usize> = self.found.nodes.iter().copied().filter(|&placed| self.grid.shown(placed, &visible)).collect();
+        let slides = self.sliding.as_ref();
         if frame.offsets.is_none() {
             let mut wires: Vec<usize> = self.found.groups.iter().copied().collect();
             wires.extend(self.pinned.map(|(group, _)| group).filter(|group| !wires.contains(group)));
             // Not while it is taken up: its drawing hides.
             let open = self.open_focus.as_ref().filter(|_| self.wiring.as_ref().is_none_or(|wiring| wiring.open.is_none()));
             wires.extend(open.map(|open| open.group).filter(|group| !wires.contains(group)));
+            // A wire that the square that slides draws otherwise has no halo where it was.
+            let elsewhere =
+                |group: usize| slides.and_then(|sliding| sliding.square.as_ref()).is_some_and(|square| square.stands_for(edge::Part::Group(group)));
             for group in wires {
-                if drawing.groups.get(group).is_some_and(|found| visible(found.within)) {
+                if drawing.groups.get(group).is_some_and(|found| visible(found.within)) && !elsewhere(group) {
                     // A wire just clicked is lit before the host answers: along what was asked.
                     let found = self.asked_found.as_ref().filter(|asked| asked.groups.contains(&group)).unwrap_or(&self.found);
                     let halo = || labcraft_diagram::selected_wire(drawing, group, found.branches.get(&group));
@@ -3920,7 +3928,12 @@ impl Canvas {
             let ring = egui::Stroke::new((style::mark_width() as f32 / 100.0 * zoom).max(1.0), theme.color("select.stroke"));
             for (at, hint) in self.found.terminals.iter().filter_map(|&at| Some((at, drawing.hints.get(at)?))) {
                 // An input or an output of the function by its square; an element parameter, by its mark.
-                if let Some((area, radius)) = select::port_of(drawing, at).and_then(|port| lit::around_a_square(drawing, port)) {
+                // That of the one that slides is drawn where it goes.
+                let port = select::port_of(drawing, at);
+                if port.is_some() && slides.and_then(edge::Sliding::square_port) == port {
+                    continue;
+                }
+                if let Some((area, radius)) = port.and_then(|port| lit::around_a_square(drawing, port)) {
                     let area = Rect::from_min_max(to_screen(area.min.to_vec2()), to_screen(area.max.to_vec2()));
                     painter.rect_stroke(area, radius * zoom, ring, egui::StrokeKind::Middle);
                     continue;
@@ -3936,6 +3949,13 @@ impl Canvas {
             let taken_up_shapes = taken_up.and_then(|group| drawing.groups.get(group)).map(|group| group.shapes.as_slice());
             for (index, mark) in drawing.marks.iter().enumerate() {
                 if !visible(mark.within) || taken_up_shapes.is_some_and(|wire| mark.shapes.starts_with(wire)) {
+                    continue;
+                }
+                // What it draws again of a square that slides, or of its wires, is elsewhere meanwhile.
+                if let Some(square) = self.sliding.as_mut().and_then(|sliding| sliding.square.as_mut())
+                    && let Some(painted) = square.painted(edge::Part::Mark(index), key, |shapes| Painted::of(ctx, drawing, shapes, theme, step))
+                {
+                    put(painted, Vec2::ZERO);
                     continue;
                 }
                 if let Some(painted) = self.painter.mark(ctx, drawing, index, theme, step) {
@@ -4133,7 +4153,7 @@ impl Canvas {
         let pill = (!held.alt && !held.command && !plain).then(|| fields::pill_under(drawing, at, &visible)).flatten();
         let inside = pill.filter(|(_, capsule)| capsule.contains(at));
         let port = inside.is_none().then(|| port_pressed(drawing, &self.index, at, zoom, &visible)).flatten();
-        let of_the_function = |port: usize| drawing.ports.get(port).is_some_and(|found| found.frame && found.placed.is_none());
+        let of_the_function = |port: usize| drawing.ports.get(port).is_some_and(signature::of_the_function);
         let by_label = inside.is_none() && !held.command && port.is_none_or(of_the_function);
         if by_label && let Some(port) = signature::terminal_by_label(drawing, at) {
             let named = signature::terminal_by_name(drawing, at).is_some();
@@ -4307,7 +4327,8 @@ impl Canvas {
             painter.text(at, egui::Align2::LEFT_TOP, moving.note.to_string(), egui::FontId::proportional(12.0), muted);
             frame.ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
         }
-        // Where a terminal of the frame goes, while it moves: a mark across its edge, its place on the grid.
+        // Where a terminal of the frame goes, while it moves: the outline of its square; for an element parameter, which has none, a mark across
+        // its edge.
         if let Some(sliding) = &self.sliding {
             let at = to_screen(sliding.at().to_vec2());
             if sliding.square.is_some() {
@@ -4942,9 +4963,13 @@ fn terminal_near(drawing: &Drawing, at: Pos2, zoom: f32, visible: &dyn Fn(Option
     port_at(drawing, at, port_reach(zoom), visible).or_else(|| signature::terminal_by_name(drawing, at))
 }
 
-/// As [`terminal_near`], the terminal that a press takes there ([`port_pressed`]).
-fn terminal_pressed(drawing: &Drawing, index: &Index, at: Pos2, zoom: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<usize> {
-    port_pressed(drawing, index, at, zoom, visible).or_else(|| signature::terminal_by_name(drawing, at))
+/// As [`terminal_near`], the terminal that a press takes there ([`port_pressed`]), and whether by its name. The name of a terminal of the
+/// function goes before the reach of its dot, which covers it at a small zoom, as for a drag.
+fn terminal_pressed(drawing: &Drawing, index: &Index, at: Pos2, zoom: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<(usize, bool)> {
+    let port = port_pressed(drawing, index, at, zoom, visible);
+    let of_the_function = |port: usize| drawing.ports.get(port).is_some_and(signature::of_the_function);
+    let by_name = port.is_none_or(of_the_function).then(|| signature::terminal_by_name(drawing, at)).flatten();
+    by_name.map(|port| (port, true)).or(port.map(|port| (port, false)))
 }
 
 /// The terminal that a press at `at` takes, within [`reach_on_a_node`]; none on a square, which a press takes itself.

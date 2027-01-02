@@ -2,7 +2,7 @@
 //! height from the grid of 8 and the 24 between two squares of an edge, the entry from spec 11.
 
 use super::dialogs::says;
-use super::entering::{EVENTS, FOR, HANDLE, LOOP, MATCH, PATH, drag_with_alt, drawing, edge, placed, square, text, window};
+use super::entering::{EVENTS, FOR, HANDLE, LOOP, MATCH, PATH, drag_then_escape, drag_with_alt, drawing, edge, placed, square, text, window};
 use super::structures::redrawn;
 use super::*;
 
@@ -60,17 +60,7 @@ fn what_does_not_slide_writes_nothing() {
     let before = placed(MATCH, &["input out.gain at 96"]);
     let mut harness = window(&before);
     let (from, to) = (square(&harness, "gain", false), edge(&harness, 149.0));
-    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
-    for events in
-        [vec![egui::Event::PointerMoved(from), button(from, true)], vec![egui::Event::PointerMoved(to)], vec![egui::Event::PointerMoved(to)]]
-    {
-        harness.input_mut().events.extend(events);
-        steps(&mut harness, 1);
-    }
-    harness.key_press(Key::Escape);
-    steps(&mut harness, 2);
-    harness.input_mut().events.push(button(to, false));
-    steps(&mut harness, 5);
+    drag_then_escape(&mut harness, from, to);
     assert_eq!(text_of(&harness, PATH), before, "Escape");
     drag_with_alt(&mut harness, from, from + egui::vec2(30.0, 1.0), STILL, "sliding-nowhere");
     assert_eq!(text_of(&harness, PATH), before, "across");

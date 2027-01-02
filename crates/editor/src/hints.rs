@@ -50,7 +50,7 @@ pub(crate) enum Target {
     OpenEnd,
     /// The line of an open wire.
     OpenWire,
-    /// A square on the edge of a structure (notation 5).
+    /// A square on the edge of a structure or of the function (notation 5).
     Square,
 }
 
@@ -62,9 +62,9 @@ pub(crate) struct Over {
     pub wired: bool,
     /// A terminal of a block that `Alt+drag` moves.
     pub block: bool,
-    /// A terminal of the frame of the function, which `Alt+drag` slides along its edge.
+    /// A terminal of the frame of the function, which `Alt+drag` slides along its edge, as a drag of its square does.
     pub frame: bool,
-    /// The square of an outer value or of an output, which a drag slides along its edge.
+    /// A square that a drag slides along its edge: of the function, of an outer value or of an output.
     pub slides: bool,
     /// A node that has a name: a drag moves only that (a press on one without a name selects it, and moves nothing).
     pub named: bool,
@@ -138,8 +138,7 @@ const SELECTS: (&str, &str) = ("Click", "a node, a wire, a constant");
 const BRANCH: (&str, &str) = ("Click", "a branch of a wire");
 const CLICK_TERMINAL: (&str, &str) = ("Click", "a terminal");
 const ADDS: (&str, &str) = ("Shift+click, Ctrl+click", "a node, a wire");
-const FRAME_TERMINAL: (&str, &str) = ("Drag", "the name of a terminal of the frame");
-const SLIDES: (&str, &str) = ("Drag", "the square of an outer value or of an output on the edge of a structure");
+const SLIDES: (&str, &str) = ("Drag", "a square that slides");
 
 /// The table of the hints, in the order they are said.
 const ROWS: &[Row] = &[
@@ -156,7 +155,7 @@ const ROWS: &[Row] = &[
     row(&[Target::Dot], Keys::None, true, en!("wire to a second input"), ("Drag", "the dot right of the box of an inline constant")),
     row(&[Target::Corner], Keys::None, true, en!("enlarge"), ("Drag", "the corner of a text or an array")),
     row(&[Target::LeftEdge], Keys::None, true, en!("change its width"), ("Drag", "the left edge of a text or an array")),
-    row(&[Target::Name, Target::Default], Keys::None, true, en!("slide along its edge"), FRAME_TERMINAL),
+    row(&[Target::Name, Target::Default], Keys::None, true, en!("slide along its edge"), SLIDES),
     row(&[Target::Header], Keys::None, true, en!("move"), ("Drag", "the header or the left edge of a structure")),
     row(&[Target::Resize], Keys::None, true, en!("resize"), ("Drag", "the right edge, the bottom edge")),
     row(&[Target::Values], Keys::None, true, en!("add or remove values"), ("Drag", "the bottom edge of a variadic")),
@@ -173,7 +172,7 @@ const ROWS: &[Row] = &[
     Row {
         needs: Needs::Frame,
         cursor: Some(CursorIcon::Move),
-        ..row(&[Target::Input, Target::Output], Keys::Alt, true, en!("slide along its edge"), FRAME_TERMINAL)
+        ..row(&[Target::Input, Target::Output], Keys::Alt, true, en!("slide along its edge"), ("Alt+drag", "a terminal of the function"))
     },
     Row { needs: Needs::ClickWires, ..row(&[Target::Input, Target::Output, Target::Name], Keys::None, false, en!("start a wire"), CLICK_TERMINAL) },
     Row { needs: Needs::ClickSelects, ..row(&[Target::Input, Target::Output, Target::Name], Keys::None, false, en!("select"), CLICK_TERMINAL) },
@@ -267,6 +266,8 @@ fn said(keys: (bool, bool, bool)) -> String {
 /// the held keys start (part of Shift+Alt, say) or do (Shift+Alt when Alt alone is the modifier, as the canvas takes
 /// it). The cursor is that of the one drag whose keys are exactly those held. None when no row is left.
 pub(crate) fn hint(over: Over, held: Modifiers, shown: &Shown) -> Option<Hint> {
+    // A square slides with Alt as without: it keeps its rows.
+    let held = if over.slides && held.alt { Modifiers::NONE } else { held };
     let held = (held.shift, held.command, held.alt);
     let any = held != (false, false, false);
     let mut parts = Vec::new();

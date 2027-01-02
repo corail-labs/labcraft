@@ -6,7 +6,7 @@ use super::*;
 /// Two nodes with an empty input, `a` and `b`, and one without.
 const EMPTY: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = core.add(x)\n    b = core.mul(x)\n    y = core.neg(x)\n}\n";
 
-fn marked(text: &str, view: &ViewState) -> Arc<Drawing> {
+pub(super) fn marked(text: &str, view: &ViewState) -> Arc<Drawing> {
     let (checked, names) = checked_of(&[("main.lcf", text)]);
     let Drawn::Drawing(mut drawing) = draw(&checked, 0, &names, view, &DiagramLimits::default()) else { panic!("not drawn") };
     labcraft_diagram::mark(&mut drawing, checked.report.diagnostics());

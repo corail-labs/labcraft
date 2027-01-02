@@ -2055,7 +2055,7 @@ fn the_focus_of_a_terminal_follows_the_selection_and_alt_and_a_drag_on_the_frame
     assert_eq!(canvas.port_focus(), None);
     // From `x`, a terminal of the frame, Alt and a drag move it along its edge, up by 48 to the place on the grid of 8
     // nearest there, from the origin of the frame (notation 2.4, spec 11). `flag` is below it: that place is free. A plain
-    // drag draws a wire (#380, tests/gestures.rs).
+    // drag from there draws a wire (#380, tests/gestures.rs); one on its square slides it (tests/function_edge.rs).
     let x = port_of(&drawn, "x", false);
     let origin = drawn.bodies[0].origin.1 as f32 / 100.0;
     let intents = drag_holding(&ctx, &mut canvas, (x, x - Vec2::new(0.0, 48.0)), 1.0, egui::Modifiers::ALT, &a);

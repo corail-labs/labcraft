@@ -178,7 +178,8 @@ impl Look {
         }
         if let Some(terminal) = self.shown.selection.terminals.first() {
             let of_the_function: Vec<_> = self.drawn.ports.iter().filter(|port| signature::frame_terminal(port).as_ref() == Some(terminal)).collect();
-            // The square of an input or an output, or the box of the default outside when the pointer is there; the mark of an element.
+            // The square of an input or an output, or the box of the default outside when the pointer is there; inside, the terminal, or the
+            // square for its name, which a drag slides; the mark of an element.
             let outline =
                 |area: Rect| seen.things() == 1 && matches!(seen.boxes.as_slice(), [found] if near(found.min, area.min) && near(found.max, area.max));
             let lit = of_the_function.iter().any(|port| {
@@ -186,7 +187,8 @@ impl Look {
                 match port.constant.map(fields::units) {
                     // With Shift or Ctrl, which add the input to the selection, its square.
                     Some(area) if at.x < square.left() => outline(area) || outline(square.expand(2.0)),
-                    _ => outline(square.expand(2.0)),
+                    _ if square.contains(at) => outline(square.expand(2.0)),
+                    _ => ring(&[port]) || outline(square.expand(2.0)),
                 }
             });
             return (!lit).then(|| format!("the terminal of the function `{terminal}`"));
@@ -261,6 +263,32 @@ fn what_is_lit_is_what_a_click_selects() {
 fn reaches(drawn: &Drawing, seen: &Seen, name: &str) -> bool {
     let end = port_of(drawn, name, true);
     seen.lines.iter().flatten().any(|at| at.distance(end) < 0.1)
+}
+
+/// An input and an output of the function: on the square, its outline and "slide along its edge", no wire; on the terminal inside, its ring and
+/// "wire"; on the name, the square, which a drag of the name slides.
+#[test]
+fn the_square_of_the_function_and_its_terminal_light_apart() {
+    let drawn = drawing(LOOP, &ViewState::default());
+    for zoom in [1.0, 0.5, 0.4] {
+        let mut look = Look::new(&drawn, zoom);
+        for (caption, is_output) in [("k", false), ("y", true)] {
+            let found = |port: &&labcraft_diagram::Port| port.frame && port.placed.is_none() && port.caption == caption && port.input == is_output;
+            let port = drawn.ports.iter().find(found).expect("the terminal");
+            let (centre, square) = (wiring::centre(port), fields::units(port.square.expect("its square")));
+            // Alt changes nothing on the square, which slides all the same.
+            for (at, held, slides) in [(square.center(), NONE, true), (square.center(), egui::Modifiers::ALT, true), (centre, NONE, false)] {
+                look.again(zoom);
+                let seen = look.over(at, held);
+                let hint = look.canvas.hint().unwrap_or_default().to_owned();
+                let what = format!("{caption} at {zoom}, {at:?}: \"{hint}\", {seen:?}");
+                assert_eq!(hint.starts_with("drag: slide along its edge"), slides, "{what}");
+                assert_eq!(hint.starts_with("drag: wire"), !slides, "{what}");
+                assert!(!hint.contains("start a wire") || !slides, "{what}");
+                assert_eq!((seen.things(), seen.boxes.len(), seen.rings.len()), if slides { (1, 1, 0) } else { (1, 0, 1) }, "{what}");
+            }
+        }
+    }
 }
 
 /// A branch lights alone; once it is selected alone, the next click takes the whole value, and the whole value lights.

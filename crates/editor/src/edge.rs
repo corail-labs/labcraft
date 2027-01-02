@@ -1,13 +1,13 @@
 //! A terminal of the frame of the function moved by hand along its edge (notation 2.4, spec 11): dragged, or moved by
 //! Ctrl and an arrow (Up, Down), 8 at a time or 64 with Shift; `terminal.move` at the drop, or at the end of a run of
 //! presses. It stays on its edge, on the grid of 8, at least a place (24) from the other terminals of its edge, and its
-//! order among them can change. Nothing is written while it moves: the canvas shows where it goes.
+//! order among them can change. Nothing is written while it moves: the canvas shows its square where it goes, with its wires as the drop would
+//! draw them ([`labcraft_diagram::preview_slide`]).
 //!
 //! The square of an outer value on the left edge of a structure (`input total.k`) and that of an output on its right edge (`output total.low`)
-//! slide in the same way by a drag, under the header and the tabs and above the bottom, with the wires as the drop would draw them
-//! ([`labcraft_diagram::preview_slide`]).
+//! slide in the same way by a drag, under the header and the tabs and above the bottom.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use egui::Pos2;
 use kit_i18n::{Said, says};
@@ -35,27 +35,36 @@ pub(crate) enum State {
     Asked,
 }
 
-/// What the drag of the square of a structure shows otherwise.
+/// What is drawn otherwise while a square slides: a group of the drawing or the mark of a diagnostic, by its index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Part {
+    Group(usize),
+    Mark(usize),
+}
+
+/// What the canvas shows otherwise while a square slides.
 #[derive(Default)]
 pub(crate) struct Slid {
-    /// The lowest height and the highest, on the grid.
-    range: (i64, i64),
-    /// Its height in the drawing shown, from which its preview goes: a new drawing can come during the drag, where it is elsewhere.
-    drawn: i64,
-    /// The shapes that stand for a group of the drawing meanwhile, by its index, and what is painted of them, for `key`.
-    shapes: HashMap<usize, Vec<Shape>>,
-    painted: HashMap<usize, Painted>,
+    /// The shapes that stand for a part of the drawing meanwhile, and what is painted of them, for `key`. Of a mark, those that stay: a wire
+    /// that moves is not in red, and is when the drop has drawn it.
+    shapes: HashMap<Part, Vec<Shape>>,
+    painted: HashMap<Part, Painted>,
     key: Option<Key>,
 }
 
 impl Slid {
-    /// What stands for the group `index` meanwhile, painted once by `paint` for one height and one `key`; none for a group drawn as it is.
-    pub fn painted(&mut self, index: usize, key: Key, paint: impl FnOnce(&[Shape]) -> Painted) -> Option<&Painted> {
+    /// What stands for `part` meanwhile, painted once by `paint` for one height and one `key`; none for what is drawn as it is.
+    pub fn painted(&mut self, part: Part, key: Key, paint: impl FnOnce(&[Shape]) -> Painted) -> Option<&Painted> {
         if self.key != Some(key) {
             (self.key, self.painted) = (Some(key), HashMap::new());
         }
-        let shapes = self.shapes.get(&index)?;
-        Some(self.painted.entry(index).or_insert_with(|| paint(shapes)))
+        let shapes = self.shapes.get(&part)?;
+        Some(self.painted.entry(part).or_insert_with(|| paint(shapes)))
+    }
+
+    /// Whether other shapes stand for `part` meanwhile.
+    pub fn stands_for(&self, part: Part) -> bool {
+        self.shapes.contains_key(&part)
     }
 }
 
@@ -65,7 +74,7 @@ pub(crate) struct Sliding {
     pub port: usize,
     /// As `terminal.move` names it: `input x`, `output x`, `input total.k` or `output total.low`.
     pub terminal: String,
-    /// For the square of a structure; none for a terminal of the frame of the function.
+    /// What its square draws otherwise; none for an element parameter, which has no square.
     pub square: Option<Slid>,
     pub state: State,
     /// Where it is on the canvas across, and the height of the origin of the frame (spec 11), in units.
@@ -76,6 +85,10 @@ pub(crate) struct Sliding {
     /// Its height when the move started, and those of the other terminals of its edge, from the origin, in units.
     start: i64,
     others: Vec<i64>,
+    /// The lowest height and the highest on the edge of a structure, on the grid; none on that of the function, whose frame grows.
+    range: Option<(i64, i64)>,
+    /// Its height in the drawing shown, from which its preview goes: a new drawing can come during the drag, where it is elsewhere.
+    drawn: i64,
     /// The height it goes to, from the origin, in units.
     pub y: i64,
 }
@@ -97,12 +110,16 @@ impl Sliding {
         // On the edge, the middle of its square; an element parameter has none and is on the edge itself.
         let x = found.square.map_or(found.x as f32 / 100.0, |area| crate::fields::units(area).center().x);
         let origin = origin as f32 / 100.0;
-        Some(Sliding { port, terminal, square: None, state, x, origin, from, start, others, y: start })
+        let square = found.square.map(|_| Slid::default());
+        Some(Sliding { port, terminal, square, state, x, origin, from, start, others, range: None, drawn: start, y: start })
     }
 
-    /// The square that the terminal `port` stands for ([`wiring::square_at`]), of a notch or of an output, pressed at the height `from`, in
-    /// units; else why it stays where it is.
+    /// The square that the terminal `port` stands for ([`wiring::square_at`]), of the function, of a notch or of an output, pressed at the height
+    /// `from`, in units; else why it stays where it is.
     pub fn square(drawing: &Drawing, port: usize, from: f32) -> Result<Sliding, Said> {
+        if let Some(sliding) = Sliding::new(drawing, port, State::Dragging, from) {
+            return Ok(sliding);
+        }
         let terminal = square_named(drawing, port)?;
         let stays = || says!("This square stays where it is");
         let output = parts::output_outside(drawing, port);
@@ -115,14 +132,14 @@ impl Sliding {
         let (range, others) = entering::room((top, bottom), &taken, origin);
         let start = crate::rerouting::unit(found.y - origin);
         let (x, origin) = (edge as f32 / 100.0, origin as f32 / 100.0);
-        let square = Some(Slid { range, drawn: start, ..Slid::default() });
-        Ok(Sliding { port, terminal, square, state: State::Dragging, x, origin, from, start, others, y: start })
+        let (square, range) = (Some(Slid::default()), Some(range));
+        Ok(Sliding { port, terminal, square, state: State::Dragging, x, origin, from, start, others, range, drawn: start, y: start })
     }
 
     /// The same move over a new drawing, its terminal found again by its name: where it started and where it goes stay,
     /// the other terminals are those of the new drawing. None when the terminal is gone.
     pub fn again(self, drawing: &Drawing) -> Option<Sliding> {
-        if self.square.is_some() {
+        let mut fresh = if self.range.is_some() {
             // Those of its structure and of its value first: what names a square reads every port.
             let (_, named_as) = self.terminal.split_once(' ')?;
             let (structure, value) = named_as.rsplit_once('.')?;
@@ -134,47 +151,65 @@ impl Sliding {
             let named = |port: usize| square_named(drawing, port).is_ok_and(|terminal| terminal == self.terminal);
             let mut squares = drawing.ports.iter().enumerate().filter(|(_, port)| of_it(port));
             let port = squares.find_map(|(at, _)| named(at).then_some(at))?;
-            let mut fresh = Sliding { start: self.start, state: self.state, ..Sliding::square(drawing, port, self.from).ok()? };
-            fresh.go_to(drawing, self.y);
-            return Some(fresh);
-        }
-        let port = drawing.ports.iter().position(|port| frame_terminal(port).as_deref() == Some(self.terminal.as_str()))?;
-        let fresh = Sliding::new(drawing, port, self.state, self.from)?;
-        Some(Sliding { start: self.start, y: self.y, ..fresh })
+            Sliding::square(drawing, port, self.from).ok()?
+        } else {
+            let port = drawing.ports.iter().position(|port| frame_terminal(port).as_deref() == Some(self.terminal.as_str()))?;
+            Sliding::new(drawing, port, self.state, self.from)?
+        };
+        (fresh.start, fresh.state) = (self.start, self.state);
+        fresh.go_to(drawing, self.y);
+        Some(fresh)
     }
 
     /// The pointer at the height `at`, in units: the terminal goes to the place nearest it on the grid, free of the
-    /// others. A square pressed and not moved stays, off the grid too.
+    /// others. One pressed and not moved stays, off the grid too.
     pub fn set_at(&mut self, drawing: &Drawing, at: f32) {
         let wanted = self.start + (at - self.from).round() as i64;
-        if let Some(square) = &self.square {
-            let near = (wanted - square.drawn).abs() < GRID as i64 / 2;
-            let y = if near { square.drawn } else { nearest_free_within(wanted, square.range, &self.others) };
-            self.go_to(drawing, y);
-            return;
-        }
-        let snapped = (wanted as f32 / GRID).round() as i64 * GRID as i64;
-        let toward = if wanted >= self.start { 1 } else { -1 };
-        self.y = nearest_free(snapped, &self.others, toward);
+        let y = if (wanted - self.drawn).abs() < GRID as i64 / 2 {
+            self.drawn
+        } else if let Some(range) = self.range {
+            nearest_free_within(wanted, range, &self.others)
+        } else {
+            let snapped = (wanted as f32 / GRID).round() as i64 * GRID as i64;
+            nearest_free(snapped, &self.others, if wanted >= self.start { 1 } else { -1 })
+        };
+        self.go_to(drawing, y);
     }
 
-    /// A square at the height `y`, its preview following.
+    /// At the height `y`, the preview of its square following.
     fn go_to(&mut self, drawing: &Drawing, y: i64) {
-        let Some(square) = self.square.as_mut().filter(|_| y != self.y) else { return };
+        if y == self.y {
+            return;
+        }
         self.y = y;
-        square.shapes = preview_slide(drawing, self.port, (y - square.drawn) * 100).into_iter().collect();
-        square.painted.clear();
+        if let Some(square) = &mut self.square {
+            let groups = preview_slide(drawing, self.port, (y - self.drawn) * 100);
+            let marks = marks_that_stay(drawing, &groups);
+            let groups = groups.into_iter().map(|(index, shapes)| (Part::Group(index), shapes));
+            square.shapes = groups.chain(marks.into_iter().map(|(index, shapes)| (Part::Mark(index), shapes))).collect();
+            square.painted.clear();
+        }
     }
 
     /// One press: by `by` units, to the next free place in that direction.
-    pub fn step(&mut self, by: i64) {
+    pub fn step(&mut self, drawing: &Drawing, by: i64) {
         let snapped = ((self.y + by) as f32 / GRID).round() as i64 * GRID as i64;
-        self.y = next_free(snapped, &self.others, by.signum());
+        self.go_to(drawing, next_free(snapped, &self.others, by.signum()));
     }
 
-    /// Whether it goes elsewhere than where it was: for a square, than where the drawing shows it.
+    /// Whether it goes elsewhere than where the drawing shows it.
     pub fn changed(&self) -> bool {
-        self.y != self.square.as_ref().map_or(self.start, |square| square.drawn)
+        self.y != self.drawn
+    }
+
+    /// Its port, when it has a square, which the canvas draws where it goes.
+    pub fn square_port(&self) -> Option<usize> {
+        self.square.as_ref().map(|_| self.port)
+    }
+
+    /// How far it goes from where the drawing shows it, in units.
+    pub fn by(&self) -> f32 {
+        (self.y - self.drawn) as f32
     }
 
     /// Where it goes on the canvas, in units.
@@ -183,9 +218,40 @@ impl Sliding {
     }
 }
 
-/// The square that the terminal `port` stands for, as `terminal.move` names it, `input total.k` or `output total.low`; else why no command moves
-/// it.
+/// The marks of diagnostics that draw again a wire, or a name over it, that `groups` draw elsewhere, by their index, with the shapes of each that
+/// stay. `groups`: the shapes that stand for each group of the drawing ([`preview_slide`]).
+fn marks_that_stay(drawing: &Drawing, groups: &[(usize, Vec<Shape>)]) -> Vec<(usize, Vec<Shape>)> {
+    if drawing.marks.is_empty() {
+        return Vec::new();
+    }
+    fn route(shape: &Shape) -> Option<&[(i64, i64)]> {
+        match shape {
+            Shape::Wire { points, .. } => Some(points),
+            _ => None,
+        }
+    }
+    let (mut routes, mut others) = (HashSet::new(), Vec::new());
+    for (index, now) in groups {
+        let Some(was) = drawing.groups.get(*index) else { continue };
+        let kept: HashSet<&[(i64, i64)]> = now.iter().filter_map(route).collect();
+        // A mark draws the path of one reader, or an open wire as it is.
+        let readers = was.wire.iter().flat_map(|wire| wire.readers.iter().map(|(_, points)| points.as_slice()));
+        routes.extend(was.shapes.iter().filter_map(route).chain(readers).filter(|points| !kept.contains(points)));
+        if was.wire.as_ref().is_none_or(|wire| wire.open.is_some()) {
+            others.extend(was.shapes.iter().filter(|shape| route(shape).is_none() && !now.contains(shape)));
+        }
+    }
+    let moves = |shape: &Shape| route(shape).map_or_else(|| others.contains(&shape), |points| routes.contains(points));
+    let marks = drawing.marks.iter().enumerate().filter(|(_, mark)| mark.shapes.iter().any(moves));
+    marks.map(|(index, mark)| (index, mark.shapes.iter().filter(|shape| !moves(shape)).cloned().collect())).collect()
+}
+
+/// The square that the terminal `port` stands for, as `terminal.move` names it, `input x` or `output y` of the function, `input total.k` or
+/// `output total.low` of a structure; else why no command moves it.
 pub(crate) fn square_named(drawing: &Drawing, port: usize) -> Result<String, Said> {
+    if let Some(terminal) = drawing.ports.get(port).and_then(frame_terminal) {
+        return Ok(terminal);
+    }
     let stays =
         |what: Said| says!("Only the square of an outer value or of an output slides along its edge: {what} stays where the placement puts it", what);
     let found = drawing.ports.get(port).ok_or_else(|| stays(says!("this one")))?;
@@ -268,7 +334,8 @@ mod tests {
 
     fn sliding(start: i64, others: Vec<i64>) -> Sliding {
         let terminal = "input a".to_owned();
-        Sliding { port: 0, terminal, square: None, state: State::Dragging, x: 0.0, origin: 0.0, from: 100.0, start, others, y: start }
+        let (x, origin, range) = (0.0, 0.0, None);
+        Sliding { port: 0, terminal, square: None, state: State::Dragging, x, origin, from: 100.0, start, others, range, drawn: start, y: start }
     }
 
     /// Notation 2.4, by hand: on the grid of 8, at least 24 from another terminal of its edge, its order free to change.
@@ -288,6 +355,16 @@ mod tests {
         assert!(!moving.changed());
     }
 
+    /// Off the grid, one moved by less than half a step stays; past it, it goes to the grid, 43 + 5 on 48.
+    #[test]
+    fn a_terminal_off_the_grid_pressed_in_place_stays() {
+        let (mut moving, drawing) = (sliding(43, vec![]), Drawing::default());
+        for (at, y) in [(100.0, 43), (103.0, 43), (97.0, 43), (105.0, 48), (100.0, 43)] {
+            moving.set_at(&drawing, at);
+            assert_eq!((moving.y, moving.changed()), (y, y != 43), "at {at}");
+        }
+    }
+
     /// By hand: half way between two places, the higher one; none free within, the first one under.
     #[test]
     fn a_place_is_found_within_an_edge() {
@@ -300,13 +377,13 @@ mod tests {
 
     #[test]
     fn a_press_goes_to_the_next_free_place_in_its_direction() {
-        let mut moving = sliding(40, vec![64]);
+        let (mut moving, drawing) = (sliding(40, vec![64]), Drawing::default());
         // 48 and 56 are within 24 of 64: the next free one down is 88.
-        moving.step(8);
+        moving.step(&drawing, 8);
         assert_eq!(moving.y, 88);
-        moving.step(-8);
+        moving.step(&drawing, -8);
         assert_eq!(moving.y, 40);
-        moving.step(-64);
+        moving.step(&drawing, -64);
         assert_eq!(moving.y, -24);
     }
 }

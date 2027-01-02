@@ -377,18 +377,16 @@ pub(crate) fn wire_at(drawing: &Drawing, groups: &[usize], at: Pos2, reach: f32,
 /// structure, then a wire within `reach`, then a structure by its header or its edges. `groups`: those the canvas looks
 /// at, around the point.
 pub(crate) fn hit(drawing: &Drawing, index: &Index, groups: &[usize], at: Pos2, reach: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<Hit> {
-    let terminal = drawing
-        .hints
-        .iter()
-        .enumerate()
-        .filter(|(_, hint)| hint.selects.is_some() && visible(hint.within))
-        .find(|(_, hint)| hint_rect(hint).contains(at))
-        .map(|(at_hint, _)| Hit::Terminal(at_hint))
-        // What stands outside of the function for an input is that input.
-        .or_else(|| {
-            crate::signature::default_under(drawing, at)
-                .and_then(|(port, _)| index.terminal(&crate::signature::frame_terminal(drawing.ports.get(port)?)?))
-        });
+    // All of its square is that terminal, and what stands outside of the function for an input is that input.
+    let of_the_function = |port: usize| index.terminal(&crate::signature::frame_terminal(drawing.ports.get(port)?)?);
+    let by_hint = || {
+        let mut hints = drawing.hints.iter().enumerate().filter(|(_, hint)| hint.selects.is_some() && visible(hint.within));
+        hints.find(|(_, hint)| hint_rect(hint).contains(at)).map(|(at_hint, _)| Hit::Terminal(at_hint))
+    };
+    let terminal = crate::wiring::square_at(drawing, at, &visible)
+        .and_then(of_the_function)
+        .or_else(by_hint)
+        .or_else(|| crate::signature::default_under(drawing, at).and_then(|(port, _)| of_the_function(port)));
     if terminal.is_some() {
         return terminal;
     }

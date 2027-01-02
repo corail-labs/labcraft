@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use crate::graph::End;
 use crate::route::{self, Routed};
 use crate::routing::{Anchor, Routing, WireDrawn};
-use crate::shape::{BodyDrawn, Drawing, Group, Placed, Port, Shape, WireStyle};
+use crate::shape::{BodyDrawn, Drawing, Group, Port, Shape, WireStyle};
 use crate::{crossing, extent, moved, place, size, stubbed_net_shapes, style, to_frame_terminals};
 
 /// What a drag moves, and the wires it routes again.
@@ -122,23 +122,25 @@ pub fn preview(drawing: &Drawing, moved: &[usize], by: (i64, i64)) -> Preview {
     preview
 }
 
-/// The preview of a square of a structure that slides, a notch or an output, whose terminal outside is `port`, by its index in
-/// [`Drawing::ports`], moved by `by` along its edge, in hundredths, as `terminal.move` moves it: every group that the drop draws otherwise, by
-/// its index, with its shapes. They are the wires that reach the square and those that leave it, the other wires of the two bodies whose route
-/// the router changes, and what the structure draws of it, the square, its name and in tabs its wire to the arms. The nodes stay, so a body that
-/// the file does not place keeps its columns. Past [`PREVIEW_WORK`], the wires of the square go square, through the middle, and the others stay.
+/// The preview of a square that slides, moved by `by` along its edge, in hundredths, as `terminal.move` moves it: every group that the drop
+/// draws otherwise, by its index, with its shapes. `port`, by its index in [`Drawing::ports`], is the terminal outside of a square of a structure,
+/// a notch or an output, or the terminal of an input or an output of the function. They are the wires that reach the square and those that
+/// leave it, the other wires of the bodies on its two sides whose route the router changes, and what its frame draws of it: the square, its name,
+/// what stands outside of the function for an input, and in tabs its wire to the arms. The nodes stay, so a body that the file does not place
+/// keeps its columns. Past [`PREVIEW_WORK`], the wires of the square go square, through the middle, and the others stay.
 pub fn preview_slide(drawing: &Drawing, port: usize, by: i64) -> Vec<(usize, Vec<Shape>)> {
     let mut drawn = Vec::new();
     let Some(port) = drawing.ports.get(port).filter(|_| by != 0) else { return drawn };
-    let Some((structure, node)) = port.placed.and_then(|at| Some((at, drawing.placed.get(at)?))) else { return drawn };
-    let is_output = !port.input;
-    let across = 2 * crossing::terminal_at();
-    let inside = (if is_output { port.x - across } else { port.x + across }, port.y);
+    let Some(edge) = EdgeOf::of(drawing, port) else { return drawn };
+    let is_output = edge.is_output;
+    let inside = match edge.structure {
+        Some(_) if is_output => (port.x - 2 * crossing::terminal_at(), port.y),
+        Some(_) => (port.x + 2 * crossing::terminal_at(), port.y),
+        None => (port.x, port.y),
+    };
     // The arms keep their heights: only the wires in the margin of each follow the square.
-    let looping = |body: &usize| drawing.bodies.get(*body).is_some_and(|body| body.looping);
-    let of_the_loop = node.holds.first().copied().filter(looping).map(|body| (body, None));
     let mut spent = 0;
-    for (body, outside) in std::iter::once((node.body, Some(structure))).chain(of_the_loop) {
+    for (body, outside) in edge.bodies.into_iter().flatten() {
         let rerouted = Rerouted::of(drawing, body, &mut spent, |routing, body| {
             routing.square_moved(outside, is_output, port.y - body.origin.1, by).routes_again()
         });
@@ -148,7 +150,7 @@ pub fn preview_slide(drawing: &Drawing, port: usize, by: i64) -> Vec<(usize, Vec
         for (index, group) in drawing.groups.iter().enumerate() {
             let Some(wire) = group.wire.as_ref().filter(|wire| wire.body == body) else { continue };
             let is_there = |point: Option<&(i64, i64)>| point.is_some_and(|&(x, y)| y == at.1 && (x - at.0).abs() <= AT_THE_NODE);
-            if is_output && wire.open.is_some() {
+            if starts_there && wire.open.is_some() {
                 drawn.extend(open_from(group, is_there, by).map(|shapes| (index, shapes)));
                 continue;
             }
@@ -161,16 +163,49 @@ pub fn preview_slide(drawing: &Drawing, port: usize, by: i64) -> Vec<(usize, Vec
             drawn.extend(shapes.map(|shapes| (index, shapes)));
         }
     }
-    for (index, group) in drawing.groups.iter().enumerate().filter(|(_, group)| group.placed == Some(structure) && group.wire.is_none()) {
+    for (index, group) in drawing.groups.iter().enumerate().filter(|(_, group)| group.placed == edge.structure && group.wire.is_none()) {
         let of_an_arm = group.arm.is_some() || group.terminals.as_ref().is_some_and(|of| of.arm.is_some());
         let shapes = match (of_an_arm, is_output) {
             (true, true) => from_the_arm(group, inside, by),
             (true, false) => to_the_arm(group, inside, by),
-            (false, _) => with_its_square(group, (port, node), by),
+            (false, _) => with_its_square(group, port, &edge, by),
         };
         drawn.extend(shapes.map(|shapes| (index, shapes)));
     }
     drawn
+}
+
+/// The edge where a square slides.
+struct EdgeOf {
+    /// The structure whose edge it is, by its index in [`Drawing::placed`]; none for the frame of the function.
+    structure: Option<usize>,
+    /// Whether it is the right edge, that of the outputs.
+    is_output: bool,
+    /// The left and the right of the box it is the edge of.
+    across: (i64, i64),
+    /// The bodies whose wires reach the square: the one around the structure, with that structure, and the one inside, of a loop or of the
+    /// function.
+    bodies: [Option<(usize, Option<usize>)>; 2],
+}
+
+impl EdgeOf {
+    /// That of the square of `port`; none for a terminal that has none, an element parameter.
+    fn of(drawing: &Drawing, port: &Port) -> Option<EdgeOf> {
+        if let Some(at) = port.placed {
+            let node = drawing.placed.get(at)?;
+            let looping = |body: &usize| drawing.bodies.get(*body).is_some_and(|body| body.looping);
+            return Some(EdgeOf {
+                structure: Some(at),
+                is_output: !port.input,
+                across: (node.x, node.x + node.width),
+                bodies: [Some((node.body, Some(at))), node.holds.first().copied().filter(looping).map(|body| (body, None))],
+            });
+        }
+        port.square.filter(|_| port.frame)?;
+        // An output of the function takes a wire.
+        let (x, _, width, _) = drawing.bodies.first()?.frame;
+        Some(EdgeOf { structure: None, is_output: port.input, across: (x, x + width), bodies: [None, Some((0, None))] })
+    }
 }
 
 /// The shapes of the open wire `group`, its start `by` lower when `is_there` says that it is at the square that slides: its first bend follows, and
@@ -214,20 +249,28 @@ fn wire_style(shape: &Shape) -> Option<WireStyle> {
     }
 }
 
-/// The shapes of `group`, of the structure `node`, with the square that the terminal outside `port` stands for, its terminals and its name moved
-/// by `by`; none when it draws none of them.
-fn with_its_square(group: &Group, (port, node): (&Port, &Placed), by: i64) -> Option<Vec<Shape>> {
+/// The shapes of `group`, of the frame whose `edge` has the square that `port` stands for, with that square, its terminals, its name and what
+/// stands outside of it moved by `by`; none when it draws none of them.
+fn with_its_square(group: &Group, port: &Port, edge: &EdgeOf, by: i64) -> Option<Vec<Shape>> {
     let slot = style::slot();
-    let (middle, end) = (node.x + node.width / 2, node.x + node.width);
+    let (start, end) = edge.across;
+    let middle = start + (end - start) / 2;
     // All that is of a square is centred on its height, within 4 of it: the file can write another one near. What crosses the frame, its edge, a divider, is longer. A name on the right of the frame
     // starts after the room of those on the left, and ends as near its edge as those start near theirs.
+    // The box of an array has a line along its top and one along its bottom.
+    let default = port.constant.filter(|_| edge.structure.is_none());
     let is_there = |shape: &Shape| {
         let (left, top, right, bottom) = extent(shape);
+        let along = |(x, y, width, height): (i64, i64, i64, i64)| left >= x && right <= x + width && (top == y || top == y + height);
+        if top == bottom && default.is_some_and(along) {
+            return true;
+        }
         let is_text = matches!(shape, Shape::Text { .. });
-        let of_its_edge = match (port.input, is_text) {
-            (true, _) => left < port.x + 2 * slot && (is_text || right < middle),
-            (false, true) => left - node.x > end - right,
-            (false, false) => left > middle && right > port.x - 2 * slot,
+        let of_its_edge = match (edge.is_output, is_text) {
+            (false, true) => left < port.x + 2 * slot && left - start <= end - right,
+            (false, false) => left < port.x + 2 * slot && right < middle,
+            (true, true) => left - start > end - right,
+            (true, false) => left > middle && right > port.x - 2 * slot,
         };
         of_its_edge && bottom - top <= slot + slot / 2 && ((top + bottom) / 2 - port.y).abs() <= slot / 6
     };

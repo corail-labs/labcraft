@@ -122,6 +122,20 @@ pub(super) fn drag_with_alt(harness: &mut Harness<'_, State>, from: egui::Pos2, 
     steps(harness, 5);
 }
 
+/// A drag from `from` to `to`, put back by Escape before the button goes up.
+pub(super) fn drag_then_escape(harness: &mut Harness<'_, State>, from: egui::Pos2, to: egui::Pos2) {
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let moved = egui::Event::PointerMoved;
+    for events in [vec![moved(from), button(from, true)], vec![moved(from.lerp(to, 0.5))], vec![moved(to)]] {
+        harness.input_mut().events.extend(events);
+        steps(harness, 1);
+    }
+    harness.key_press(Key::Escape);
+    steps(harness, 2);
+    harness.input_mut().events.push(button(to, false));
+    steps(harness, 5);
+}
+
 fn delete(harness: &mut Harness<'_, State>, at: egui::Pos2) {
     click_at(harness, at, Modifiers::NONE);
     steps(harness, 2);
@@ -181,17 +195,7 @@ fn an_array_on_a_for_is_a_clause_and_with_alt_a_notch() {
     }
     let mut harness = window(&before);
     let (from, to) = (output(&harness, "gain"), edge(&harness, 149.0));
-    let button = |at, pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
-    harness.input_mut().events.extend([egui::Event::PointerMoved(from), button(from, true)]);
-    steps(&mut harness, 1);
-    for at in [from.lerp(to, 0.5), to] {
-        harness.input_mut().events.push(egui::Event::PointerMoved(at));
-        steps(&mut harness, 1);
-    }
-    harness.key_press(Key::Escape);
-    steps(&mut harness, 2);
-    harness.input_mut().events.push(button(to, false));
-    steps(&mut harness, 4);
+    drag_then_escape(&mut harness, from, to);
     assert_eq!(text_of(&harness, PATH), before, "Escape");
 }
 

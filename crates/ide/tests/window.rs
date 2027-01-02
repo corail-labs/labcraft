@@ -6398,6 +6398,8 @@ mod settings_window;
 #[cfg(feature = "native-windows")]
 #[path = "window/sides.rs"]
 mod sides;
+#[path = "window/sliding_function.rs"]
+mod sliding_function;
 #[path = "window/sliding_notch.rs"]
 mod sliding_notch;
 #[path = "window/start_page.rs"]

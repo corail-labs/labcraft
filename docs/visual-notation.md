@@ -1138,8 +1138,8 @@ chain crosses the frame in a straight line (2.1).
   or a duration that an `events` waits on (5.3), an `until`. An output of a loop bound to `_` has its terminal outside
   hollow, as that of a node (3.1). A click on the square selects it, and one beside it the terminal of that side
   ([2.6](diagram-editing.md)); a double-click or a wire dropped on it reaches the nearer of its two terminals that takes it. The name of a terminal of a loop or of the function starts 16 from the edge, past the square, 4 further for
-  each dimension of an array. The square of an input or of an output of the function (2) is full, and is its terminal inside
-  for a click, a drag and a wire; the terminal outside of an input goes with its default.
+  each dimension of an array. The square of an input or of an output of the function (2) is full: a click on it selects that
+  input or that output, a drag slides it along its edge, and a wire dropped on it reaches its terminal inside; the terminal outside of an input goes with its default.
 - **Outer values** used inside (spec 6): the wire crosses the edge by its square, its **notch**. A value that is also the selector of a `match` or a `handle` enters by the
   selector, which serves as its notch: one wire outside, not two side by side. The developer can still
   give it a notch of its own, which the `layout` section keeps (spec 11). The notches of a frame (a loop, a `match`, a

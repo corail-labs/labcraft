@@ -322,10 +322,10 @@ fn the_list_of_the_fields_of_a_struct_wires_none() {
     refuses_the_choice(FIELDS, ".voltage", opens, enter);
 }
 
-/// Where the canvas paints what a run of the arrows moves: the constant of `a`, from that of `y`, which stays, since the
-/// notice of a refusal moves the drawing down; and whether a terminal has the mark of its move, a line through the centre of
-/// a circle. Read from the shapes, since the tree of AccessKit gives the places of the drawing, which a run does not change.
-fn painted(harness: &Harness<'_, State>) -> (egui::Vec2, bool) {
+/// Where the canvas paints what a run of the arrows moves: the constant of `a` and each `x`, the name of the input among them, from the
+/// constant of `y`, which stays, since the notice of a refusal moves the drawing down. Read from the shapes, since the tree of AccessKit gives
+/// the places of the drawing, which a run does not change.
+fn painted(harness: &Harness<'_, State>) -> Vec<egui::Vec2> {
     let shapes = &harness.output().shapes;
     let texts = |wanted: &'static str| {
         shapes.iter().filter_map(move |found| match &found.shape {
@@ -334,15 +334,11 @@ fn painted(harness: &Harness<'_, State>) -> (egui::Vec2, bool) {
         })
     };
     let (canvas, y) = texts("1.0").next().expect("the constant of `y` is painted");
-    // The one of the canvas: `Inspector` can show it too.
-    let (_, a) = texts("2.0").find(|(clip, _)| *clip == canvas).expect("the constant of `a` is painted");
-    let centres: Vec<egui::Pos2> =
-        shapes.iter().filter_map(|found| if let egui::Shape::Circle(circle) = &found.shape { Some(circle.center) } else { None }).collect();
-    let marked = shapes.iter().filter(|found| found.clip_rect == canvas).any(|found| match &found.shape {
-        egui::Shape::LineSegment { points: [from, to], .. } => centres.iter().any(|centre| centre.distance(from.lerp(*to, 0.5)) < 0.5),
-        _ => false,
-    });
-    (a - y, marked)
+    // Those of the canvas: `Inspector` can show them too.
+    let on_canvas = |wanted: &'static str| texts(wanted).filter(|(clip, _)| *clip == canvas).map(|(_, at)| at - y).collect::<Vec<_>>();
+    let (a, x) = (on_canvas("2.0"), on_canvas("x"));
+    assert!(!a.is_empty() && !x.is_empty(), "the constant of `a` and the name of `x` are painted");
+    [a, x].concat()
 }
 
 /// A run of Ctrl and `arrow` on `element` goes on while the diagram locks, for each reason in turn; once it `ends`, it is
@@ -353,10 +349,10 @@ fn refuses_the_run(element: &str, arrow: Key, ends: impl Fn(&mut Harness<'_, Sta
         let mut harness = on(MAIN, lock);
         let (at, _) = canvas_element(&harness, element);
         click_at(&mut harness, at, Modifiers::NONE);
-        let (a, marked) = painted(&harness);
+        let before = painted(&harness);
         let at_rest = |harness: &Harness<'_, State>| {
-            let (now, marked_now) = painted(harness);
-            (now - a).length() < 1.0 && marked_now == marked
+            let now = painted(harness);
+            now.len() == before.len() && now.iter().zip(&before).all(|(now, before)| (*now - *before).length() < 1.0)
         };
         press(&mut harness, arrow, Modifiers::COMMAND);
         assert_eq!(gesture(&harness), Some(labcraft_engine::Gesture::Move), "{lock:?}: the run goes on");
@@ -364,9 +360,9 @@ fn refuses_the_run(element: &str, arrow: Key, ends: impl Fn(&mut Harness<'_, Sta
         steps(&mut harness, 1);
         assert!(!at_rest(&harness), "{lock:?}: the run moves `{element}` on the canvas");
         breaks(&harness, MAIN, lock);
-        let before = written(&harness);
+        let file = written(&harness);
         ends(&mut harness);
-        refused(&harness, &before, lock);
+        refused(&harness, &file, lock);
         assert!(at_rest(&harness), "{lock:?}: `{element}` is back where it was");
     }
 }

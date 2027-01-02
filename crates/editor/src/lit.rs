@@ -27,9 +27,11 @@ pub(crate) enum Clicked {
     Open(open::Open, bool),
     /// A terminal, by its index in [`Drawing::ports`].
     Terminal(usize),
+    /// The name of a terminal of the function, by that terminal: as the terminal for a click, and its square for a drag.
+    Name(usize),
     /// A notch, likewise.
     Notch(usize),
-    /// A square on the edge of a structure, by the terminal that stands for it ([`wiring::square_at`]).
+    /// A square on the edge of a structure or of the function, by the terminal that stands for it ([`wiring::square_at`]).
     Square(usize),
     /// What the selection of the host holds; for a wire, the readers of the one branch that the click is on (notation 2.5).
     Selects(Hit, Option<BTreeSet<usize>>),
@@ -50,10 +52,11 @@ impl Clicked {
         }
     }
 
-    /// The square of the terminal of the function that it is, by that terminal (notation 2).
+    /// The square of the input or the output of the function that it is, by its terminal (notation 2); none on that terminal itself, where a
+    /// wire starts.
     fn square_of_the_function(&self, drawing: &Drawing) -> Option<usize> {
         let port = match self {
-            Clicked::Terminal(port) => *port,
+            Clicked::Name(port) => *port,
             Clicked::Selects(Hit::Terminal(hint), _) => select::port_of(drawing, *hint)?,
             _ => return None,
         };
@@ -63,7 +66,7 @@ impl Clicked {
     /// The centre of the terminal it is, in units.
     fn terminal(&self, drawing: &Drawing) -> Option<Pos2> {
         match self {
-            Clicked::Terminal(port) | Clicked::Notch(port) => drawing.ports.get(*port).map(wiring::centre),
+            Clicked::Terminal(port) | Clicked::Name(port) | Clicked::Notch(port) => drawing.ports.get(*port).map(wiring::centre),
             Clicked::Selects(Hit::Terminal(hint), _) => drawing.hints.get(*hint).map(|hint| select::hint_rect(hint).center()),
             _ => None,
         }
@@ -160,8 +163,8 @@ impl Canvas {
         if let Some(square) = wiring::square_at(drawing, at, &visible) {
             return Some(Clicked::Square(square));
         }
-        if let Some(port) = crate::terminal_pressed(drawing, &self.index, at, zoom, &visible) {
-            return Some(Clicked::Terminal(port));
+        if let Some((port, by_name)) = crate::terminal_pressed(drawing, &self.index, at, zoom, &visible) {
+            return Some(if by_name { Clicked::Name(port) } else { Clicked::Terminal(port) });
         }
         if let Some((found, end)) = self.open_under(frame, at) {
             return Some(Clicked::Open(found, end));
@@ -296,8 +299,10 @@ pub(crate) fn hint_says(text: &str) -> String {
 pub(crate) fn terminal_hint(drawing: &Drawing, taken: &Clicked, visible: &dyn Fn(Option<usize>) -> bool) -> Option<String> {
     let port = match taken {
         Clicked::Selects(Hit::Terminal(hint), _) => return drawing.hints.get(*hint).map(|hint| hint_says(&hint.text)),
-        Clicked::Square(port) => return crate::parts::square_says(drawing, *port),
-        Clicked::Terminal(port) | Clicked::Notch(port) | Clicked::Constant(port, _) => drawing.ports.get(*port)?,
+        Clicked::Square(port) if !signature::of_the_function(drawing.ports.get(*port)?) => return crate::parts::square_says(drawing, *port),
+        Clicked::Terminal(port) | Clicked::Name(port) | Clicked::Notch(port) | Clicked::Square(port) | Clicked::Constant(port, _) => {
+            drawing.ports.get(*port)?
+        }
         Clicked::Open(open, true) => {
             return hints_at(drawing, open::end_on_canvas(drawing, open), visible).next_back().map(|hint| hint_says(&hint.text));
         }

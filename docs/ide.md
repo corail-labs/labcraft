@@ -104,7 +104,7 @@ In the drawing, `▤` is the icon of `Project`, `▦` of `Palette`, `⌕` of `Se
   it, as `drag: move a segment · Alt+drag: branch · click: select · Shift+click: add · Ctrl+click: add` over a wire. With a modifier held, it keeps the gestures of that
   modifier, and the cursor takes the shape of what a drag would do: a cross for a branch, a hand for the end of a wire.
   A row shows only where its target in the table of gestures holds: `Ctrl+drag` on a wired terminal, `Alt+drag` on a
-  terminal of a block. It says the modifier and the drags as the settings have them: `Shift+Alt` when that is the modifier, the two drags
+  terminal of a block or of the function. It says the modifier and the drags as the settings have them: `Shift+Alt` when that is the modifier, the two drags
   on a wire swapped when "drag on a wire" says so (commands.md 9.7). It says nothing while a gesture is under way, or on a diagram that is read only. The
   setting "hints in the status bar" (`view.gesture_hints`, on by default) hides it, for the user who knows the
   gestures. Keyboard shortcuts are not named there: the command palette and the shortcuts window list them.

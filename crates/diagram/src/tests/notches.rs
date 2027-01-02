@@ -2,7 +2,7 @@
 //! the others around it, and the terminal inside hollow when nothing reads the value there. Each expected height is that of the entry, or a
 //! place (24) from another one, by the rule of notation 5.
 
-use super::drawing_seen;
+use super::{drawing_seen, drawn_as_after_the_drop};
 use crate::{Drawing, Port, Shape, ViewState, beside_a_notch, entrances, preview_slide};
 
 /// A loop that reads `limit` and not `step`; what follows `layout {` is of each test.
@@ -244,24 +244,11 @@ fn holds_after_the_drop(program: &str, value: &str, by: i64) -> usize {
         (head, format!("\n    {rest}"))
     });
     let after = drawn(head, &format!("{entry}{layout}"), true);
-    let places = |drawing: &Drawing| drawing.placed.iter().map(|placed| (placed.x, placed.y, placed.width, placed.height)).collect::<Vec<_>>();
-    assert_eq!(places(&before), places(&after), "{value} by {by}: the drop moved a node");
     let square = before.ports[notch].square;
     let stays = |(was, now): (&Port, &Port)| was.square == square || (was.x, was.y) == (now.x, now.y);
     assert!(before.ports.iter().zip(&after.ports).all(stays), "{value} by {by}: the drop moved another square");
     let preview = preview_slide(&before, notch, by * 100);
-    assert_eq!(before.groups.len(), after.groups.len());
-    for (index, (was, now)) in before.groups.iter().zip(&after.groups).enumerate() {
-        let previewed = preview.iter().find(|(group, _)| *group == index).map_or(&was.shapes, |(_, shapes)| shapes);
-        let compared = |shapes: &[Shape]| {
-            let route = |shape: &&Shape| was.wire.is_none() || matches!(shape, Shape::Wire { .. } | Shape::Circle { radius: 300, .. });
-            let mut shapes: Vec<String> = shapes.iter().filter(route).map(|shape| format!("{shape:?}")).collect();
-            shapes.sort();
-            shapes
-        };
-        let what = was.wire.as_ref().map_or("the structure", |wire| wire.value.as_str());
-        assert_eq!(compared(previewed), compared(&now.shapes), "{value} by {by}: {what}, group {index}");
-    }
+    drawn_as_after_the_drop(&before, &after, &preview, &format!("{value} by {by}"));
     preview.len()
 }
 

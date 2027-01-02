@@ -11,6 +11,7 @@ mod discs;
 mod entries;
 mod fields;
 mod function_edge;
+mod function_slides;
 mod holes;
 mod leftward;
 mod notches;
@@ -2163,6 +2164,32 @@ fn drawing_seen(files: &[(&str, &str)], codes: &[&str], view: &ViewState) -> cra
     assert!(checked.report.diagnostics().iter().all(|found| codes.contains(&found.code().as_str())), "{:?}", checked.report.diagnostics());
     let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, view, &DiagramLimits::default()) else { panic!() };
     drawing
+}
+
+/// What a preview draws is what the drawing after the drop draws, when the drop moves no node and adds no group (checked). Every shape, in any
+/// order; of a wire with readers its routes alone, since one that follows shows no pill and no name.
+fn drawn_as_after_the_drop(before: &crate::Drawing, after: &crate::Drawing, preview: &[(usize, Vec<Shape>)], what: &str) {
+    let places = |drawing: &crate::Drawing| drawing.placed.iter().map(|placed| (placed.x, placed.y, placed.width, placed.height)).collect::<Vec<_>>();
+    assert_eq!(places(before), places(after), "the drop moved a node: {what}");
+    assert_eq!(before.groups.len(), after.groups.len(), "{what}");
+    for (index, (was, now)) in before.groups.iter().zip(&after.groups).enumerate() {
+        let previewed = preview.iter().find(|(group, _)| *group == index).map_or(&was.shapes, |(_, shapes)| shapes);
+        let only_routes = was.wire.as_ref().is_some_and(|wire| wire.open.is_none());
+        let compared = |shapes: &[Shape]| {
+            let kept = |shape: &&Shape| !only_routes || matches!(shape, Shape::Wire { .. } | Shape::Circle { radius: 300, .. });
+            let mut shapes: Vec<String> = shapes.iter().filter(kept).map(|shape| format!("{shape:?}")).collect();
+            shapes.sort();
+            shapes
+        };
+        let (mut shown, mut dropped) = (compared(previewed), compared(&now.shapes));
+        assert_eq!(shown.len(), dropped.len(), "group {index}: {what}");
+        // Only what differs is said.
+        let all_shown = shown.clone();
+        shown.retain(|shape| !dropped.contains(shape));
+        dropped.retain(|shape| !all_shown.contains(shape));
+        let of = was.wire.as_ref().map_or("the frame", |wire| wire.value.as_str());
+        assert_eq!(shown, dropped, "{of}, group {index}: {what}");
+    }
 }
 
 /// The wire of a value: its group.

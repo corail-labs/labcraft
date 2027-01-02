@@ -2,7 +2,7 @@
 //! written, from the top of its structure, the others around it in their order, and the error on the axis the lowest. Each expected height is
 //! that of the entry, or a place (24) from another one, by the rule of notation 5.
 
-use super::drawing_seen;
+use super::{drawing_seen, drawn_as_after_the_drop};
 use crate::{Drawing, Port, Shape, Verdict, ViewState, exits, preview_slide, wiring};
 
 const FOR: &str = "for v in xs {
@@ -276,26 +276,11 @@ fn holds_after_the_drop(head: &str, layout: &str, name: &str, (from, to): (i64, 
     let (before, after) = (of(from), of(to));
     let at = at_of(&before, name);
     let what = format!("{name} from {from} to {to}, {layout}\n{head}");
-    let places = |drawing: &Drawing| drawing.placed.iter().map(|placed| (placed.x, placed.y, placed.width, placed.height)).collect::<Vec<_>>();
-    assert_eq!(places(&before), places(&after), "the drop moved a node: {what}");
     let square = before.ports[at].square;
     let another = before.ports.iter().zip(&after.ports).find(|(was, now)| was.square != square && (was.x, was.y) != (now.x, now.y));
     assert!(another.is_none(), "the drop moved another square, {another:?}: {what}");
     let preview = preview_slide(&before, at, (to - from) * 100);
-    assert_eq!(before.groups.len(), after.groups.len());
-    for (index, (was, now)) in before.groups.iter().zip(&after.groups).enumerate() {
-        let previewed = preview.iter().find(|(group, _)| *group == index).map_or(&was.shapes, |(_, shapes)| shapes);
-        // As for a node dragged, the wire that follows shows its route without its pills and its names; an open one keeps them.
-        let only_routes = was.wire.as_ref().is_some_and(|wire| wire.open.is_none());
-        let compared = |shapes: &[Shape]| {
-            let kept = |shape: &&Shape| !only_routes || matches!(shape, Shape::Wire { .. } | Shape::Circle { radius: 300, .. });
-            let mut shapes: Vec<String> = shapes.iter().filter(kept).map(|shape| format!("{shape:?}")).collect();
-            shapes.sort();
-            shapes
-        };
-        let of = was.wire.as_ref().map_or("the structure", |wire| wire.value.as_str());
-        assert_eq!(compared(previewed), compared(&now.shapes), "{of}, group {index}: {what}");
-    }
+    drawn_as_after_the_drop(&before, &after, &preview, &what);
     preview.len()
 }
 

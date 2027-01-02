@@ -30,11 +30,16 @@ pub(crate) fn cut_default_why() -> Said {
 
 /// A terminal of the frame of the function, as `signature.*` names it: `input x` or `output x`. None for another port.
 pub fn frame_terminal(port: &Port) -> Option<String> {
-    if !port.frame || port.placed.is_some() || port.caption.is_empty() {
+    if !of_the_function(port) || port.caption.is_empty() {
         return None;
     }
     // An input of the function gives a value (no wire reaches it); an output takes one.
     Some(if port.input { format!("output {}", port.caption) } else { format!("input {}", port.caption) })
+}
+
+/// Whether a port is a terminal of the frame of the function.
+pub(crate) fn of_the_function(port: &Port) -> bool {
+    port.frame && port.placed.is_none()
 }
 
 /// The height of a port from the origin of the frame of the function (spec 11), in units: what `input x at y` writes.

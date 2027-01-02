@@ -1412,16 +1412,17 @@ pub(crate) fn distance(port: &Port, at: Pos2) -> f32 {
     if on_it || crate::signature::is_outside(port, at) { 0.0 } else { centre(port).distance(at) }
 }
 
-/// The square on the edge of a structure under `at`, in units (notation 5), by one of its terminals, which stands for it: that of
-/// the part of a loop, the one outside on another structure, whatever arm shows. A press there takes the square, not one of its
-/// terminals (notation 2.6). None on the `?` of a range written whole, `0..?`: that bound has no terminal outside of the square,
-/// whose part past the edge stands for it. None on that of an input or an output of the function, which has one terminal: the square
-/// is that terminal, for a press as for a wire ([`distance`]).
+/// The square under `at`, in units (notation 5), by one of its terminals, which stands for it: on the edge of a structure, that of
+/// the part of a loop, the one outside on another structure, whatever arm shows; on the edge of the function, its one terminal. A press
+/// there takes the square, not one of its terminals (notation 2.6); a wire under way ends there on the terminal ([`distance`]). None on
+/// the `?` of a range written whole, `0..?`: that bound has no terminal outside of the square, whose part past the edge stands for it.
+/// Of two that the file puts near each other, the one whose middle is the nearer.
 pub(crate) fn square_at(drawing: &Drawing, at: Pos2, visible: &dyn Fn(Option<usize>) -> bool) -> Option<usize> {
     let under = |port: &Port| port.square.is_some_and(|area| crate::fields::units(area).contains(at)) && visible(port.within);
-    let of_a_structure = |port: &Port| port.placed.is_some();
-    let ports = || drawing.real_ports().iter().enumerate().filter(|(_, port)| of_a_structure(port) && under(port));
-    let (square, _) = ports().min_by_key(|(_, port)| (port.part.is_empty(), port.frame))?;
+    let ports = || drawing.real_ports().iter().enumerate().filter(|(_, port)| under(port));
+    let away = |port: &Port| port.square.map_or(f32::MAX, |area| crate::fields::units(area).center().distance(at));
+    let first = |port: &Port| (port.part.is_empty(), port.frame);
+    let (square, _) = ports().min_by(|(_, a), (_, b)| away(a).total_cmp(&away(b)).then(first(a).cmp(&first(b))))?;
     let on_a_hole = |port: &Port| {
         let on_the_edge = port.square.is_some_and(|area| crate::fields::units(area).contains(centre(port)));
         on_the_edge && at.x <= centre(port).x && matches!(port.holds, Holds::Hole | Holds::Missing)
