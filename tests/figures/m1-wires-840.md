@@ -25,12 +25,16 @@ The row of `settle` alone was written again on 2027-01-02, on the decision of th
 changed. `time.now` and `time.elapsed` take the error wire, which goes straight through both. Moved: from 4.0 to 4.1
 (mean) and from 7 to 9 (most); column changed is equal.
 
+The row of `first_bench` alone was written again on 2027-01-02, on the decision of the owner (#1513): the example itself
+changed. `console.write_line` takes the error wire, after `file.append_text`. Moved (mean): from 6.6 to 8.0; column
+changed: from 2.8 to 3.2 (mean) and from 6 to 5 (most); moved (most) is equal.
+
 | Function | Nodes | Size | Zoom to fit | Wires probed | Moved | Column changed |
 |---|---|---|---|---|---|---|
 | `bench_selftest` | 2 | 422 × 164 | 100 % | 0 | – / 0 | – / 0 |
 | `channel_voltage` | 1 | 398 × 440 | 100 % | 0 | – / 0 | – / 0 |
 | `check_voltage` | 9 | 1078 × 408 | 100 % | 6 | 4.5 / 7 | 1.3 / 2 |
-| `first_bench` | 16 | 1720 × 388 | 77 % | 5 | 6.6 / 14 | 2.8 / 6 |
+| `first_bench` | 16 | 1502 × 332 | 89 % | 5 | 8.0 / 14 | 3.2 / 5 |
 | `projectile` | 25 | 1414 × 684 | 81 % | 19 | 14.2 / 22 | 9.1 / 18 |
 | `read_voltage` | 4 | 550 × 188 | 100 % | 1 | 2.0 / 2 | 2.0 / 2 |
 | `run_step` | 7 | 1102 × 228 | 100 % | 6 | 2.7 / 4 | 1.0 / 2 |
