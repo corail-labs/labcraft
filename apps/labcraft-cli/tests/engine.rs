@@ -680,6 +680,7 @@ fn scenario_5_moving_a_node_changes_one_entry_of_layout() {
 /// downstream; a value whose name the reader sees in another body, which the canvas refuses for the port drawn and the
 /// command takes for the value that the name gives; and an argument that no parameter nor field names, which both
 /// refuse, each with its own code. A field of a template, given or not, is judged like any input (#475).
+/// The source of an arm has no name that a command could take: the canvas alone refuses it (#729).
 #[test]
 fn the_canvas_judges_a_wire_as_wire_connect_does() {
     let memory = examples_and_wiring_cases();
@@ -710,6 +711,7 @@ fn the_canvas_judges_a_wire_as_wire_connect_does() {
                 let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
                 let mut wrong = Vec::new();
                 let mut wiring_cases = 0;
+                let mut sources = 0;
                 for (function, file) in listed {
                     ok(&mut session, "view.show_function", json!({ "function": function }));
                     let Some(drawing) = session.view().main.drawing.clone() else { continue };
@@ -723,6 +725,16 @@ fn the_canvas_judges_a_wire_as_wire_connect_does() {
                     for from in (0..drawing.ports.len()).filter(|&at| !drawing.ports[at].input && !drawing.ports[at].name.is_empty()) {
                         for (to, verdict) in labcraft_diagram::wiring(&drawing, from).into_iter().enumerate() {
                             if let Some(verdict) = verdict {
+                                // The source of an arm has no name: no wire starts on it, and no command names it.
+                                if drawing.ports[to].name.is_empty() {
+                                    let labcraft_diagram::Verdict::Refused { refusal, .. } = &verdict else {
+                                        panic!("{function}: the source of an arm takes a wire");
+                                    };
+                                    assert_eq!(refusal.code, "params.invalid", "{function}");
+                                    assert!(backward[to].iter().all(Option::is_none), "{function}");
+                                    sources += 1;
+                                    continue;
+                                }
                                 // From the input, the same wire is judged the same.
                                 let back = backward[to].get(from).cloned().flatten();
                                 assert_eq!(
@@ -845,6 +857,7 @@ fn the_canvas_judges_a_wire_as_wire_connect_does() {
                 eprintln!("{counts:?}");
                 assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), counts.values().sum::<usize>(), wrong.join("\n"));
                 assert_eq!(wiring_cases, 10, "the ten functions of the wiring cases are drawn");
+                assert!(sources > 0, "the examples hold the source of an arm");
                 // Each verdict is met, agreed on.
                 // A wire out of a loop is no longer refused (commands.md 6.7, `through`): the examples hold few other
                 // values out of scope.

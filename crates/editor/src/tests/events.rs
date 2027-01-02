@@ -498,6 +498,60 @@ fn a_drop_on_the_source_of_an_arm_asks_the_command() {
     }
 }
 
+/// A wire dropped on the source of an arm is refused with its reason, and writes nothing (diagram editing 2.5); a
+/// drag from that terminal starts no wire (#729).
+#[test]
+fn a_wire_to_the_source_of_an_arm_is_refused_with_its_reason() {
+    let text = "labcraft 1\n\nuse notifier\n\nfn main(quit: notifier<bool>, go: notifier<bool>) -> (y: bool, z: bool) {\n    z = notifier.latest(go)\n    y = events {\n        quit(q) => yield q\n    }\n}\n";
+    let drawn = drawing_of(&[("main.lcf", text)], &ViewState::default());
+    let events = placed_named(&drawn, "y");
+    let port = |found: &dyn Fn(&labcraft_diagram::Port) -> bool| {
+        let all: Vec<usize> = (0..drawn.ports.len()).filter(|&at| found(&drawn.ports[at])).collect();
+        assert_eq!(all.len(), 1, "{all:?}");
+        all[0]
+    };
+    let go = port(&|port| !port.input && port.name == "go");
+    let quit = port(&|port| !port.input && port.name == "quit");
+    let source = port(&|port| port.input && !port.order && port.placed == Some(events) && port.name.is_empty());
+    let why = "the source of an arm is written in the arm: a double-click on its tab, or the context menu, changes it";
+    let invalid = Theme::Light.color("mark.invalid");
+    let shown = on_wire();
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    canvas.set_drawing(drawn.clone(), false);
+    frame(&ctx, &mut canvas, &shown, input(0.0));
+    let (zoom, view) = canvas.viewport();
+    let min = canvas.rect.min;
+    let at = |port: usize| {
+        let port = &drawn.ports[port];
+        min + (Vec2::new(port.x as f32, port.y as f32) / 100.0 - view) * zoom
+    };
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    let (from, to) = (at(go), at(source));
+    frame_shown(&ctx, &mut canvas, 1.0, vec![egui::Event::PointerMoved(from), button(from, true)], &shown);
+    frame_shown(&ctx, &mut canvas, 1.1, vec![egui::Event::PointerMoved(from + (to - from) / 2.0)], &shown);
+    let (painted, _, _) = frame_shown(&ctx, &mut canvas, 1.2, vec![egui::Event::PointerMoved(to)], &shown);
+    assert_eq!(canvas.wiring.as_ref().map(|wiring| wiring.over), Some(Some(source)));
+    let red = |shape: &Painted| match shape {
+        Painted::Path(path) => path.stroke.color == egui::epaint::ColorMode::Solid(invalid),
+        Painted::LineSegment { stroke, .. } => stroke.color == invalid,
+        _ => false,
+    };
+    assert!(painted.iter().any(|clipped| red(&clipped.shape)), "no wire in `mark.invalid`");
+    let (_, _, intents) = frame_shown(&ctx, &mut canvas, 1.3, vec![button(to, false)], &shown);
+    assert_eq!(intents, vec![Intent::Say(Said::message(why.to_owned()))]);
+
+    // No wire starts on the source itself.
+    assert!(crate::wiring::Wiring::new(&drawn, source, Pos2::ZERO, crate::wiring::State::Dragging).is_none());
+    frame_shown(&ctx, &mut canvas, 3.0, vec![egui::Event::PointerMoved(to), button(to, true)], &shown);
+    frame_shown(&ctx, &mut canvas, 3.1, vec![egui::Event::PointerMoved(from + (to - from) / 2.0)], &shown);
+    let branch = canvas.wiring.as_ref().map(|wiring| wiring.from);
+    assert_eq!(branch, Some(quit), "the drag branches the wire of `quit`, which ends there");
+    let (_, _, intents) = frame_shown(&ctx, &mut canvas, 3.2, vec![button(from, false)], &shown);
+    assert!(!intents.iter().any(|intent| matches!(intent, Intent::Wire { .. })), "{intents:?}");
+}
+
 #[test]
 fn on_a_stretch_that_the_source_of_an_arm_shares_the_other_reader_is_nearest() {
     let text = "labcraft 1\n\nuse notifier\n\nfn main(quit: notifier<bool>) -> (y: bool, z: bool) {\n    z = notifier.latest(quit)\n    y = events {\n        quit(q) => yield q\n    }\n}\n";

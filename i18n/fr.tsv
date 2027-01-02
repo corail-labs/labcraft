@@ -1874,6 +1874,7 @@
 @msg	the nodes are in that frame already	les nodes sont déjà dans ce frame
 @msg	the run stopped on a fault	l’exécution s’est arrêtée sur une erreur
 @msg	the run was aborted	l’exécution a été interrompue
+@msg	the source of an arm is written in the arm: a double-click on its tab, or the context menu, changes it	la source d’un arm s’écrit dans l’arm : un double-clic sur son onglet, ou le menu contextuel, la modifie
 @msg	the template of `string.format` takes only text written in it, never a wire (spec 5.4)	le template de `string.format` ne prend que du texte écrit dedans, jamais un wire (spec 5.4)
 @msg	the trace has no end: the run did not finish writing it	la trace n’a pas de fin : l’exécution n’a pas fini de l’écrire
 @msg	the trace was cut: the values end at the last iteration traced	la trace a été coupée : les valeurs s’arrêtent à la dernière itération tracée

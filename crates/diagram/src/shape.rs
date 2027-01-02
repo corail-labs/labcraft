@@ -875,7 +875,8 @@ pub struct Port {
     /// value that a wire from it carries; empty otherwise.
     #[cfg_attr(feature = "serde", serde(default))]
     pub family: String,
-    /// Why no wire reaches this input yet, when none does (the template of `string.format`, spec 5.4); empty otherwise.
+    /// Why no wire reaches this input yet, when none does (the template of `string.format`, spec 5.4;
+    /// the source of an arm of an `events`, which has no name either); empty otherwise.
     #[cfg_attr(feature = "serde", serde(default))]
     pub never: String,
     /// As `wire.connect` names it (commands.md 9.2): its `to` for an input (`sq.b`, `msg.parts.2`, `n.after`,

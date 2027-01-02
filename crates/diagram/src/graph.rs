@@ -3088,6 +3088,9 @@ pub(crate) const ELEMENT: &str = "an element parameter takes an element of the p
 /// What an argument of a name that the callee does not have says (notation 3.4): [`crate::Port::is_no_input`] knows it by this.
 pub(crate) const NO_INPUT: &str = "the callee has no input of this name: it takes no wire and no other constant";
 
+/// What the source of an arm of an `events` says to a wire (commands.md 9.2).
+pub(crate) const SOURCE: &str = "the source of an arm is written in the arm: a double-click on its tab, or the context menu, changes it";
+
 /// What a port whose name the drawing cut says: no command can name it (commands.md 9.2).
 const TOO_LONG: &str = "its name is longer than the drawing shows, so no command names it: it takes no wire";
 

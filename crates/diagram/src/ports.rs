@@ -156,7 +156,10 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
             // An outer value that crosses the edge of a structure is no wire of that input for a command: it has no group.
             let end = graph::End::Node { node: index, terminal: input };
             let group = entering.get(&(node.body, end)).copied().filter(|_| holds == Holds::Wire);
-            let mut never = String::new();
+            let mut never = match &node.kind {
+                Kind::Structure(found) if found.is_source(input) => graph::SOURCE.to_owned(),
+                _ => String::new(),
+            };
             let (mut meets, mut bound) = (false, None);
             // The type of an input of a type variable is that of the input that settles it, as a refusal writes it.
             let mut ty_text = &terminal.ty_text;
@@ -951,7 +954,9 @@ pub(crate) fn judged(drawing: &Drawing, from: usize, field: Option<&FieldOf>, en
     let mut upstream: HashMap<usize, HashSet<usize>> = HashMap::new();
     ends.iter()
         .map(|port| {
-            if port.input == start.input || start.name.is_empty() || port.name.is_empty() {
+            // The source of an arm has no name, and says why it takes no wire.
+            let nowhere = port.name.is_empty() && port.never.is_empty();
+            if port.input == start.input || start.name.is_empty() || nowhere {
                 return None;
             }
             let (source, target) = if start.input { (port, start) } else { (start, port) };
