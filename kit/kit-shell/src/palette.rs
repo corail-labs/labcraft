@@ -28,6 +28,8 @@ pub struct Entry {
     pub state: State,
     /// Its parameters, in order.
     pub params: Vec<Param>,
+    /// The window asks for them in a place of its own: chosen in the list, the command comes with none, and opens no form.
+    pub asks: bool,
     /// What it does, in a sentence, on hover; empty for none.
     pub says: String,
     /// The parameters that the entry itself gives: one command under several names, each with its own.
@@ -44,6 +46,7 @@ impl Entry {
             key: None,
             state: State::Enabled,
             params: Vec::new(),
+            asks: false,
             says: String::new(),
             given: Map::new(),
         }
@@ -301,7 +304,9 @@ impl Palette {
                 judge(entry, &map).ok().map(|()| Chosen { id: entry.id.clone(), params: Value::Object(map) })
             }
             (State::Enabled, Typed::Call(..)) if clicked.is_none() => None,
-            (State::Enabled, _) if entry.params.is_empty() => Some(Chosen { id: entry.id.clone(), params: Value::Object(entry.given.clone()) }),
+            (State::Enabled, _) if entry.params.is_empty() || entry.asks => {
+                Some(Chosen { id: entry.id.clone(), params: Value::Object(entry.given.clone()) })
+            }
             (State::Enabled, _) => {
                 self.form = Some(Form { entry: index, values: vec![String::new(); entry.params.len()], problem: None });
                 self.focus = true;

@@ -812,15 +812,16 @@ not read opens on `Text`.
 - **The head**: `Name`, `Description`, `Version`, `Licence`, and `Blocks`, the band and the colour of its mask. Each
   field is written when it is left, one step of undo, and changes its own key alone (`library.set_manifest`, `library.set_mask`);
   Escape gives back what the manifest says, and a field emptied takes its key out.
-  A text typed when its tab closes or is hidden is written too, unless the manifest got another one meanwhile: the status bar says so. `Name` renames the library (`library.rename`), and the
-  tab follows; a name that is refused stays in the field, with why under it. The root of a
+  A text typed when its tab closes or is hidden is written too. When the manifest got another value in that key since the user began to type, that one stays, and the status bar says
+  what is not written. `Name` renames the library (`library.rename`), and the
+  tab follows; a name that is refused stays in the field, which keeps the keyboard, with why under it. The root of a
   project has no page; a library opened alone has one, from its root line, where `Name` leaves the folder as it is.
 - **`Functions`**, then `Types`: each with its block, as the other libraries see it, its name, the first line of its documentation and the box
   `Private` (`library.set_private`). A click on the name opens it. Under a private one that something outside names, in red, who does and the
   number of errors, three at most *(proposed)*, then how many more `Problems` has. `New function…`, beside the title, opens the field of a new
   function in `Project`, in the folder of the library. Only the lines that show are drawn.
 - **`Text`** is read only: `Open the file` opens it in the editor of the system, but on the web, and the page follows when it is saved.
-- **`Inspector`** says its folder, what it calls, from where (this project, a linked library and its folder, LabCraft), and who calls it.
+- **`Inspector`** says its folder, the libraries that it calls, those of the primitives apart, from where (this project, a linked library and its folder, LabCraft), and who calls it.
 - **A copy** says `Copied from ../bench_a/meas, version 1.2.0`.
 - A manifest that does not read opens on `Text`, with why. One that stops reading while its tab is open keeps its view, as a type
   does: `Page` says why, and offers the text.

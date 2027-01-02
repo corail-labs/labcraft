@@ -304,6 +304,72 @@ fn the_end_of_the_app_writes_what_waits_for_a_rename() {
     assert_eq!(text_of(&harness, "/p/gauge/labcraft.toml"), expected);
 }
 
+/// Another program writes the key that the user types in: whatever takes the user from the field, what it wrote stays, and the status bar
+/// says what is not written. The same text needs no word.
+#[test]
+fn a_field_never_writes_over_what_came_meanwhile() {
+    let newer = MANIFEST.replace("1.2.0", "4.0.0");
+    for (leaves, typed) in [("Enter", "3.0.0"), ("Tab", "3.0.0"), ("a tab", "3.0.0"), ("Enter", "4.0.0")] {
+        let mut harness = on_page();
+        retype(&mut harness, "Version", typed);
+        harness.state().host.memory.put("/p/meas/labcraft.toml", newer.as_str());
+        settle(&mut harness);
+        assert_eq!(value(&harness, "Version"), typed, "what is typed stays while it is typed");
+        match leaves {
+            "Enter" => press(&mut harness, Key::Enter),
+            "Tab" => press(&mut harness, Key::Tab),
+            _ => {
+                let at = harness.get_by_role_and_label(Role::Tab, "main").rect().center();
+                click_at(&mut harness, at, Modifiers::NONE);
+            }
+        }
+        settle(&mut harness);
+        assert_eq!((text_of(&harness, "/p/meas/labcraft.toml"), sent(&harness, "library.set_manifest")), (newer.clone(), 0), "{leaves}");
+        assert_eq!(shows(&harness, "`3.0.0` is not written"), typed == "3.0.0", "{leaves}: {:?}", texts(&harness));
+    }
+}
+
+/// A name refused keeps the keyboard, so that Escape gives the name back and another can be typed; one typed before the answer of the
+/// name refused is written.
+#[test]
+fn a_name_refused_keeps_the_keyboard() {
+    let mut harness = on_page();
+    retype(&mut harness, "Name", "core");
+    press(&mut harness, Key::Enter);
+    settle(&mut harness);
+    assert!(field(&harness, "Name").accesskit_node().is_focused());
+    press(&mut harness, Key::Escape);
+    steps(&mut harness, 2);
+    assert_eq!(value(&harness, "Name"), "meas");
+    assert!(!shows(&harness, "`core` is the name of a library of LabCraft"));
+    *harness.state().host.hold.borrow_mut() = Some("library.rename");
+    retype(&mut harness, "Name", "core");
+    press(&mut harness, Key::Enter);
+    retype(&mut harness, "Name", "probe");
+    harness.state().host.release();
+    *harness.state().host.hold.borrow_mut() = None;
+    steps(&mut harness, 3);
+    press(&mut harness, Key::Enter);
+    settle(&mut harness);
+    assert_eq!(text_of(&harness, "/p/probe/labcraft.toml"), MANIFEST.replace("name = \"meas\"", "name = \"probe\""));
+}
+
+/// `New library…` of the command palette is the field in the tree too; a call typed there has its parameters.
+#[test]
+fn the_palette_opens_the_field_of_a_new_library() {
+    let mut harness = bench();
+    from_palette(&mut harness, "New library");
+    assert_eq!(sent(&harness, "library.create"), 0);
+    harness.event(egui::Event::Text("supply".to_owned()));
+    steps(&mut harness, 1);
+    press(&mut harness, Key::Enter);
+    settle(&mut harness);
+    assert_eq!(page_shown(&harness).as_deref(), Some("supply/labcraft.toml"));
+    from_palette(&mut harness, "library.create {\"path\": \"station\"}");
+    settle(&mut harness);
+    assert_eq!(text_of(&harness, "/p/station/labcraft.toml"), "name = \"station\"\nversion = \"0.1.0\"\n");
+}
+
 /// What the user does before a rename is answered waits for it: the folder is then the new one.
 #[test]
 fn what_follows_a_rename_goes_to_the_new_folder() {
@@ -410,7 +476,7 @@ fn a_library_without_a_manifest_gets_one_from_its_page() {
 #[test]
 fn the_box_private_is_one_step_and_says_who_calls_it() {
     let mut harness = on_page();
-    let who = "quick_look calls it and is not in meas: 1 error";
+    let who = "1 error: quick_look is outside meas";
     let locked = |harness: &Harness<'_, State>, name: &str| {
         let line = with_role(harness, name, Role::TreeItem).and_then(|node| node.accesskit_node().description());
         line.is_some_and(|means| means.starts_with("Private"))
@@ -559,7 +625,7 @@ fn a_large_library_draws_what_shows() {
 fn the_inspector_says_who_uses_the_library() {
     let mut harness = on_page();
     shot(&mut harness, "library_inspector");
-    for text in ["/p/meas", "check_charger", "quick_look", "read_volts", "to_volts, which is private"] {
+    for text in ["/p/meas", "No other library", "check_charger", "quick_look", "read_volts", "to_volts, which is private"] {
         assert!(shows(&harness, text), "{text}: {:?}", texts(&harness));
     }
 }

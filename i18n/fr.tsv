@@ -737,6 +737,7 @@
 	No node gives this input its value	Aucun node ne donne sa valeur à cette entrée
 	No node goes into this wire	Aucun node ne s’insère dans ce wire
 	No node takes this value	Aucun node ne prend cette valeur
+	No other library	Aucune autre bibliothèque
 	No picture: {why}	Pas d’image : {why}
 	No problem	Aucun problème
 	No result	Aucun résultat
@@ -1929,6 +1930,7 @@
 @plural	{n} curve|{n} curves	{n} courbe|{n} courbes
 @plural	{n} element|{n} elements	{n} élément|{n} éléments
 @plural	{n} error more lost|{n} errors more lost	{n} erreur de plus perdue|{n} erreurs de plus perdues
+@plural	{n} error: {who} is outside {library}|{n} errors: {who} is outside {library}	{n} erreur : {who} est hors de {library}|{n} erreurs : {who} est hors de {library}
 @plural	{n} error|{n} errors	{n} erreur|{n} erreurs
 @plural	{n} event|{n} events	{n} événement|{n} événements
 @plural	{n} file does not read: its results are missing|{n} files do not read: their results are missing	{n} fichier ne se lit pas : ses résultats manquent|{n} fichiers ne se lisent pas : leurs résultats manquent
@@ -1953,8 +1955,6 @@
 @plural	{n} wire|{n} wires	{n} wire|{n} wires
 @plural	{n}+ results|{n}+ results	{n}+ résultats|{n}+ résultats
 @plural	{said}; and {n} more|{said}; and {n} more	{said} ; et {n} de plus|{said} ; et {n} de plus
-@plural	{who} calls it and is not in {library}: {n} error|{who} calls it and is not in {library}: {n} errors	{who} l’appelle et n’est pas dans {library} : {n} erreur|{who} l’appelle et n’est pas dans {library} : {n} erreurs
-@plural	{who} names it and is not in {library}: {n} error|{who} names it and is not in {library}: {n} errors	{who} le nomme et n’est pas dans {library} : {n} erreur|{who} le nomme et n’est pas dans {library} : {n} erreurs
 @plural	{word} around {n} node: click the second corner · Esc|{word} around {n} nodes: click the second corner · Esc	{word} autour de {n} node : cliquer le deuxième coin · Échap|{word} autour de {n} nodes : cliquer le deuxième coin · Échap
 @plural	● {n} agent|● {n} agents	● {n} agent|● {n} agents
 a button	Run	Lancer

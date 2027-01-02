@@ -181,6 +181,8 @@ struct Edit {
     behind: Behind,
     /// Why it was refused, until it changes: it stays in its field.
     refused: Option<Said>,
+    /// Refused just now: its field takes the keyboard back, unless the user went on to another.
+    again: bool,
 }
 
 impl Edit {
@@ -457,7 +459,15 @@ impl LibraryPage {
                     let text = if last { self.written.remove(&of) } else { None };
                     match (of, text.as_ref().and_then(|written| written.value.as_str())) {
                         (Of::Field(part), Some(text)) if open && !self.edits.get(&part).is_some_and(Edit::is_typed) => {
-                            self.edits.insert(part, Edit { text: text.to_owned(), refused: Some(why), ..Edit::default() });
+                            self.edits.insert(part, Edit { text: text.to_owned(), refused: Some(why), again: true, ..Edit::default() });
+                        }
+                        (Of::Field(part), _) => {
+                            // What the user types after it goes on from the value that stays.
+                            let value = self.value(part);
+                            if let Some(edit) = self.edits.get_mut(&part) {
+                                edit.behind.start_from(&value);
+                            }
+                            said.push(why);
                         }
                         _ => said.push(why),
                     }
@@ -481,16 +491,12 @@ impl LibraryPage {
         }
     }
 
-    /// Ends the edit of each field when no frame draws them: what is typed is written, unless another author wrote that key since the
-    /// edit started, which the status bar then says. The colour chosen is written too.
+    /// Ends the edit of each field when no frame draws them: what is typed is written, as when the user leaves the field. The colour
+    /// chosen is written too.
     pub fn leave(&mut self, host: &dyn Host) {
         let typed: Vec<Part> = self.edits.iter().filter(|(_, edit)| edit.refused.is_none()).map(|(part, _)| *part).collect();
         for part in typed {
-            let Some(edit) = self.edits.remove(&part) else { continue };
-            if edit.is_typed() && !edit.behind.started_from(&self.value(part)) {
-                let (field, text) = (part.label(), edit.text.trim());
-                self.said.push(says!("{field} changed in the manifest meanwhile: `{text}` is not written", field, text));
-            } else {
+            if let Some(edit) = self.edits.remove(&part) {
                 self.write(host, part, &edit);
             }
         }
@@ -505,17 +511,24 @@ impl LibraryPage {
         }
     }
 
-    /// Sends the text of a field left, when the user changed it and it is not what the manifest says; a name emptied comes back.
+    /// Sends the text of a field left, when the user changed it and it is not what the manifest says; a name emptied comes back. What
+    /// another author wrote in that key since the edit started stays, and the status bar says so.
     fn write(&mut self, host: &dyn Host, part: Part, edit: &Edit) {
         let mut text = edit.text.trim().to_owned();
         if part == Part::Name {
             // As `library.rename` writes it.
             text = labcraft_types::normalize(&text).into_owned();
         }
-        if edit.is_typed() && self.known().is_some() && self.value(part).trim() != text && !(part == Part::Name && text.is_empty()) {
-            let command = part.command(&text);
-            self.write_value(host, Of::Field(part), json!(text), command);
+        let value = self.value(part);
+        if !edit.is_typed() || value.trim() == text || (part == Part::Name && text.is_empty()) {
+            return;
         }
+        if self.known().is_none() || !edit.behind.started_from(&value) {
+            self.said.push(says!("{field} changed in the manifest meanwhile: `{text}` is not written", field = part.label(), text));
+            return;
+        }
+        let command = part.command(&text);
+        self.write_value(host, Of::Field(part), json!(text), command);
     }
 
     /// It waits for an answer.
@@ -664,6 +677,9 @@ impl LibraryPage {
         if response.changed() {
             edit.refused = None;
         }
+        if std::mem::take(&mut edit.again) && ui.memory(|memory| memory.focused().is_none()) {
+            response.request_focus();
+        }
         if entered && ui.memory(|memory| memory.has_focus(id)) {
             ui.memory_mut(|memory| memory.surrender_focus(id));
             left = true;
@@ -789,25 +805,14 @@ impl LibraryPage {
             None => ("", tokens.text_weak),
         };
         lines.add(egui::Label::new(RichText::new(doc).color(colour)).truncate());
+        // Under the box, to the end of the line: each says its number of errors first, which a narrow page must not cut.
+        let under = Rect::from_min_max(egui::pos2(left, lines.min_rect().bottom() + 2.0), rect.right_bottom());
+        let mut lines = ui.new_child(egui::UiBuilder::new().id_salt(self.id(("outside", &member.name, is_type))).max_rect(under));
+        lines.spacing_mut().item_spacing.y = 2.0;
+        lines.spacing_mut().interact_size.y = MORE;
         for user in member.outside.iter().take(MOST_OUTSIDE) {
             let (who, library) = (user.name(), described.name());
-            let says = if is_type {
-                tn!(
-                    user.errors,
-                    "{who} names it and is not in {library}: {n} error",
-                    "{who} names it and is not in {library}: {n} errors",
-                    who,
-                    library
-                )
-            } else {
-                tn!(
-                    user.errors,
-                    "{who} calls it and is not in {library}: {n} error",
-                    "{who} calls it and is not in {library}: {n} errors",
-                    who,
-                    library
-                )
-            };
+            let says = tn!(user.errors, "{n} error: {who} is outside {library}", "{n} errors: {who} is outside {library}", who, library);
             lines.add(egui::Label::new(RichText::new(says).color(tokens.danger)).truncate());
         }
         if let Some(more) = member.outside_count.checked_sub(MOST_OUTSIDE).filter(|more| *more > 0) {
@@ -899,11 +904,15 @@ impl LibraryPage {
             Field::noted(user.name(), notes)
         });
         let by: Vec<Field> = by.collect();
-        let titled = |title: &str, fields: Vec<Field>| {
-            let text = fields.is_empty().then(|| tl!("Nothing yet").to_owned());
+        let titled = |title: &str, fields: Vec<Field>, none: &str| {
+            let text = fields.is_empty().then(|| none.to_owned());
             Section { title: Some(title.to_owned()), fields, text }
         };
-        let sections = [Section::plain(vec![Field::boxed(tl!("Folder"), path)]), titled(en!("It calls"), calls), titled(en!("Called by"), by)];
+        let sections = [
+            Section::plain(vec![Field::boxed(tl!("Folder"), path)]),
+            titled(en!("It calls"), calls, tl!("No other library")),
+            titled(en!("Called by"), by, tl!("Nothing yet")),
+        ];
         Inspected { enabled: true, folded }.show(ui, (described.name(), tl!("library")), &sections);
     }
 }

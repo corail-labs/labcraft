@@ -312,7 +312,9 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
             .collect();
         let said = table::row_of(command.id).map_or_else(|| table::of_registry(command), |row| (row.name(), row.says()));
         let english = kit_i18n::in_english(|| table::name(command.id)).to_owned();
-        entries.push(Entry { english, params, ..named(&CommandRef::new(command.id), said, state) });
+        // `New library…`: the field in the tree of `Project`, which says why a name cannot be as it is typed (ide.md 4).
+        let asks = command.id == "library.create";
+        entries.push(Entry { english, params, asks, ..named(&CommandRef::new(command.id), said, state) });
     }
     entries
 }

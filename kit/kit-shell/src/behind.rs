@@ -94,6 +94,11 @@ impl Behind {
         }
     }
 
+    /// The edit goes on from `value`: what it started from was refused, and never came to be the value.
+    pub fn start_from(&mut self, value: &str) {
+        self.started = Some(value.to_owned());
+    }
+
     /// Whether the edit started from `value`: from the text of the field itself, when the user changed nothing in it.
     pub fn started_from(&self, value: &str) -> bool {
         self.started.as_deref() == Some(value)
