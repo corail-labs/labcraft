@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use labcraft_check::primitives::{ParamKind, PrimitiveTy, primitive};
+use labcraft_check::primitives::{ParamKind, PrimitiveOutput, PrimitiveTy, primitive};
 use labcraft_check::{
     Checked, CheckedFile, DeclaredLibrary, LineNames, Meaning, PrimitiveLibrary, Resolved, Terminal as Wiring, read_escapes, unit_of,
 };
@@ -1188,6 +1188,8 @@ impl<'a> Builder<'a> {
     /// from the palette (notation 2.5). With it, the parameter of each input of the node, by its position in the
     /// signature, and how many parameters the signature has. None for anything else.
     pub fn call_alone(&mut self, callee: Meaning, statement: Id) -> Option<(Graph<'a>, Vec<usize>, usize)> {
+        // The families of the outputs of a primitive whose type is fixed: known with nothing wired, as a call draws them.
+        let mut fixed: Vec<Option<Family>> = Vec::new();
         let (signature, outputs, qualified, short) = match callee {
             Meaning::Function { library, name } => {
                 let declared = self.checked.libraries.get(library as usize)?;
@@ -1198,7 +1200,8 @@ impl<'a> Builder<'a> {
             }
             Meaning::Primitive { library, name } => {
                 let short = self.text(name);
-                primitive(library, &short)?;
+                let table = primitive(library, &short)?;
+                fixed = table.results.iter().map(|result| fixed_family(*result)).collect();
                 let qualified = format!("{}.{short}", library.as_str());
                 (self.callee(callee), Vec::new(), qualified, short)
             }
@@ -1231,6 +1234,11 @@ impl<'a> Builder<'a> {
             }
         };
         let mut graph = self.alone(&signature, kind, short, qualified, &outputs, statement);
+        for (terminal, family) in graph.nodes.first_mut().into_iter().flat_map(|node| node.outputs.iter_mut()).zip(fixed) {
+            if let Some(family) = family {
+                terminal.family = family;
+            }
+        }
         let template = signature.template.and_then(|template| signature.wires.iter().position(|&position| position == template));
         if let Some(input) = template.and_then(|at| graph.nodes.first_mut()?.inputs.get_mut(at)) {
             input.constant = Some(Box::new(Constant::empty_text()));
@@ -3141,6 +3149,25 @@ fn primitive_family(ty: PrimitiveTy) -> Family {
         PrimitiveTy::Var(_) | PrimitiveTy::None => (Base::Unknown, 0),
     };
     Family { base, dimensions }
+}
+
+/// The family of an output of a primitive whose type does not depend on what reaches it, as [`primitive_family`] gives it;
+/// None for one that does (a type variable, a unit, an array of one): with nothing wired, it stays unknown.
+fn fixed_family(output: PrimitiveOutput) -> Option<Family> {
+    match output {
+        PrimitiveOutput::Is(
+            PrimitiveTy::Var(_)
+            | PrimitiveTy::ArrayOf(_)
+            | PrimitiveTy::Rows(_)
+            | PrimitiveTy::Rectangle(_)
+            | PrimitiveTy::QueueOf(_)
+            | PrimitiveTy::NotifierOf(_)
+            | PrimitiveTy::Function
+            | PrimitiveTy::None,
+        ) => None,
+        PrimitiveOutput::Is(ty) => Some(primitive_family(ty)),
+        _ => None,
+    }
 }
 
 /// How the `layout` section designates a node: by its label (`true`), or by the name of its line.
