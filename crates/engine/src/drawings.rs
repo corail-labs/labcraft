@@ -12,7 +12,7 @@ use labcraft_check::manifest::{self, Dependency, Manifest};
 use labcraft_check::{Checked, DeclaredLibrary, LINKED, LibrarySource, check};
 use labcraft_diagram::{Appearance, DiagramLimits, Drawing, Drawn, MAX_LINES, Overlay, Theme, ViewState, draw, mark, svg_with, undrawn};
 use labcraft_trace::Trace;
-use labcraft_types::{CheckCounts, CheckSummary, Code, Diagnostic, Fix, Interner, Limits, Report, Status, cut_text, normalize};
+use labcraft_types::{CheckCounts, CheckSummary, Code, Diagnostic, Fix, Interner, Limits, Report, Severity, Span, Status, cut_text, normalize};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -142,8 +142,13 @@ pub fn load_following(
         let message = if has_types { "no function to draw here, only types" } else { "no function to draw here" };
         report.push(Diagnostic::new(Code::Lc7003, message, root.shown.as_str()));
     }
-    let linked = linked_by(entries, checked.as_ref());
+    let linked = linked_by(entries, checked.as_ref(), &refusals_of(&report, &root.shown));
     Loaded { report, counts, checked, names, functions, type_files, libraries, linked, root: Some(root.shown), hashes }
+}
+
+/// Whether a manifest reads and gives no name to its folder, as that of the root of a project does (spec 4.2).
+pub fn names_nothing(manifest: &str) -> bool {
+    manifest_read(manifest).is_ok_and(|manifest| manifest.own_name().is_none())
 }
 
 /// A manifest as `check` reads it, or why it does not read: what its tab and its page say.
@@ -159,17 +164,26 @@ fn entries_of(root: &LibrarySource) -> Vec<Dependency> {
     entries
 }
 
-/// The library of each entry, as the check found it or did not, by name.
-fn linked_by(entries: Vec<Dependency>, checked: Option<&Checked>) -> Vec<LinkedLibrary> {
+/// The errors of a report on the entries of the manifest of a folder, but those that find nothing where an entry leads (`LC0109`).
+fn refusals_of<'r>(report: &'r Report, root: &str) -> Vec<(Span, &'r str)> {
+    let manifest = manifest::shown(root);
+    let errors = report.diagnostics().iter().filter(|diagnostic| diagnostic.severity() == Severity::Error && diagnostic.code() != Code::Lc0109);
+    errors.filter(|diagnostic| diagnostic.file == manifest).filter_map(|diagnostic| Some((diagnostic.span?, diagnostic.message.as_str()))).collect()
+}
+
+/// The library of each entry, as the check found it or did not, by name. `refusals`: [`refusals_of`].
+fn linked_by(entries: Vec<Dependency>, checked: Option<&Checked>, refusals: &[(Span, &str)]) -> Vec<LinkedLibrary> {
     let found: BTreeMap<&str, &DeclaredLibrary> =
         checked.into_iter().flat_map(linked_in).filter(|library| library.seen).map(|library| (library.called.as_str(), library)).collect();
-    let of_entry = |Dependency { name, path, .. }: Dependency| {
+    let of_entry = |Dependency { name, path, span }: Dependency| {
         let library = found.get(name.as_str());
         let folder = format!("{LINKED}{name}");
+        let refused = refusals.iter().find(|(of, _)| library.is_none() && span.as_ref() == Some(of));
         LinkedLibrary {
             page: ListedLibrary { file: manifest::shown(&folder), folder, unread: None, name },
             path: path.ok(),
             place: library.map(|library| labcraft_runtime::io::plain(&library.place)),
+            refused: refused.map(|(_, why)| (*why).to_owned()),
             version: library.and_then(|library| library.linked.as_ref()?.version.clone()),
         }
     };

@@ -123,8 +123,11 @@ pub struct LinkedLibrary {
     pub page: ListedLibrary,
     /// Its path, as the manifest writes it; none for an entry that gives none.
     pub path: Option<String>,
-    /// Its folder on the disk; none when it is not found.
+    /// Its folder on the disk; none when it is not found, or not linked.
     pub place: Option<PathBuf>,
+    /// Why the project cannot use it, in the words of the report, when it is not that nothing is there: its name is taken, its entry gives
+    /// no path.
+    pub refused: Option<String>,
     pub version: Option<String>,
 }
 

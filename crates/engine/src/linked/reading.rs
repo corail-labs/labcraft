@@ -72,8 +72,8 @@ pub(crate) struct Listed {
     entries: Vec<Entry>,
 }
 
-/// The functions and the types of the libraries of `dependencies`, and of their sub-libraries, the private ones said so: those that only
-/// another library names are of no use to the project. The check of the project was just made: what it read is not read again, and a
+/// The functions and the types of the libraries of `dependencies`, and of their sub-libraries, the private ones said so and after
+/// every public one, since the list is bounded: those that only another library names are of no use to the project. The check of the project was just made: what it read is not read again, and a
 /// library whose files did not change since the last time is not parsed again. True when some are left out: all of them together are bounded
 /// as what a check reads of them is.
 pub(crate) fn entries(session: &mut Session) -> (Vec<Entry>, bool) {
@@ -113,6 +113,7 @@ pub(crate) fn entries(session: &mut Session) -> (Vec<Entry>, bool) {
         lists.insert(key, Listed { files, entries: listed });
     }
     session.linked_lists = lists;
+    all.sort_by_key(|entry| entry.private);
     (all, cut)
 }
 

@@ -598,6 +598,8 @@ impl LibraryPage {
         let linked = given.view.linked_of(&self.file);
         if let Some(linked) = linked.filter(|linked| linked.place.is_none()) {
             not_found(ui, linked, given.reads_folders, &mut wanted);
+            // `Inspector` says no more what it called, and the page asks again once it is there.
+            (self.described, self.asking, self.asked_for) = (None, None, None);
             return wanted;
         }
         let Some(described) = self.described(ui, given) else { return wanted };
@@ -796,14 +798,18 @@ impl LibraryPage {
                 }
             }
         }
-        if described.functions.iter().any(|function| function.private) {
-            ui.add_space(6.0);
-            let says = tf!("Only the functions of {library} can call a private function.", library = described.name());
-            ui.add(egui::Label::new(RichText::new(says).weak()).wrap());
-        }
-        if described.truncated {
-            ui.add(egui::Label::new(RichText::new(tl!("The library has more than this page shows.")).weak()).wrap());
-        }
+        // Their ids do not follow the number of the lines drawn above, which a scroll changes.
+        let below = egui::UiBuilder::new().scope_id(self.id("below"));
+        ui.scope_builder(below, |ui| {
+            if described.functions.iter().any(|function| function.private) {
+                ui.add_space(6.0);
+                let says = tf!("Only the functions of {library} can call a private function.", library = described.name());
+                ui.add(egui::Label::new(RichText::new(says).weak()).wrap());
+            }
+            if described.truncated {
+                ui.add(egui::Label::new(RichText::new(tl!("The library has more than this page shows.")).weak()).wrap());
+            }
+        });
         ui.add_space(12.0);
     }
 
@@ -1015,10 +1021,18 @@ fn original(ui: &mut egui::Ui, linked: &LinkedLibrary, wanted: &mut Vec<Wanted>)
     });
 }
 
-/// The page of a library that is not where its entry says, and what can be done. `reads_folders`: the window can choose one.
+/// The page of a library that is not where its entry says, or that the project cannot use, and what can be done. `reads_folders`: the window can choose one.
 fn not_found(ui: &mut egui::Ui, linked: &LinkedLibrary, reads_folders: bool, wanted: &mut Vec<Wanted>) {
     let name = &linked.page.name;
     ui.add_space(8.0);
+    if let Some(why) = &linked.refused {
+        ui.add(egui::Label::new(RichText::new(tf!("The library {name} is not linked:", name)).strong()).wrap());
+        ui.add(egui::Label::new(RichText::new(kit_i18n::message(why)).weak()).wrap());
+        if ui.button(table::name("library.unlink")).clicked() {
+            wanted.push(Wanted::Linked(linking::remove(name)));
+        }
+        return;
+    }
     let path = linked.path.as_deref().unwrap_or("?");
     ui.add(egui::Label::new(RichText::new(tf!("The library {name} is not at {path}.", name, path)).strong()).wrap());
     if reads_folders {

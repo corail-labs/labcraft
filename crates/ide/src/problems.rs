@@ -54,8 +54,8 @@ enum What<'a> {
 enum Lost {
     /// Who has it.
     Ask,
-    /// The buttons: the link removed, and before it, where a folder can be chosen, another folder.
-    Act { choose: bool },
+    /// The buttons: another folder, the link removed, or both where the line has the room.
+    Act { choose: bool, remove: bool },
 }
 
 /// A line of the list.
@@ -88,6 +88,8 @@ pub struct Problems {
     stepped: bool,
     /// The window reads folders of the disk: a library that is not found can be chosen elsewhere.
     pub reads_folders: bool,
+    /// The two buttons of a library that is not found fit on one line.
+    one_line: bool,
     /// The function or the type of the line whose menu is open: a report of that line offers its text.
     menu_of: Option<String>,
 }
@@ -341,6 +343,7 @@ impl Problems {
             if diagnostics.is_empty() && files.is_empty() && lasting.is_empty() {
                 ui.label(RichText::new(tl!("No problem")).weak());
             }
+            self.one_line = both_fit(ui);
             let mut held = self.lines(&files, published);
             let mut reveal = self.follow(ui, &held);
             if std::mem::take(&mut self.stepped) {
@@ -435,9 +438,13 @@ impl Problems {
                         && file == labcraft_engine::walk::MANIFEST
                     {
                         // The page of the web reads no folder of the disk: the problem itself says what to do.
-                        let choose = self.reads_folders;
-                        let under = choose.then_some(Lost::Ask).into_iter().chain([Lost::Act { choose }]);
-                        lines.extend(under.map(|lost| Held { file, nth: Some(nth), what: What::Lost(name, lost) }));
+                        let (choose, remove) = (Lost::Act { choose: true, remove: false }, Lost::Act { choose: false, remove: true });
+                        let under: &[Lost] = match (self.reads_folders, self.one_line) {
+                            (false, _) => &[remove],
+                            (true, true) => &[Lost::Ask, Lost::Act { choose: true, remove: true }],
+                            (true, false) => &[Lost::Ask, choose, remove],
+                        };
+                        lines.extend(under.iter().copied().map(|lost| Held { file, nth: Some(nth), what: What::Lost(name, lost) }));
                     }
                 }
             }
@@ -584,7 +591,9 @@ impl Problems {
 
 /// The room of a line under a problem, where its message starts. `of`: which of them it is.
 fn under(ui: &mut egui::Ui, rect: egui::Rect, held: &Held<'_>, of: Option<Lost>) -> egui::Ui {
-    let from = egui::pos2(rect.left() + lines::indent(2), rect.top());
+    // A button alone on its line, in a narrow panel, has all the room that there is.
+    let alone = matches!(of, Some(Lost::Act { choose, remove }) if choose != remove);
+    let from = egui::pos2(rect.left() + lines::indent(if alone { 1 } else { 2 }), rect.top());
     let builder = egui::UiBuilder::new().id_salt(("problem-offer", held.file, held.nth, of)).max_rect(egui::Rect::from_min_max(from, rect.max));
     ui.new_child(builder.layout(egui::Layout::left_to_right(egui::Align::Center)))
 }
@@ -592,6 +601,16 @@ fn under(ui: &mut egui::Ui, rect: egui::Rect, held: &Held<'_>, of: Option<Lost>)
 /// What a problem offers, as a button under it; whether it is pressed.
 fn offered(ui: &mut egui::Ui, text: &str) -> bool {
     ui.add(egui::Button::new(text).small().truncate()).clicked()
+}
+
+/// Whether the two buttons of [`lost_line`] fit on one line.
+fn both_fit(ui: &egui::Ui) -> bool {
+    let button = |text: &str| {
+        let text = egui::WidgetText::from(text).into_galley(ui, None, f32::INFINITY, egui::TextStyle::Button);
+        text.size().x + 2.0 * ui.spacing().button_padding.x
+    };
+    let both = button(kit_i18n::text(linking::CHOOSE_ITS_FOLDER)) + ui.spacing().item_spacing.x + button(crate::table::name("library.unlink"));
+    lines::indent(2) + both + 2.0 <= ui.available_width()
 }
 
 /// A line under a library that is not found: what to do, or the buttons that do it.
@@ -602,9 +621,9 @@ fn lost_line(ui: &mut egui::Ui, rect: egui::Rect, held: &Held<'_>, name: &str, w
             ui.add(egui::Label::new(RichText::new(held.message().to_string()).weak()).truncate());
             None
         }
-        Lost::Act { choose } => {
+        Lost::Act { choose, remove } => {
             let chosen = choose && offered(&mut ui, kit_i18n::text(linking::CHOOSE_ITS_FOLDER));
-            let removed = offered(&mut ui, &held.message().to_string());
+            let removed = remove && offered(&mut ui, &held.message().to_string());
             chosen.then(|| Asked::Linked(linking::Asked::Choose(name.to_owned()))).or_else(|| removed.then(|| linking::remove(name)))
         }
     }

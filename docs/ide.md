@@ -838,7 +838,8 @@ not read opens on `Text`.
   does: `Page` says why, and offers the text.
 - **A library of `dependencies`** has its page read only: its fields and its box `Private` are texts, `New function…` is not there, and
   under its name are the path of its folder and `Edit the original in its window`. Its blocks are drawn as the project draws them. One that is
-  not found has its page too, which says where it is looked for, with `Choose its folder…` and `Remove the link`.
+  not found has its page too, which says where it is looked for, with `Choose its folder…` and `Remove the link`; so has one that the
+  project cannot use for another reason, a folder of the project that has its name for example, which says why, with `Remove the link`.
 
 ## 4. The panels
 
@@ -1107,13 +1108,14 @@ not read opens on `Text`.
 - A private function or type is in weak text, with a padlock after its name; what the padlock means is on hover, and said to a screen reader.
 
 - **`Added libraries`**, a group between the project and `Shipped libraries`, there when the project has some, open at first: a line
-  for each library of `dependencies`, with its version and `linked`, or `not found` in red. Under it, its functions and its types, read
+  for each library of `dependencies`, with its version and `linked`, or in red `not found`, or `not linked` when the project cannot use it
+  for another reason. Under it, its functions and its types, read
   only, as those of a shipped library, the private ones too, then its sub-libraries. Its menu: `Open its page` (Enter), `Open in a window`,
   `Edit the original in its window`, `Copy into the project`, `Choose another folder…`, `Remove the link`, `Help`. What needs the
-  library is greyed for one that is not found, with why.
+  library is greyed for one that is not found or not linked, with why.
 - **`Edit the original in its window`** opens the nearest folder above the library that a session opened once (it
   holds `.labcraft/`, as for a file opened from the system, section 10), with the page of the library shown; else the
-  folder of the library. So a rename made there also reaches the project where the library was born. A window that shows that project
+  folder of the library, which shows its page when its manifest gives it a name. So a rename made there also reaches the project where the library was born. A window that shows that project
   already shows the page.
 - **`Copy into the project`** says in the status bar
   `Copied meas into the project: it no longer follows ../bench_a/meas`, and which files it left out. When another library of
@@ -1138,7 +1140,8 @@ description, how many public functions it has and what it calls. Two choices fol
 What stops it is said in the dialog before the click (`library.look`), and the button is greyed: the folder holds no library; the name
 is taken, and by which one; a library that it calls is missing, and its name. On another drive, `Link to the folder`
 is greyed, with why, and the copy is chosen. A folder typed is looked at once the keys stop for 0.4 s *(proposed)*, or on Enter; Enter adds
-the library once it is known. Nothing said of a folder stays for the next one.
+the library once it is known, and looks again at a folder that was refused. Nothing said of a folder stays for the next one: what the
+session answers to an `Add` once the dialog is closed, or shows another folder, is said in the status bar.
 
 On the web, the entry is greyed, with why: the page cannot read a folder outside the project, and no more can `Choose another folder…`
 and `Edit the original in its window`. A folder dropped on the
@@ -1151,7 +1154,7 @@ In `Problems`:
   none when it is linked. A click on a problem of the manifest of a library opens its text, unless it names a function.
 - `LC0109`, in the manifest of the project, has under it
   `Ask whoever gave you this project for the folder meas, then choose it here.`, `Choose its folder…` (`library.set_folder`) and
-  `Remove the link` (`library.unlink`). On the web, where its message says what to do, it has `Remove the link` alone.
+  `Remove the link` (`library.unlink`), one under the other in a narrow panel. On the web, where its message says what to do, it has `Remove the link` alone.
 
 ## 5. The command palette
 

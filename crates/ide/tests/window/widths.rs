@@ -324,18 +324,24 @@ const NAMED: &str = "labcraft 1\n\nuse core\n\n/// Measures.\nfn zz_measure_the_
 const PANEL: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64 = 1.0) -> (y: f64) {\n    a = core.mul(x, 2.0)\n    y = core.add(a, 1.0)\n}\n\npanel {\n    control x: numeric\n    indicator y: numeric\n}\n";
 const TYPE: &str = "labcraft 1\n\n/// A step.\ntype zz_Step = struct { zz_low: f64[V], zz_high: f64[V] }\n";
 
-/// A library of another folder that the project uses, one that is not there, and one that it can add.
+/// A library of another folder that the project uses, two that use a third one, two that are not there, and one whose name is taken.
 const LINK: (&str, &str) = (
     "/p/labcraft.toml",
-    "[dependencies]\nzz_readings_of_the_first_supply = { path = \"../zz_bench_a/zz_readings_of_the_first_supply\" }\nzz_gone = { path = \"../zz_gone\" }\n",
+    "[dependencies]\nzz_readings_of_the_first_supply = { path = \"../zz_bench_a/zz_readings_of_the_first_supply\" }\nzz_gone = { path = \"../zz_gone\" }\nzz_lost = { path = \"../zz_lost\" }\nzz_meas = { path = \"../zz_bench_a/zz_limits\" }\nzz_low = { path = \"../zz_low\" }\nzz_high = { path = \"../zz_high\" }\n",
 );
-const LINKED: [(&str, &str); 3] = [
+/// Those outside the project, `zz_limits` which it can add with them.
+const LINKED: [(&str, &str); 8] = [
     (
         "/zz_bench_a/zz_readings_of_the_first_supply/labcraft.toml",
         "version = \"1.2.0\"\ndescription = \"zz_readings of the first supply, as zz_bench_a takes them at night\"\nprivate = [\"zz_own\"]\n",
     ),
     ("/zz_bench_a/zz_readings_of_the_first_supply/zz_own.lcf", "labcraft 1\n\nfn zz_own() -> () {}\n"),
     ("/zz_bench_a/zz_limits/zz_within.lcf", "labcraft 1\n\nuse core\n\nfn zz_within(x: f64) -> (y: f64) {\n    y = core.abs(x)\n}\n"),
+    ("/zz_low/labcraft.toml", "[dependencies]\nzz_filters = { path = \"../zz_filters\" }\n"),
+    ("/zz_low/zz_pass.lcf", "labcraft 1\n\nuse zz_filters\n\nfn zz_pass(x: f64) -> (y: f64) {\n    y = zz_filters.zz_gain(x)\n}\n"),
+    ("/zz_high/labcraft.toml", "[dependencies]\nzz_filters = { path = \"../zz_filters\" }\n"),
+    ("/zz_high/zz_pass.lcf", "labcraft 1\n\nuse zz_filters\n\nfn zz_pass(x: f64) -> (y: f64) {\n    y = zz_filters.zz_gain(x)\n}\n"),
+    ("/zz_filters/zz_gain.lcf", "labcraft 1\n\nfn zz_gain(x: f64) -> (y: f64) {\n    y = x\n}\n"),
 ];
 const LINKED_PAGE: &str = "<linked>/zz_readings_of_the_first_supply/labcraft.toml";
 
@@ -352,16 +358,8 @@ const LIBRARY: (&str, &str) = ("/p/zz_meas/labcraft.toml", "name = \"zz_meas\"\n
 /// The window at this size, with no margin around it, its words `by` times as wide, and what `more` shows over it. In the `column`,
 /// every function has its window.
 pub(super) fn window(size: Vec2, by: f32, column: bool, more: fn(&egui::Context)) -> Harness<'static, State> {
-    let host = fake_with(&[
-        ("/p/zz_measure_the_voltage_of_the_first_supply.lcf", NAMED),
-        ("/p/main.lcf", PANEL),
-        ("/p/zz_Step.lct", TYPE),
-        LIBRARY,
-        LINK,
-        LINKED[0],
-        LINKED[1],
-        LINKED[2],
-    ]);
+    let project = [("/p/zz_measure_the_voltage_of_the_first_supply.lcf", NAMED), ("/p/main.lcf", PANEL), ("/p/zz_Step.lct", TYPE), LIBRARY, LINK];
+    let host = fake_with(&[&project[..], &LINKED].concat());
     let mut prefs = simulated(Prefs::default());
     let ctx = egui::Context::default();
     if column {
@@ -480,7 +478,7 @@ pub(super) fn views() -> Vec<(String, Open)> {
         });
         all.push((format!("the view {view} of a library"), open));
     }
-    for (name, file) in [("found", LINKED_PAGE), ("not found", "<linked>/zz_gone/labcraft.toml")] {
+    for (name, file) in [("found", LINKED_PAGE), ("not found", "<linked>/zz_gone/labcraft.toml"), ("not linked", "<linked>/zz_meas/labcraft.toml")] {
         let open: Open = Box::new(move |harness| execute(harness, "view.show_file", &json!({ "file": file })));
         all.push((format!("the page of a library of another folder, {name}"), open));
     }
@@ -517,6 +515,10 @@ pub(super) fn dialogs() -> Vec<(String, Open)> {
     let mut more = |name: &str, open: fn(&mut Harness<'_, State>)| all.push((name.to_owned(), Box::new(open)));
     more("Add library, a folder read", |harness| add_library(harness, "../zz_bench_a/zz_limits"));
     more("Add library, a folder refused", |harness| add_library(harness, "../zz_bench_a/zz_readings_of_the_first_supply"));
+    more("Copy into the project, two together", |harness| {
+        run_in_palette(harness, "library.copy_into_project {\"names\": [\"zz_low\"]}");
+        steps(harness, 4);
+    });
     more("the export", |harness| harness.state_mut().ide.ask("ide.export_diagram"));
     more("the command palette", palette_key);
     more("the first connection of an agent", |harness| agent_asks(harness, Asks::Connect));
@@ -590,12 +592,14 @@ pub(super) fn dialogs() -> Vec<(String, Open)> {
 }
 
 /// The dialogs that the code shows, by file: [`dialogs`] opens each of them.
-const MODALS: [(&str, usize); 9] = [
+const MODALS: [(&str, usize); 11] = [
+    ("add_library.rs", 1),
     // The question of an agent, and that of consent.
     ("agents.rs", 2),
     ("card.rs", 1),
     ("connect.rs", 1),
     ("export.rs", 1),
+    ("linking.rs", 1),
     ("palette.rs", 1),
     // The form, and what holds the keys while it takes a picture, where nothing shows.
     ("report.rs", 2),

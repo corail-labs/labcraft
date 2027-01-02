@@ -190,6 +190,7 @@
 	Ask whoever gave you this project for the folder {name}, then choose it here.	Demander le dossier {name} à la personne qui a donné ce projet, puis le choisir ici.
 	Asking…	Interrogation…
 	Asks to connect: answer in the dialog of the window	Demande à se connecter : répondre dans la boîte de dialogue de la fenêtre
+	At least {count} public functions.	Au moins {count} fonctions publiques.
 	Attach to its input	Attacher à son entrée
 	Auto	Auto
 	Auto: the scroll bars of the canvas show while the pointer is over it or the view moves. Always: whenever the diagram goes past the view.	Auto : les barres de défilement du canvas s’affichent quand le pointeur est dessus ou que la vue bouge. Toujours : dès que le diagramme dépasse de la vue.
@@ -241,7 +242,6 @@
 	Choose another folder	Choisir un autre dossier
 	Choose another folder…	Choisir un autre dossier…
 	Choose its folder…	Choisir son dossier…
-	Choose the folder of a library	Choisir le dossier d’une bibliothèque
 	Choose the folder of a library first	Choisir d’abord le dossier d’une bibliothèque
 	Choose the type of {call} first, or Escape to add it without one	Choisir d’abord le type de {call}, ou Échap pour l’ajouter sans
 	Choose what to look in	Choisir où chercher
@@ -300,9 +300,9 @@
 	Controls	Contrôles
 	Copied from {path}	Copiée de {path}
 	Copied from {path}, version {version}	Copiée de {path}, version {version}
-	Copied {libraries} into the project: they no longer follow their folders	{libraries} copiés dans le projet : ils ne suivent plus leurs dossiers
-	Copied {name} into the project	{name} copié dans le projet
-	Copied {name} into the project: it no longer follows {path}	{name} copié dans le projet : il ne suit plus {path}
+	Copied {libraries} into the project: they no longer follow their folders	Bibliothèques {libraries} copiées dans le projet : elles ne suivent plus leurs dossiers
+	Copied {name} into the project	Bibliothèque {name} copiée dans le projet
+	Copied {name} into the project: it no longer follows {path}	Bibliothèque {name} copiée dans le projet : elle ne suit plus {path}
 	Copy	Copier
 	Copy all {count}	Copier les {count}
 	Copy both	Copier les deux
@@ -551,10 +551,10 @@
 	Install now	Installer maintenant
 	It brings {libraries}, which it uses.	Elle amène {libraries}, qu’elle utilise.
 	It calls	Elle appelle
-	It calls {libraries}, from a folder of libraries given to LabCraft.	Elle appelle {libraries}, d’un dossier de bibliothèques donné à LabCraft.
-	It calls {libraries}, from other folders.	Elle appelle {libraries}, d’autres dossiers.
-	It calls {libraries}, of this project.	Elle appelle {libraries}, de ce projet.
-	It calls {libraries}, shipped with LabCraft.	Elle appelle {libraries}, fourni avec LabCraft.
+	It calls {libraries}, from a folder of libraries given to LabCraft.	Bibliothèques appelées, d’un dossier de bibliothèques donné à LabCraft : {libraries}.
+	It calls {libraries}, from other folders.	Bibliothèques appelées, d’autres dossiers : {libraries}.
+	It calls {libraries}, of this project.	Bibliothèques appelées, de ce projet : {libraries}.
+	It calls {libraries}, shipped with LabCraft.	Bibliothèques appelées, fournies avec LabCraft : {libraries}.
 	It carries no value: the node at its end waits for the one at its start.	Il ne porte aucune valeur : le node à son arrivée attend celui à son départ.
 	It changes files of the project, and runs a program.	Modifie des fichiers du projet et exécute un programme.
 	It changes files of the project.	Modifie des fichiers du projet.
@@ -687,7 +687,6 @@
 	Menu of {title}	Menu de {title}
 	Minimize	Réduire
 	More buttons	Plus de boutons
-	More than {count} public functions.	Plus de {count} fonctions publiques.
 	Move	Déplacer
 	Move a detached tab back among the tabs of the project	Ramener un onglet détaché parmi les onglets du projet
 	Move a field or a variant to a position	Déplacer un champ ou une variante à une position
@@ -1316,6 +1315,7 @@
 	The layout of the window and the recent projects are not kept in `{folder}`: {why}	La disposition de la fenêtre et les projets récents ne sont pas conservés dans `{folder}` : {why}
 	The library has more than this page shows.	La bibliothèque contient plus que ce que cette page affiche.
 	The library {name} is not at {path}.	La bibliothèque {name} n’est pas dans {path}.
+	The library {name} is not linked:	La bibliothèque {name} n’est pas liée :
 	The lines that the last run of the function wrote with `console.write_line`, as they come, each with its time. `Copy` in the menu of a right click copies a line.	Les lignes que la dernière exécution de la fonction a écrites avec `console.write_line`, à mesure qu’elles arrivent, chacune avec son heure. `Copier` dans le menu d’un clic droit copie une ligne.
 	The list is cut: search to narrow it	La liste est coupée : rechercher pour la réduire
 	The list of the functions does not have it, or not yet. Open it to see what it is.	La liste des fonctions ne le contient pas, ou pas encore. L’ouvrir pour voir ce que c’est.
@@ -1737,6 +1737,7 @@
 	not a file	ce n’est pas un fichier
 	not a list of entries	ce n’est pas une liste d’entrées
 	not found	introuvable
+	not linked	non liée
 	not watching `{folder}`, {why}	`{folder}` n’est pas surveillé, {why}
 	number	nombre
 	one project, copied into your documents, ready to run	un projet, copié dans les documents, prêt à lancer
@@ -2020,7 +2021,7 @@
 @plural	{n} event|{n} events	{n} événement|{n} événements
 @plural	{n} file does not read: its results are missing|{n} files do not read: their results are missing	{n} fichier ne se lit pas : ses résultats manquent|{n} fichiers ne se lisent pas : leurs résultats manquent
 @plural	{n} file does not read: its uses are missing|{n} files do not read: their uses are missing	{n} fichier ne se lit pas : ses utilisations manquent|{n} fichiers ne se lisent pas : leurs utilisations manquent
-@plural	{n} file left out, which is no simulation file|{n} files left out, which are no simulation files	{n} fichier laissé, qui n’est pas un fichier de simulation|{n} fichiers laissés, qui ne sont pas des fichiers de simulation
+@plural	{n} file left out, which is no simulation file|{n} files left out, which are no simulation files	{n} fichier non copié, qui n’est pas un fichier de simulation|{n} fichiers non copiés, qui ne sont pas des fichiers de simulation
 @plural	{n} function|{n} functions	{n} fonction|{n} fonctions
 @plural	{n} more in {problems}|{n} more in {problems}	{n} de plus dans {problems}|{n} de plus dans {problems}
 @plural	{n} more line not kept|{n} more lines not kept	{n} ligne de plus, non conservée|{n} lignes de plus, non conservées

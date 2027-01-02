@@ -155,7 +155,8 @@ impl Linking {
         if !self.sent.is_empty() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
-        let found = self.added.take_if(|tab| view.library_of(tab.name()).is_some());
+        // The keyboard stays in the dialog while it is open again.
+        let found = self.added.take_if(|tab| !self.adding.is_open() && view.library_of(tab.name()).is_some());
         (told, found)
     }
 
@@ -179,9 +180,9 @@ impl Linking {
     }
 
     /// The dialogs, when one is open; what `Add library` asks of the window.
-    pub fn show(&mut self, ctx: &egui::Context, given: &add_library::Given<'_>, view: &Published) -> Option<add_library::Wanted> {
+    pub fn show(&mut self, ctx: &egui::Context, given: &add_library::Given<'_>, view: &Published) -> Vec<add_library::Wanted> {
         if self.ask_together(ctx) {
-            let Together { asked, with, .. } = std::mem::take(&mut self.together);
+            let (asked, with) = (std::mem::take(&mut self.together.asked), std::mem::take(&mut self.together.with));
             self.copy(given.host, view, asked.into_iter().chain(with).collect());
         }
         self.adding.show(ctx, given)
@@ -200,7 +201,9 @@ impl Linking {
         let title = table::name("library.copy_into_project");
         let modal = egui::Modal::new(id).area(place.area(ctx, id, title)).frame(dialog::frame(ctx));
         let modal = dialog::show(ctx, modal, |ui| {
-            ui.set_width(dialog::room(ctx, 480.0, 0.85).x);
+            let room = dialog::room(ctx, 480.0, 0.85);
+            ui.set_width(room.x);
+            let bottom = ui.cursor().top() + room.y;
             cancel = dialog::title(ui, title, place);
             dialog::gap(ui, dialog::GROUP);
             let why = says!(
@@ -208,7 +211,10 @@ impl Linking {
                 asked = named(asked.iter().cloned()),
                 others = named(with.iter().cloned())
             );
-            ui.add(egui::Label::new(RichText::new(why.to_string())).wrap());
+            // Hundreds of names scroll, the buttons always there.
+            let most = (bottom - ui.cursor().top() - dialog::FOOTER - ui.spacing().interact_size.y).max(0.0);
+            let names = egui::ScrollArea::vertical().id_salt(id.with("names")).max_height(most).min_scrolled_height(most);
+            names.auto_shrink([false, true]).show(ui, |ui| ui.add(egui::Label::new(RichText::new(why.to_string())).wrap()));
             dialog::gap(ui, dialog::FOOTER);
             let count = asked.len() + with.len();
             dialog::end(ui, &[true, false], |ui, main| {
@@ -225,8 +231,11 @@ impl Linking {
                 }
             });
         });
-        if !copy && (cancel || modal.should_close()) {
+        let cancel = !copy && (cancel || modal.should_close());
+        if copy || cancel {
             keyboard.close(ctx);
+        }
+        if cancel {
             with.clear();
         }
         copy

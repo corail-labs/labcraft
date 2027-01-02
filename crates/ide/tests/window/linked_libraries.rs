@@ -293,6 +293,99 @@ fn a_folder_typed_is_looked_at_once_the_keys_stop() {
     assert!(!enabled(&harness, "Add") && !shows(&harness, "1 public function."), "what was said of `meas` goes at once");
 }
 
+/// The answer to a folder given before comes late: it is not shown for the next one, nor taken for an answer on the project as it is now.
+#[test]
+fn a_late_answer_is_of_its_own_folder() {
+    let mut harness = before();
+    *harness.state().host.hold.borrow_mut() = Some("library.look");
+    add_from(&mut harness, "../bench_a/meas");
+    type_folder(&mut harness, "../none");
+    *harness.state().host.hold.borrow_mut() = None;
+    harness.state().host.release();
+    steps(&mut harness, 8);
+    assert!(shows(&harness, "there is no folder") && !shows(&harness, "1 public function."), "{:?}", texts(&harness));
+    // The project changes while the folder is looked at.
+    *harness.state().host.hold.borrow_mut() = Some("library.look");
+    type_folder(&mut harness, "../bench_a/meas");
+    let looked = sent_with(&harness, "library.look");
+    harness.state().host.memory.put("/p/labcraft.toml", LINK);
+    settle(&mut harness);
+    *harness.state().host.hold.borrow_mut() = None;
+    harness.state().host.release();
+    steps(&mut harness, 8);
+    assert_eq!(sent_with(&harness, "library.look"), looked + 1, "asked again");
+    assert!(shows(&harness, "is in the `dependencies` of the project already"), "{:?}", texts(&harness));
+}
+
+/// A folder mended after it was refused is looked at again: chosen once more, or by Enter.
+#[test]
+fn a_folder_that_was_refused_is_looked_at_again() {
+    let mut harness = before();
+    add_from(&mut harness, "/late");
+    assert!(shows(&harness, "there is no folder"), "{:?}", texts(&harness));
+    harness.state().host.memory.put("/late/f.lcf", "labcraft 1\n\nfn f() -> () {}\n");
+    press(&mut harness, Key::Enter);
+    steps(&mut harness, 4);
+    assert!(enabled(&harness, "Add late") && sent_with(&harness, "library.add") == 0, "{:?}", texts(&harness));
+    harness.state().host.memory.remove_file(std::path::Path::new("/late/f.lcf")).unwrap();
+    for there in [false, true] {
+        if there {
+            harness.state().host.memory.put("/late/f.lcf", "labcraft 1\n\nfn f() -> () {}\n");
+        }
+        press_button(&mut harness, "Choose…");
+        choose_folder(&mut harness, "/late");
+        steps(&mut harness, 4);
+        assert_eq!(has_button(&harness, "Add late"), there, "{:?}", texts(&harness));
+    }
+}
+
+/// What the session answers to `Add` once the dialog is closed, opened again or on another folder is said in the status bar, and nothing of it
+/// in the dialog.
+#[test]
+fn a_late_refusal_is_said_outside_the_dialog() {
+    let add = |harness: &mut Harness<'_, State>, gone: bool| {
+        add_from(harness, "/bench_a/meas");
+        *harness.state().host.hold.borrow_mut() = Some("library.add");
+        if gone {
+            for (path, _) in OUTSIDE {
+                harness.state().host.memory.remove_file(std::path::Path::new(path)).unwrap();
+            }
+        }
+        press_button(harness, "Add meas");
+    };
+    let why = "the folder holds no library";
+    let mut harness = before();
+    add(&mut harness, true);
+    press(&mut harness, Key::Escape);
+    harness.state().host.release();
+    steps(&mut harness, 2);
+    assert!(announced(&harness, why), "closed: {:?}", texts(&harness));
+
+    let mut harness = before();
+    harness.state().host.memory.put("/other/f.lcf", "labcraft 1\n\nfn f() -> () {}\n");
+    add(&mut harness, true);
+    with_role(&harness, "Folder of the library", Role::TextInput).unwrap().click();
+    steps(&mut harness, 2);
+    type_folder(&mut harness, "/other");
+    harness.state().host.release();
+    steps(&mut harness, 2);
+    assert!(announced(&harness, why) && enabled(&harness, "Add other"), "another folder: {:?}", texts(&harness));
+    let said = texts(&harness).iter().filter(|text| text.contains(why)).count();
+    assert_eq!(said, super::messages::announced(&harness).iter().filter(|text| text.contains(why)).count(), "{:?}", texts(&harness));
+
+    // Added at last, the dialog that was opened again stays.
+    let mut harness = before();
+    add(&mut harness, false);
+    press(&mut harness, Key::Escape);
+    add_from(&mut harness, "/other");
+    harness.state().host.release();
+    settle(&mut harness);
+    assert!(text_of(&harness, "/p/labcraft.toml") == LINK && has_button(&harness, "Add"), "{:?}", texts(&harness));
+    press(&mut harness, Key::Escape);
+    steps(&mut harness, 3);
+    assert_eq!(keyed(&harness).as_deref(), Some(MEAS_LINE), "its line has the keyboard once the dialog is closed");
+}
+
 /// Scenario 7, points 1 and 4, by the menu of the line.
 #[test]
 fn a_link_becomes_a_copy_and_undo_gives_it_back() {
@@ -334,7 +427,9 @@ fn a_copy_that_another_library_needs_too_offers_to_copy_both() {
     shot(&mut harness, "copy-both");
     press_button(&mut harness, "Cancel");
     assert!(!has_button(&harness, "Copy both") && !there(&harness, "/p/dsp/gain.lcf"));
-    copy(&mut harness);
+    // The same from the command palette, by its name.
+    run_in_palette(&mut harness, "library.copy_into_project {\"names\": [\"filters\"]}");
+    steps(&mut harness, 4);
     press_button(&mut harness, "Copy both");
     settle(&mut harness);
     for file in ["/p/filters/low.lcf", "/p/tools/high.lcf", "/p/dsp/gain.lcf"] {
@@ -343,6 +438,48 @@ fn a_copy_that_another_library_needs_too_offers_to_copy_both() {
     undo(&mut harness);
     settle(&mut harness);
     assert!(!there(&harness, "/p/dsp/gain.lcf"), "one step");
+}
+
+/// However many libraries need the same one, the buttons stay in the window.
+#[test]
+fn a_question_on_many_libraries_keeps_its_buttons() {
+    let mut files = vec![("/dsp/gain.lcf".to_owned(), "labcraft 1\n\nfn gain(x: f64) -> (y: f64) {\n    y = x\n}\n".to_owned())];
+    let mut manifest = "[dependencies]\n".to_owned();
+    let long = "with_a_long_name_".repeat(5);
+    for at in 0..60 {
+        let name = format!("{long}{at}");
+        manifest.push_str(&format!("{name} = {{ path = \"../{name}\" }}\n"));
+        files.push((format!("/{name}/labcraft.toml"), "[dependencies]\ndsp = { path = \"../dsp\" }\n".to_owned()));
+        files.push((format!("/{name}/f.lcf"), "labcraft 1\n\nuse dsp\n\nfn f(x: f64) -> (y: f64) {\n    y = dsp.gain(x)\n}\n".to_owned()));
+    }
+    files.extend([("/p/labcraft.toml".to_owned(), manifest), ("/p/main.lcf".to_owned(), ALONE.to_owned())]);
+    let files: Vec<(&str, &str)> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+    let mut harness = bench_with(&files);
+    open_menu(&mut harness, &format!("{long}0  linked"));
+    choose_entry(&mut harness, "Copy into the project");
+    steps(&mut harness, 4);
+    let window = harness.ctx.content_rect();
+    for name in ["Copy all 60", "Cancel"] {
+        let at = button(&harness, name).rect();
+        assert!(window.contains_rect(at), "{name}: {at:?} in {window:?}");
+    }
+}
+
+/// An entry whose name the project has already is not said "not found": its page and its menu say why.
+#[test]
+fn a_library_whose_name_is_taken_says_it() {
+    let mut harness = bench_with(&[("/p/labcraft.toml", LINK), ("/p/main.lcf", ALONE), ("/p/meas/within.lcf", WITHIN)]);
+    open_menu(&mut harness, "meas  not linked");
+    assert!(menu_entry(&harness, "Copy into the project").accesskit_node().is_disabled());
+    choose_entry(&mut harness, "Open its page Enter");
+    steps(&mut harness, 4);
+    for text in ["The library meas is not linked:", "`meas` is the name of a folder of the project too: one name is one library"] {
+        assert!(shows(&harness, text), "{text}: {:?}", texts(&harness));
+    }
+    assert!(!shows(&harness, "not found") && !has_button(&harness, "Choose its folder…"));
+    press_button(&mut harness, "Remove the link");
+    settle(&mut harness);
+    assert!(!there(&harness, "/p/labcraft.toml") && there(&harness, "/p/meas/within.lcf"));
 }
 
 /// Scenario 8, points 1 and 2: one error, what to do, and the two gestures.

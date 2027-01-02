@@ -2446,14 +2446,16 @@ impl Ide {
     /// The dialogs of the libraries of other folders.
     fn show_linking(&mut self, ctx: &egui::Context, host: &dyn Host, view: &Published, outward: &mut Vec<Outward>) {
         let given = add_library::Given { host, checks: view.checks, theme: self.theme(), now: self.now };
-        match self.linking.show(ctx, &given, view) {
-            Some(add_library::Wanted::Folder) => outward.push(Outward::ChooseFolder(FolderFor::Adding)),
-            Some(add_library::Wanted::Added { copied, answer }) => {
-                if let Some(said) = self.linking.added(copied, &answer) {
-                    self.tell(said);
+        for wanted in self.linking.show(ctx, &given, view) {
+            match wanted {
+                add_library::Wanted::Folder => outward.push(Outward::ChooseFolder(FolderFor::Adding)),
+                add_library::Wanted::Added { copied, answer } => {
+                    if let Some(said) = self.linking.added(copied, &answer) {
+                        self.tell(said);
+                    }
                 }
+                add_library::Wanted::Refused(why) => self.messages.say_in(None, Kind::Refusal, why),
             }
-            None => {}
         }
     }
 
@@ -6223,6 +6225,13 @@ impl Ide {
             "library.create" if !params.contains_key("path") => self.open_new(panels::Makes::Library),
             // With no folder, the dialog that asks for it.
             "library.add" if !params.contains_key("from") => self.linking_asked(linking::Asked::Add, host, view, outward),
+            // As the menu of a library does: what it copied is said, and those that another library needs are asked for.
+            "library.copy_into_project"
+                if params.len() == 1 && params.get("names").and_then(Value::as_array).is_some_and(|names| names.iter().all(Value::is_string)) =>
+            {
+                let names = params.get("names").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+                self.linking_asked(linking::Asked::Copy(names.map(str::to_owned).collect()), host, view, outward);
+            }
             // With no path, the field of a new function, or of a new struct; with no file, "Rename" of the function shown, there.
             "function.create" | "type.create" | "function.rename" if !params.contains_key("path") && !params.contains_key("file") => {
                 match id.as_str() {

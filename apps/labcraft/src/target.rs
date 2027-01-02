@@ -1,6 +1,7 @@
 //! What `labcraft PATH` opens (`docs/cli.md`, section 8): a folder, or the project of a `.lcf` or `.lct` file or of the manifest of a
 //! library, with that file to show.
 
+use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
 /// The folders looked at, from the folder of a file up, for its project *(proposed)*: as many as for a trace (cli.md 8).
@@ -20,17 +21,19 @@ pub struct Target {
 /// What `path` opens: a folder, or what does not exist, as it is (the window says what is wrong); a `.lcf` or a `.lct`
 /// file, in the nearest folder above it that holds [`MARK`], the folder of the file itself first, at most
 /// [`MAX_ABOVE`], never the home folder, a folder above it or the root of a drive (mcp.md 1); with none, the folder of
-/// the file. The manifest of a library, `labcraft.toml`, opens the project above its folder, which can have been opened alone too, so that
-/// a name changed there is changed in that project. Another file is a wrong usage: why.
+/// the file. The manifest of a library, `labcraft.toml`, there or not in a folder that is, opens the project above its folder, which can
+/// have been opened alone too, so that a name changed there is changed in that project; that of the root of a project opens its folder.
+/// Another file is a wrong usage: why.
 pub fn resolve(path: &Path) -> Result<Target, String> {
-    if !path.is_file() {
+    let is_manifest = path.file_name().is_some_and(|name| name == labcraft_engine::walk::MANIFEST);
+    let is_page = is_manifest && !path.exists() && path.parent().is_some_and(Path::is_dir);
+    if !path.is_file() && !is_page {
         return Ok(Target { folder: path.to_path_buf(), file: None });
     }
     let is_program = path
         .extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| extension.eq_ignore_ascii_case("lcf") || extension.eq_ignore_ascii_case("lct"));
-    let is_manifest = path.file_name().is_some_and(|name| name == labcraft_engine::walk::MANIFEST);
     if !is_program && !is_manifest {
         return Err(format!("`{}` is neither a folder nor a .lcf, a .lct or a labcraft.toml file", path.display()));
     }
@@ -47,7 +50,7 @@ pub fn resolve(path: &Path) -> Result<Target, String> {
         kept
     });
     let Some(own) = path.parent() else { return Ok(Target { folder: path.clone(), file: None }) };
-    let folder = if is_manifest { project_above(own) } else { opened_from(own).unwrap_or(own).to_path_buf() };
+    let folder = if is_manifest && !is_root(own) { project_above(own) } else { opened_from(own).unwrap_or(own).to_path_buf() };
     let file = path.strip_prefix(&folder).ok().map(labcraft_engine::walk::slashed);
     Ok(Target { folder, file })
 }
@@ -63,8 +66,19 @@ fn opened_from(folder: &Path) -> Option<&Path> {
 }
 
 /// The project where the library of `folder` lives: the nearest folder above it that was opened as one, else its own folder.
-pub fn project_above(folder: &Path) -> PathBuf {
+fn project_above(folder: &Path) -> PathBuf {
     folder.parent().and_then(opened_from).unwrap_or(folder).to_path_buf()
+}
+
+/// Whether a folder is the root of a project: opened as one, and its manifest gives it no name, as it gives a library.
+fn is_root(folder: &Path) -> bool {
+    let read = || {
+        let mut text = String::new();
+        let file = std::fs::File::open(folder.join(labcraft_engine::walk::MANIFEST)).ok()?;
+        file.take(labcraft_types::Limits::default().max_file_size).read_to_string(&mut text).ok()?;
+        Some(text)
+    };
+    folder.join(MARK).is_dir() && read().is_some_and(|manifest| labcraft_engine::drawings::names_nothing(&manifest))
 }
 
 #[cfg(test)]
@@ -129,7 +143,26 @@ mod tests {
         assert_eq!(resolve(&manifest), page(&meas, "labcraft.toml"));
         std::fs::create_dir_all(bench.join(MARK)).unwrap();
         assert_eq!(resolve(&manifest), page(&bench, "meas/labcraft.toml"));
-        assert_eq!(project_above(&meas), bench);
+        // There or not: a library needs no manifest.
+        std::fs::remove_file(&manifest).unwrap();
+        assert_eq!(resolve(&manifest), page(&bench, "meas/labcraft.toml"));
+        let nowhere = scratch.0.join("gone").join("labcraft.toml");
+        assert_eq!(resolve(&nowhere), Ok(Target { folder: nowhere.clone(), file: None }));
+    }
+
+    /// The root of a project, in a folder that was opened once too: its manifest gives it no name.
+    #[test]
+    fn the_manifest_of_a_project_opens_that_project() {
+        let scratch = Scratch::new("root");
+        let manifest = scratch.file("all/bench_a/labcraft.toml");
+        let (all, bench) = (scratch.0.join("all"), scratch.0.join("all").join("bench_a"));
+        for folder in [&all, &bench] {
+            std::fs::create_dir_all(folder.join(MARK)).unwrap();
+        }
+        std::fs::write(&manifest, "[dependencies]\nmeas = { path = \"../meas\" }\n").unwrap();
+        assert_eq!(resolve(&manifest).unwrap().folder, bench);
+        std::fs::write(&manifest, "name = \"bench_a\"\n").unwrap();
+        assert_eq!(resolve(&manifest).unwrap().folder, all, "a name makes it a library");
     }
 
     #[test]

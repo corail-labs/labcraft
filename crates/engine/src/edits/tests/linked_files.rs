@@ -173,11 +173,12 @@ fn a_library_that_holds_the_project_offers_what_is_its_own() {
 #[test]
 fn functions_list_gives_what_a_linked_library_offers() {
     let (mut session, memory) = linked();
+    // The private one is the last.
     let all = [
         ("meas.raw.twice", "<linked>/meas/raw/twice.lcf"),
         ("meas.read_volts", "<linked>/meas/read_volts.lcf"),
-        ("meas.to_volts", "<linked>/meas/to_volts.lcf"),
         ("meas.within", "<linked>/meas/within.lcf"),
+        ("meas.to_volts", "<linked>/meas/to_volts.lcf"),
     ];
     assert_eq!(listed(&mut session), named(&all));
     let listed_all = ok(&mut session, "functions.list", json!({ "library": "meas" }));
@@ -188,7 +189,7 @@ fn functions_list_gives_what_a_linked_library_offers() {
     // A change in a sub-library that nothing uses is seen too, and a file that does not read gives nothing.
     memory.put("/bench_a/meas/raw/thrice.lcf", leaf("thrice"));
     memory.put("/bench_a/meas/within.lcf", "labcraft 1\n\nfn within(");
-    assert_eq!(listed(&mut session), named(&[("meas.raw.thrice", "<linked>/meas/raw/thrice.lcf"), all[0], all[1], all[2]]));
+    assert_eq!(listed(&mut session), named(&[("meas.raw.thrice", "<linked>/meas/raw/thrice.lcf"), all[0], all[1], all[3]]));
     ok(&mut session, "library.unlink", json!({ "name": "meas" }));
     assert_eq!(listed(&mut session), []);
 }
@@ -272,6 +273,22 @@ fn functions_list_is_bounded_over_all_the_linked_libraries() {
     assert_eq!(ok(&mut session, "functions.list", json!({ "library": "l0.sub" }))["entries"].as_array().unwrap().len(), 900);
     let last = ok(&mut session, "functions.list", json!({ "library": "l7.sub" }));
     assert_eq!((&last["entries"], &last["truncated"]), (&json!([]), &json!(true)));
+}
+
+/// The private functions of a library never take the room of the public ones of another.
+#[test]
+fn functions_list_leaves_out_the_private_ones_first() {
+    let (mut session, memory) = project(&[("labcraft.toml", "[dependencies]\na = { path = \"../a\" }\nb = { path = \"../b\" }\n")]);
+    let names: Vec<String> = (0..1000).map(|at| format!("\"f{at}\"")).collect();
+    memory.put("/a/labcraft.toml", format!("private = [{}]\n", names.join(", ")));
+    for at in 0..1000 {
+        memory.put(format!("/a/f{at}.lcf"), leaf(&format!("f{at}")));
+    }
+    memory.put("/b/near.lcf", leaf("near"));
+    let all = ok(&mut session, "functions.list", json!({}));
+    let of = |library: &str| all["entries"].as_array().unwrap().iter().filter(|entry| entry["library"] == library).count();
+    assert_eq!((of("b"), &all["truncated"]), (1, &json!(true)));
+    assert!(of("a") > 0, "the rest of the room is theirs");
 }
 
 /// A command that reads a file goes by the library as it is now, whatever the view still shows.

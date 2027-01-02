@@ -350,7 +350,8 @@ impl Tree {
             let name = &library.page.name;
             let held = Held::new(What::Linked(at), key_of_added(name), 1, Icon::Folder, Said::as_it_is(name.clone()));
             if library.place.is_none() {
-                self.held.push(Held { tone: Tone::Error, icon: Icon::Warning, note: Some(says!("not found")), ..held });
+                let note = if library.refused.is_some() { says!("not linked") } else { says!("not found") };
+                self.held.push(Held { tone: Tone::Error, icon: Icon::Warning, note: Some(note), ..held });
                 continue;
             }
             let note = library.version.as_ref().map_or_else(|| says!("linked"), |version| says!("{version} · linked", version));
@@ -745,7 +746,7 @@ impl Tree {
         let detached = tab.as_ref().is_some_and(|tab| view.is_tab_detached(tab));
         let (name, note) = (held.name.to_string(), held.note.as_ref().map(Said::to_string));
         let in_its_window = kit_i18n::text(IN_ITS_WINDOW);
-        // The version of a library of another folder; that it is not found is beside its name, in red too.
+        // The version of a library of another folder; that it is not found, or not linked, is beside its name, in red too.
         let at_the_end = matches!(held.what, What::Linked(_)) && held.tone != Tone::Error;
         let line = Line {
             depth: held.place.depth,
@@ -914,7 +915,10 @@ fn linked_entries(ui: &mut egui::Ui, library: &LinkedLibrary, reads: Result<(), 
     let mut asked = Vec::new();
     let name = &library.page.name;
     let reads = reads.map_err(|why| kit_i18n::text(why).to_owned());
-    let found = library.place.as_ref().ok_or_else(|| tl!("It is not found: choose its folder first").to_owned());
+    let found = library.place.as_ref().ok_or_else(|| match &library.refused {
+        Some(why) => kit_i18n::message(why),
+        None => tl!("It is not found: choose its folder first").to_owned(),
+    });
     let found = reads.clone().and(found);
     ui.separator();
     if named(ui, kit_i18n::text(table::EDIT_ORIGINAL), None, found.clone().map(|_| ())) {
@@ -1057,9 +1061,10 @@ fn says(what: &What, given: &Given<'_>) -> Option<String> {
         }),
         What::Callable(at) => given.callables.list.get(*at).map(Callable::help),
         What::Linked(at) => given.view.linked.get(*at).map(|library| {
-            let path = library.path.as_deref().unwrap_or_default();
-            let place = library.shown_place().unwrap_or_else(|| tl!("No library is there").to_owned());
-            format!("{path}\n{place}")
+            let refused = || library.refused.as_deref().map(kit_i18n::message);
+            let place = library.shown_place().or_else(refused).unwrap_or_else(|| tl!("No library is there").to_owned());
+            let lines = [Some(library.page.name.as_str()), library.path.as_deref(), Some(place.as_str())];
+            lines.into_iter().flatten().collect::<Vec<_>>().join("\n")
         }),
         What::Added(_) | What::Other => None,
     }

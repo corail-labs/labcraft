@@ -599,8 +599,8 @@ enum Ask {
     Trace(Option<String>),
     /// Where the picture of this function goes.
     Export(String, Export),
-    /// The folder of a library (ide.md 4).
-    Folder(FolderFor),
+    /// The folder of a library (ide.md 4), for the project in this folder.
+    Folder(FolderFor, Option<PathBuf>),
 }
 
 /// A project being opened: its session started, `view.open` not answered yet.
@@ -1063,14 +1063,11 @@ impl App {
                 }
             }
             Outward::ChooseFolder(chosen_for) => {
-                self.dialogs.ask(FileDialog::folder().title(tl!("Choose the folder of a library")), Ask::Folder(chosen_for));
+                self.dialogs.ask(FileDialog::folder().title(tl!("Choose the folder of a library")), Ask::Folder(chosen_for, self.folder.clone()));
             }
-            // The program started there finds the project where it lives, as for a file (`target::resolve`).
-            Outward::EditOriginal(place) => {
-                let manifest = place.join(labcraft_engine::walk::MANIFEST).is_file().then_some(labcraft_engine::walk::MANIFEST);
-                let folder = if manifest.is_some() { place } else { target::project_above(&place) };
-                self.another_window(&folder, manifest);
-            }
+            // The program started there finds the project where it lives, as for a file, whether its manifest is there or not
+            // (`target::resolve`).
+            Outward::EditOriginal(place) => self.another_window(&place, Some(labcraft_engine::walk::MANIFEST)),
             Outward::OpenTrace(function) => {
                 self.dialogs.ask(FileDialog::open().title(tl!("Open a trace")).filter(tl!("Trace"), &["jsonl"]), Ask::Trace(function))
             }
@@ -1298,8 +1295,8 @@ impl App {
                     project.open_trace(function, &path);
                 }
             }
-            Ask::Folder(chosen_for) => {
-                if let Some(project) = &self.project {
+            Ask::Folder(chosen_for, of) => {
+                if let Some(project) = self.project.as_ref().filter(|_| self.folder == of) {
                     self.ide.folder_chosen(project, chosen_for, &path);
                 }
             }

@@ -20,7 +20,7 @@ fn help_and_version_print_and_exit_with_0() {
 fn wrong_usage_exits_with_2_and_says_why() {
     let notes = std::env::temp_dir().join(format!("labcraft-notes-{}.txt", std::process::id()));
     std::fs::write(&notes, "notes\n").unwrap();
-    let not_a_program = format!("`{}` is neither a folder nor a .lcf or .lct file", notes.display());
+    let not_a_program = format!("`{}` is neither a folder nor a .lcf, a .lct or a labcraft.toml file", notes.display());
     for (args, said) in [
         (&["a", "b"][..], "one folder or file at most"),
         (&["--theme", "blue"][..], "--theme takes light or dark"),
