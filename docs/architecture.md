@@ -2597,7 +2597,9 @@ embeds them, for the desktop and the web alike: nothing is read from the disk. `
   puts back, and the places of the windows and the zooms to the window (`Ide::reopen`).
 - **After an update** (ide.md 2): `labcraft::reopen` copies the program beside the MSI and starts the copy, which starts `msiexec`, says on its
   standard output that it runs, so that the window closes, waits for its exit code and for the end of the window, then starts the program that
-  `App Paths` names. Neither the elevated installer nor the MSI starts LabCraft.
+  `App Paths` names. Neither the elevated installer nor the MSI starts LabCraft. Whoever starts `msiexec`, the copy or the
+  window itself, checks the MSI again first (`HeldMsi` of `craft-update`) and gives it to `msiexec` as its standard input, opened
+  without the sharing of writes and deletions: the file stays as it was checked until `msiexec` ends, even when what started it ends before.
 - **The computer of a report** (commands.md 6.8) is a `Machine` that each app gives to its session and to its window: the name
   and the version of the system, and the folder of the user, which a report writes `~`. `labcraft_cli::machine` reads it for `labcraft` and
   `labcraft-cli mcp`; the web page names itself, with no folder.

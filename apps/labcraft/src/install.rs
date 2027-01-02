@@ -19,16 +19,31 @@ pub const MSI: &str = "labcraft-windows-x64.msi";
 pub const SUMS: &str = "SHA256SUMS";
 /// The folder of the downloads, in the temporary folder.
 pub const FOLDER: &str = "labcraft-update";
+/// `ERROR_SHARING_VIOLATION`: another program holds the file.
+pub const SHARING_VIOLATION: i32 = 32;
 /// The most that `SHA256SUMS` holds: a line for each file of a release.
 const MAX_SUMS: usize = 64 * 1024;
+
+/// Why an update waits: `msiexec` of another window holds the MSI (`reopen`).
+pub fn busy() -> Said {
+    says!("another window of LabCraft is installing this update")
+}
+
+/// An MSI downloaded, which matched its SHA-256 then: `reopen` checks it again as `msiexec` starts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Downloaded {
+    pub msi: PathBuf,
+    /// Its line of `SHA256SUMS`: 64 hexadecimal digits.
+    pub sha256: String,
+}
 
 /// What the installation says, as it goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
     /// The bytes of the MSI on the disk, and all of them when known.
     Downloading(u64, Option<u64>),
-    /// The MSI is there and matches: `msiexec` may start on it.
-    Ready(PathBuf),
+    /// The MSI is there and matches.
+    Ready(Downloaded),
     /// Why it stopped, in English.
     Failed(Said),
 }
@@ -86,7 +101,7 @@ impl Installer {
                     let _ = sender.send(step);
                     wake();
                 }) {
-                    Ok(msi) => Step::Ready(msi),
+                    Ok(downloaded) => Step::Ready(downloaded),
                     Err(why) => Step::Failed(why),
                 };
                 let _ = sender.send(step);
@@ -145,9 +160,15 @@ impl Installer {
 
 /// The MSI of `release`, downloaded into `folder` and checked: its line of `SHA256SUMS` and its size. A download that does
 /// not match is deleted.
-fn download(release: &craft_update::Release, folder: &Path, fetch: &dyn Fetch, stop: &Stop, say: &mut dyn FnMut(Step)) -> Result<PathBuf, Said> {
+fn download(release: &craft_update::Release, folder: &Path, fetch: &dyn Fetch, stop: &Stop, say: &mut dyn FnMut(Step)) -> Result<Downloaded, Said> {
     let repo = crate::updates::repo();
     let msi = release.assets.iter().find(|asset| asset.name == MSI).ok_or_else(|| says!("the release has no {file}", file = MSI))?;
+    let dest = folder.join(release.version_label()).join(MSI);
+    // Before the download, which could not take its place.
+    let writes = std::fs::File::options().write(true).open(&dest);
+    if cfg!(windows) && writes.is_err_and(|error| error.raw_os_error() == Some(SHARING_VIOLATION)) {
+        return Err(busy());
+    }
     let sums_url = craft_update::release::expected_download_url(repo, &release.tag, SUMS)
         .ok_or_else(|| says!("the release {tag} names no {file}", tag = &release.tag, file = SUMS))?;
     let sums = fetch.text(&sums_url).map_err(Said::message)?.ok_or_else(|| says!("the release has no {file}", file = SUMS))?;
@@ -155,7 +176,6 @@ fn download(release: &craft_update::Release, folder: &Path, fetch: &dyn Fetch, s
         return Err(says!("{file} is larger than {limit} bytes", file = SUMS, limit = MAX_SUMS));
     }
     let sha256 = sum_of(&sums, MSI).ok_or_else(|| says!("{sums} has no line for {file}, or two that differ", sums = SUMS, file = MSI))?;
-    let dest = folder.join(release.version_label()).join(MSI);
     forget_others(folder, &release.version_label());
     // A step for each hundredth of the file at most: the window draws each one.
     let mut said = None;
@@ -168,7 +188,7 @@ fn download(release: &craft_update::Release, folder: &Path, fetch: &dyn Fetch, s
         }
     });
     match downloaded {
-        Ok(()) => Ok(dest),
+        Ok(()) => Ok(Downloaded { msi: dest, sha256 }),
         // A download that the connection paused keeps what it has, for the next one.
         Err(why) if why == craft_update::protocol::PAUSED => Err(says!("the connection was lost")),
         // What does not match, or was cancelled, goes.
@@ -310,7 +330,7 @@ mod tests {
         let (steps, given, folder) = install_in(given, older.parent().unwrap().to_path_buf());
         assert!(!older.exists(), "the folder of an older version goes");
         let msi = folder.join("0.8.0").join(MSI);
-        assert_eq!(steps, [Step::Downloading(4, Some(4)), Step::Ready(msi.clone())]);
+        assert_eq!(steps, [Step::Downloading(4, Some(4)), Step::Ready(Downloaded { msi: msi.clone(), sha256: SHA.to_owned() })]);
         assert!(msi.is_file());
         let asked = given.asked.lock().unwrap().clone();
         assert_eq!(
@@ -345,6 +365,23 @@ mod tests {
             assert_eq!(given.asked.lock().unwrap().len(), 1, "only SHA256SUMS was asked");
             let _ = std::fs::remove_dir_all(folder);
         }
+    }
+
+    /// The MSI held as `reopen` holds it while an installer runs.
+    #[cfg(windows)]
+    #[test]
+    fn an_msi_being_installed_is_not_downloaded_again() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let folder = folder("busy");
+        let msi = folder.join("0.8.0").join(MSI);
+        std::fs::create_dir_all(msi.parent().unwrap()).unwrap();
+        std::fs::write(&msi, b"msi!").unwrap();
+        let held = std::fs::File::options().read(true).share_mode(1).open(&msi).unwrap();
+        let (steps, given, folder) = install_in(Given { sums: Some(sums()), matches: true, asked: Mutex::new(Vec::new()) }, folder);
+        assert_eq!(steps, [Step::Failed(busy())]);
+        assert!(given.asked.lock().unwrap().is_empty(), "nothing was asked");
+        drop(held);
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]

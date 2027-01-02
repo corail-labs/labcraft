@@ -1119,13 +1119,13 @@ impl App {
     }
 
     /// `msiexec` on the MSI downloaded, and what opens LabCraft again after it (ide.md 2), off the thread of the window.
-    fn hand_over(&mut self, ctx: &egui::Context, msi: PathBuf) {
+    fn hand_over(&mut self, ctx: &egui::Context, downloaded: install::Downloaded) {
         self.ide.update_starting();
         let options = self.again();
         let (sender, receiver) = std::sync::mpsc::channel();
         let wake = ctx.clone();
         let spawned = std::thread::Builder::new().name("labcraft-hand-over".to_owned()).spawn(move || {
-            let _ = sender.send(reopen::hand_over(&msi, options));
+            let _ = sender.send(reopen::hand_over(downloaded, options));
             wake.request_repaint();
         });
         match spawned {
@@ -1157,9 +1157,9 @@ impl App {
         for step in installer.steps() {
             match step {
                 Step::Downloading(done, total) => self.ide.update_downloading(done, total),
-                Step::Ready(msi) => {
+                Step::Ready(downloaded) => {
                     self.installer = None;
-                    self.hand_over(ctx, msi);
+                    self.hand_over(ctx, downloaded);
                     return;
                 }
                 Step::Failed(why) => {
