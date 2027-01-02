@@ -14,5 +14,5 @@ fn first_bench(host: string = "10.0.0.7", port: u16 = 502, unit: u8 = 1, supply:
     11 err12 = primitive errors.merge(err9, err10, err13)
     12 text = primitive string.format(registers, measured, template "{registers} {measured:.4}")
     13 text2 = primitive string.concat(text, "\n")
-    14 err = native file.append_text(path, text2, err12)  skip(err: 2)
-    15 #write_line: native console.write_line(text)
+    14 err14 = native file.append_text(path, text2, err12)  skip(err: 2)
+    15 err = native console.write_line(text, err14)  skip(err: 1, always)

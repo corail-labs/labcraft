@@ -45,7 +45,7 @@ impl Drop for Scratch {
     }
 }
 
-const PROGRAMS: [(&str, &str); 6] = [
+const PROGRAMS: [(&str, &str); 8] = [
     // "a" at 0, then "b" once 5 ms of the simulated clock have passed: the order is that of the wires (`after:`).
     (
         "ab.lcf",
@@ -63,6 +63,15 @@ const PROGRAMS: [(&str, &str); 6] = [
     (
         "many.lcf",
         "labcraft 1\n\nuse console\nuse core\n\n/// Writes 10,001 lines.\nfn many() -> (n: f64) {\n    n = loop carry i = 0.0 {\n        m = core.add(i, 1.0)\n        #w: console.write_line(\"x\")\n        done = core.ge(m, 10001.0)\n        next i = m\n        until done\n    }\n}\n",
+    ),
+    // Ordered by the error wire alone.
+    (
+        "steps.lcf",
+        "labcraft 1\n\nuse console\n\n/// Writes two steps.\nfn steps() -> (err: error) {\n    e1 = console.write_line(\"step 1\")\n    err = console.write_line(\"step 2\", err: e1)\n}\n",
+    ),
+    (
+        "late.lcf",
+        "labcraft 1\n\nuse console\nuse errors\n\n/// Writes two steps after an error.\nfn late() -> (err: error) {\n    e1 = errors.make(io.timeout, code: 3, message: \"late\")\n    e2 = console.write_line(\"step 1\", err: e1)\n    err = console.write_line(\"step 2\", err: e2)\n}\n",
     ),
     (
         "talk.lcf",
@@ -101,6 +110,33 @@ fn the_report_keeps_the_lines_in_order_with_their_times_and_a_program_that_write
     let silent = report_of(&cli(&scratch.0, &["run", "--json", "--no-trace", ".", "silent"]));
     assert_eq!(silent["status"], "ok", "{silent}");
     assert!(silent.get("console").is_none(), "absent when the run wrote none: {silent}");
+}
+
+/// Issue 1513: two calls joined by the error wire give their lines in the order of the wire, in both modes; with an error on it
+/// both lines are still written (`always`, spec 7.2), and the error that comes out is the one that went in.
+#[test]
+fn the_error_wire_orders_the_lines_and_goes_through_them() {
+    let scratch = Scratch::new("steps");
+    for mode in [&[][..], &["--real-time"][..]] {
+        let run = |function: &str| report_of(&cli(&scratch.0, &[&["run", "--json", "--no-trace"], mode, &[".", function]].concat()));
+        let texts = |report: &Value| lines(report).into_iter().map(|(_, text)| text).collect::<Vec<_>>();
+        let steps = run("steps");
+        assert_eq!(steps["status"], "ok", "{mode:?}: {steps}");
+        assert_eq!(texts(&steps), ["step 1", "step 2"], "{mode:?}");
+        let late = run("late");
+        assert_eq!(late["status"], "error", "{mode:?}: {late}");
+        assert_eq!(texts(&late), ["step 1", "step 2"], "{mode:?}");
+        let err = &late["outputs"][0]["value"];
+        assert_eq!((&err["category"], &err["code"], &err["message"]), (&"io.timeout".into(), &3.into(), &"late".into()), "{mode:?}: {late}");
+    }
+}
+
+/// Spec 7.5, on the library shipped: the calls of `PROGRAMS` that stand alone are given no `err`, so none warns (`LC4101`).
+#[test]
+fn a_call_alone_of_the_shipped_library_gives_no_warning() {
+    let scratch = Scratch::new("alone");
+    let output = cli(&scratch.0, &["check", "--deny-warnings", "."]);
+    assert_eq!(output.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
 }
 
 /// cli.md 6.1: the lines go to stderr as they come, stdout carries only the report, with `--json` too.

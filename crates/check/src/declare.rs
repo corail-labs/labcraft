@@ -1324,8 +1324,7 @@ impl<'a> Pass<'a> {
     }
 
     /// `external` holds where the `extern` declaration is.
-    /// `rust`: an `extern rust` function, which may have no outputs at all, as `console.write_line` has none: it cannot fail, so it has no
-    /// `err` to give (`libs/console/README.md`).
+    /// `rust`: an `extern rust` function, which may have no outputs at all: it cannot fail, so it has no `err` to give (R-13).
     fn declare_function(&mut self, name: Name, signature: &'a Signature, scope: Scope<'a>, external: Option<Id>, rust: bool) -> DeclaredFunction {
         let scope = Scope { generic: !signature.generics.is_empty(), function: Some(self.names.resolve(name)), ..scope };
         if let Some(generic) = signature.generics.first() {

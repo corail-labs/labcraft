@@ -6,8 +6,11 @@ use labcraft_types::{Diagnostic, Interner, Limits};
 
 use crate::{Content, Found, Libraries, LibrarySource, Origin, SourceFile, check};
 
-/// `visa`, as the shipped library declares it: `session` is a resource.
+/// `visa` and `console`, as the shipped libraries declare them: `session` is a resource.
 struct Shipped;
+
+const WRITE_LINE: &str = "extern rust(crate: \"c\", function: \"w\")\nfn write_line(text: string, err: error = none) -> (err: error)";
+const CONSOLE: &str = "name = \"console\"\nversion = \"1\"\nalways = [\"write_line\"]\n";
 
 fn file(shown: &str, text: &str) -> SourceFile {
     let text = format!("labcraft 1\n\n{text}\n");
@@ -16,6 +19,12 @@ fn file(shown: &str, text: &str) -> SourceFile {
 
 impl Libraries for Shipped {
     fn find(&self, name: &str, _: Origin) -> Found {
+        if name == "console" {
+            let mut source = LibrarySource::new("console".to_owned(), "console".to_owned(), Origin::Shipped);
+            source.manifest = Some(Ok(CONSOLE.to_owned()));
+            source.files = vec![file("write_line.lcf", WRITE_LINE)];
+            return Found::Library(Box::new(source));
+        }
         if name != "visa" {
             return Found::NotFound;
         }
@@ -489,6 +498,43 @@ fn the_clock_loses_no_error_that_it_is_not_given() {
     assert_eq!(clock("d = time.elapsed(s)"), ["LC2103"]);
     // `always` alone says nothing of this: `queue.close` can fail.
     assert_eq!(judged_queues("q: queue<f64>", "y: f64", "y = 1.0\n_ = queue.close(q)"), ["LC4101"]);
+}
+
+/// The line of `f`, in a project whose sub-libraries are these.
+fn judged_console(line: &str, sub_libraries: Vec<LibrarySource>) -> Vec<&'static str> {
+    let text = format!("use console\n\nfn f(x: error) -> (y: f64) {{\n    y = 1.0\n    {line}\n}}");
+    let source =
+        LibrarySource { files: vec![file("f.lcf", &text)], sub_libraries, ..LibrarySource::new(String::new(), String::new(), Origin::Project) };
+    let mut report = check(source, &Shipped, &mut Interner::new(), &Limits::default()).report;
+    report.finish();
+    report.diagnostics().iter().map(|diagnostic| diagnostic.code().as_str()).collect()
+}
+
+/// 7.5: `console.write_line` never fails, so a call that is not given `err` loses none; with one wired in, it warns as any call.
+#[test]
+fn a_line_written_loses_no_error_that_it_is_not_given() {
+    for silent in
+        ["console.write_line(\"a\")", "_ = console.write_line(\"a\")", "e = console.write_line(\"a\")", "console.write_line(\"a\", after: x)"]
+    {
+        assert_eq!(judged_console(silent, Vec::new()), NOTHING, "{silent}");
+    }
+    for lost in ["console.write_line(\"a\", err: x)", "_ = console.write_line(\"a\", err: x)", "e = console.write_line(\"a\", x)"] {
+        assert_eq!(judged_console(lost, Vec::new()), ["LC4101"], "{lost}");
+    }
+}
+
+/// A folder `console` of the project takes the place of the shipped library: nothing says that its function cannot fail, so it
+/// warns as any other, written in LabCraft or not.
+#[test]
+fn a_console_of_the_project_warns_as_any_library() {
+    for text in [
+        WRITE_LINE,
+        "use errors\n\nfn write_line(text: string, err: error = none) -> (err: error) {\n    err = errors.make(io.timeout, message: text)\n}",
+    ] {
+        let mut own = LibrarySource::new("console".to_owned(), "console".to_owned(), Origin::Project);
+        own.files = vec![file("console/write_line.lcf", text)];
+        assert!(judged_console("console.write_line(\"a\")", vec![own]).contains(&"LC4101"), "{text}");
+    }
 }
 
 #[test]

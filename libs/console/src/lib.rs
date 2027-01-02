@@ -117,7 +117,8 @@ impl LibraryRun for ConsoleRun {
                 sink.line(cx.now, &text);
             }
         }
-        Step::Done(NativeOutcome::Outputs(Vec::new()))
+        // It never fails. It is `always`: the run gives the error received on `err` in place of this (spec 7.2).
+        Step::Done(NativeOutcome::Outputs(vec![Value::NONE]))
     }
 
     fn describe(&self, _handle: Handle) -> Option<HandleInfo> {

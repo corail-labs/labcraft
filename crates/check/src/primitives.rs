@@ -330,6 +330,11 @@ impl Primitive {
     }
 }
 
+/// The functions of the libraries shipped with LabCraft of which the same is true as of [`Primitive::only_passes_err`], by library
+/// and name. A list here, since there is one: at the second library that needs it, it becomes a key of the manifest, as
+/// `always` is. A library of the user that bears the name is not meant, since nothing says that its function cannot fail.
+pub const SHIPPED_THAT_ONLY_PASS_ERR: &[(&str, &str)] = &[("console", "write_line")];
+
 /// The primitive of this library and this name, as [`crate::Meaning::Primitive`] names it once resolved.
 pub fn primitive(library: PrimitiveLibrary, name: &str) -> Option<&'static Primitive> {
     PRIMITIVES.iter().find(|primitive| primitive.library == library && primitive.name == name)

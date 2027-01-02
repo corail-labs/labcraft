@@ -34,6 +34,6 @@ fn first_bench(
     err12 = errors.merge(err9, err10, err13)
     text = string.format("{registers} {measured:.4}", registers: registers, measured: measured)
     text2 = string.concat(text, "\n")
-    err = file.append_text(path, text2, err12)
-    #write_line: console.write_line(text)
+    err14 = file.append_text(path, text2, err12)
+    err = console.write_line(text, err: err14)
 }

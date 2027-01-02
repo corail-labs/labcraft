@@ -729,8 +729,8 @@ fn an_external_function_has_an_err_output() {
     assert!(checked.libraries.first().unwrap().functions.get(&names.intern("f")).unwrap().external);
 }
 
-/// `libs/console/README.md`: `console.write_line` cannot fail, so it has no output, and no `err`. An `extern rust` function with no
-/// output at all is accepted; any other external function, and an `extern rust` one with outputs but no `err`, is not (R-13).
+/// R-13: an `extern rust` function with no output at all, which cannot fail, is accepted without `err`; any other external
+/// function, and an `extern rust` one with outputs but no `err`, is not.
 #[test]
 fn an_extern_rust_function_without_outputs_needs_no_err() {
     let text = |interface: &str, outputs: &str| {

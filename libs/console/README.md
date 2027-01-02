@@ -10,11 +10,13 @@ so that the lines go where its user looks: the panel `Console` in the IDE, stder
 always the report of the run (io.md 5, "The console").
 
 ```text
-fn console.write_line(text: string) -> ()
+fn console.write_line(text: string, err: error = none) -> (err: error)
 ```
 
-- It has no `err` and never fails: a line written after an error is still written. It needs no consent. A function
-  with no output at all is the one case where an `extern rust` declaration has no `err` (spec 4.1, R-13).
+- `err` puts the lines in order: two calls joined by the error wire are written one after the other. It is `always`
+  (spec 7.2): with an error on `err` the line is still written, and that error goes on.
+- It never fails, so it makes no error of its own, and a call that is not given `err` can be written alone,
+  `console.write_line(text)`, without a warning (spec 7.5). It needs no consent.
 - The report keeps the lines in its field `console` ([commands.md](../../docs/commands.md) 7), each with its time on the
   clock of the run, within the bounds of the report: 10,000 lines at most, the rest counted in `more`.
 - Reading a line typed by the human is not in 0.5.0.

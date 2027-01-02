@@ -1,2 +1,2 @@
-fn console.write_line(text: string) -> ()
-  native write_line
+fn console.write_line(text: string, err: error = none) -> (err: error)
+  native write_line  skip(err: 1, always)

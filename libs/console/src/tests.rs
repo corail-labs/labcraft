@@ -28,13 +28,13 @@ fn texts(run: &dyn LibraryRun) -> Vec<(i64, String)> {
 }
 
 /// io.md 5: the lines are kept in the order the calls are stepped, each with its time on the clock of the run, and the call
-/// gives no output (it has no `err`).
+/// never fails: its one output, `err`, is `none`.
 #[test]
 fn the_lines_are_kept_in_order_with_their_times() {
     let mut run = start(&Console::new(), LogBudget::new(LOG_BUDGET), Mode::Deterministic, &Context::default());
     for (at, text) in [(0, "a"), (5 * MS, "b")] {
         match write(&mut *run, at, text) {
-            Step::Done(NativeOutcome::Outputs(outputs)) => assert!(outputs.is_empty()),
+            Step::Done(NativeOutcome::Outputs(outputs)) => assert!(matches!(outputs[..], [Value::Error(None)]), "{outputs:?}"),
             other => panic!("a call of write_line ends at its first step: {other:?}"),
         }
     }

@@ -50,7 +50,7 @@ Values marked *proposed* are starting points, to adjust when the scenarios are p
   that holds the registers and the measure, appends it and an end of line to `path` with `file.append_text`, which
   writes the text as it is given and adds no end of line (libs/file), whose `err` is the error of
   both branches, so that the file gets a line only when both devices answered (spec 7.2), and writes it with
-  `console.write_line`, which has no `err` and so writes it in any case (io.md 5).
+  `console.write_line`, which is `always` and so writes it in any case (io.md 5).
 - **By hand, on Windows and on Linux** *(proposed)*: the IDE and `labcraft-cli` of the release candidate, both built
   from the same commit. On Linux, a virtual machine that reaches the serial adapter through USB/IP is enough. macOS is
   not required for 0.5.0.
@@ -158,7 +158,7 @@ runs `first_bench` with the arguments of the bench, in real time and without `--
 2. **Refuse** on both: `err` is `io.not_allowed`, code 0, whose message names the endpoint and the question of the
    window; nothing was sent to either device (the report's `instruments` has no exchange on them, the server saw no
    connection, the supply stays in local mode); the file of results gets no line, since its `err` holds the refusal;
-   the console still shows the line, as `console.write_line` has no `err`.
+   the console still shows the line, as `console.write_line` is `always`.
 3. **For this run** on both: the run gives what scenario 1 gave. The next run of the agent asks again.
 4. **Until the window closes**: the next runs of the agent do not ask; disconnecting the agent, or changing its
    policy, forgets the answer, and its next run asks again.

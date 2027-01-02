@@ -1,8 +1,9 @@
 labcraft 1
 
 /// Writes a line of text to the console of the host and to the report of the run. It never fails and needs no consent.
+/// Runs after an error too.
 extern rust(crate: "labcraft-console", function: "write_line")
-fn write_line(text: string) -> ()
+fn write_line(text: string, err: error = none) -> (err: error)
 
 terminals {
     left 4

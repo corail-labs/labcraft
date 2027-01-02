@@ -309,7 +309,7 @@ reading = handle e3 {
   `errors.make(my.category, code: 3, message: "…")` makes one. A category is a dotted name of your choice.
 - `LC4101` warns when an `err` output of a call is wired nowhere: an error would be lost. A `match`, a `handle`
   or a loop that drops an error does it on purpose, and gets no warning; nor does `errors.clear`, whose output is
-  always `none`, nor `time.now` and `time.elapsed` when you give them no `err`: `t0, _ = time.now()`.
+  always `none`, nor `time.now`, `time.elapsed` and `console.write_line` when you give them no `err`: `t0, _ = time.now()`.
 - When the top-level function ends with an error on `err`, the run's status is `error` and the report gives
   the error, its category, its message and where it came from.
 

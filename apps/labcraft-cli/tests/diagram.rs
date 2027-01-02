@@ -195,7 +195,7 @@ fn the_blocks_of_the_shipped_libraries_have_their_bands() {
         ("write_bytes", "_", "path, data", 40, false),
         ("write_text", "_", "path, path", 40, false),
     ];
-    const CONSOLE: &[Block] = &[("write_line", "", "path", 40, false)];
+    const CONSOLE: &[Block] = &[("write_line", "_", "path", 40, false)];
     const NET: &[Block] = &[
         ("close", "_", "connection", 40, false),
         ("close_udp", "_", "socket", 40, false),

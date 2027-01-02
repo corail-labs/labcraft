@@ -439,7 +439,7 @@ fn spectrum(samples: [f64[V]], rate: f64[Hz]) -> (magnitude: [f64[V]], err: erro
   function that does not exist, or that does not fit its declaration, is found at run time,
   when a call of it runs.
 - **An `err` output is required** (R-13): missing library, exception, timeout. One exception: an `extern rust` function with no
-  output at all, which cannot fail and has no `err` to give (`console.write_line`, [io.md](io.md) 5).
+  output at all, which cannot fail and has no `err` to give.
 - An external function does not exist in the browser (D-22): error at edit time for the web
   target, except a `rust` function whose crate is built for WebAssembly (the simulator of `visa`).
 
@@ -1266,8 +1266,8 @@ into its `others`. Nothing is lost. With no error among the arguments, the resul
   a name given to it (`e2 = e`) that nothing reads, or a call written alone (5.1). An order wire
   (`after: e`) is a wire. Only an output named `err` of a call counts, not any value of type `error`;
   what a `match`, a `handle` or a loop gives is not judged, since clearing an error there is written on purpose,
-  nor is the output of `errors.clear`, since it is always `none` (A.2), nor that of `time.now` and `time.elapsed` when
-  their `err` input is not given: they only pass on the error they receive (A.2).
+  nor is the output of `errors.clear`, since it is always `none` (A.2), nor that of `time.now`, `time.elapsed` (A.2) and
+  `console.write_line` ([io.md](io.md) 5) when their `err` input is not given: they only pass on the error they receive.
 - **At run time**: when the top-level function returns an error on its `err` output, the run ends
   with a failure status and the error is reported (CLI, MCP, IDE). Never a dialog box.
   An error that comes out of an `err` output wired nowhere, the case of the warning above, changes neither the
@@ -2997,7 +2997,7 @@ What the grammar alone does not say:
 | R-10 | **A `handle` always has a `_` branch** (7.3). |
 | R-11 | **One variadic parameter** per function; it follows all required parameters and precedes all parameters with a default value, which are wired by name only (5.4). Without a variadic parameter, a positional argument can wire a parameter with a default value. A variadic parameter takes positional arguments only. |
 | R-12 | **The `string.format` template is a literal**, written on the node; its fields and the named arguments match exactly, and a field is `{name}` or `{name:format}` (5.4). |
-| R-13 | **An external function has no body and has an output `err: error`** (4.1), with that type written as such: an alias of `error` does not do. An `extern rust` function with no output at all, which cannot fail, has none (`console.write_line`). |
+| R-13 | **An external function has no body and has an output `err: error`** (4.1), with that type written as such: an alias of `error` does not do. An `extern rust` function with no output at all, which cannot fail, has none. |
 | R-14 | **An icon is valid**: each side of its grid an integer from 8 to 256 written in decimal digits, `path` strings conforming to the SVG path syntax, numbers without a unit, a radius or a size above zero, `accent` token of the visual notation (section 8) but `select.stroke` and `node.active`, at most 256 shapes, and 4 096 segments and 64 KiB of path in all; a shape that leaves the grid gives a warning; an icon that is not valid is not drawn, its calls show the label (11.1). |
 | R-15 | **`after:` is the order input of every call** (5.3): it takes a value, a label (`after: #beep`) or a parenthesized list of values and labels (`after: (#beep, e2)`), never a literal, and only once in a call. It counts as a named argument, so a positional one cannot follow it. A variant construction has it too. No parameter is named `after`, nor an argument of a function type. |
 | R-16 | **A call alone is a statement** (`#beep: sound.beep()`, label optional): it binds none of the outputs of the node, and is meant for a function without outputs. If the function has an `err` output, the warning of 7.5 applies. A variant construction can stand alone in the same way. |

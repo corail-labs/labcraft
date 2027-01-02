@@ -22,7 +22,7 @@ use super::types::panel::ui_node;
 use super::{Context, definition_of, node_of, targets_of};
 use crate::load::{at, cycles};
 use crate::passed_in::MAX_PASSED_IN;
-use crate::primitives::PrimitiveLibrary;
+use crate::primitives::{PrimitiveLibrary, SHIPPED_THAT_ONLY_PASS_ERR};
 use crate::resolved::{Meaning, Resolved, Terminal};
 use crate::terminals::MAX_TERMINALS;
 
@@ -993,9 +993,22 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
     /// The place of the `err` input, for what only passes on the error that it receives there: a call that does not give it loses none
     /// (7.5), and an order wire gives it nothing. Not for whatever is `always`, which can fail, as a close can.
     fn passes_err_on(&self, callee: Meaning) -> Option<u32> {
-        let Meaning::Primitive { library, name } = callee else { return None };
-        let primitive = self.context.primitives.signature(library, name).filter(|primitive| primitive.only_passes_err())?;
-        u32::try_from(primitive.params.iter().position(|param| param.name == "err")?).ok()
+        let names = self.names();
+        let place = match callee {
+            Meaning::Primitive { library, name } => {
+                let primitive = self.context.primitives.signature(library, name).filter(|primitive| primitive.only_passes_err())?;
+                primitive.params.iter().position(|param| param.name == "err")?
+            }
+            Meaning::Function { library, name } => {
+                let declared = self.context.declared.get(library as usize).filter(|declared| declared.shipped)?;
+                if !SHIPPED_THAT_ONLY_PASS_ERR.contains(&(declared.name.as_str(), names.resolve(name))) {
+                    return None;
+                }
+                declared.functions.get(&name)?.params.iter().position(|param| names.resolve(param.name) == "err")?
+            }
+            _ => return None,
+        };
+        u32::try_from(place).ok()
     }
 
     /// 7.5: `err` wired nowhere, which `_` writes, or a name that nothing reads. A name given to it counts for what reads that name.

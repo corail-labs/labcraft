@@ -198,7 +198,7 @@ not a file system.
 show:
 
 ```text
-fn console.write_line(text: string) -> ()
+fn console.write_line(text: string, err: error = none) -> (err: error)
 ```
 
 - **One contract, one place per host**: what a program writes is the same everywhere, and each host shows its lines
@@ -215,8 +215,11 @@ fn console.write_line(text: string) -> ()
   Wherever they go, the report of the run keeps them too (`console`, commands.md 7), so that an agent reads them and a
   run is compared with another.
 - **It never fails and never asks.** It reaches nothing outside LabCraft, so it needs no consent, and works under
-  `--sim`, in both modes and in the browser. It has no `err`, so a line written after an error is still written, which
-  is what one wants to see while finding a fault. A host that cannot take a line (a closed stdout) drops it.
+  `--sim`, in both modes and in the browser. A host that cannot take a line (a closed stdout) drops it, and `err` says
+  nothing of it.
+- **The error wire goes through it**, which puts the lines in the order of the program. It is `always` (spec 7.2): with
+  an error on `err` the line is still written, which is what one wants to see while finding a fault, and that error goes
+  on. A call alone, `console.write_line(text)`, gets no warning, since it can lose no error (spec 7.5).
 - **A line** is the text given, and a `\n` in it starts another line where it is shown. On a terminal, a tab stays a
   tab, so that a table the program aligns reads, and every other control character shows as an escape (cli.md 4.1),
   since a `\r` or an escape sequence could hide what was written. Two calls that the program does not order come in the
