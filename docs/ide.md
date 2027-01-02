@@ -1106,6 +1106,17 @@ not read opens on `Text`.
   Enter writes nothing then.
 - The menu of a library has `Open its page` (Enter) and `Open in a window` (`Dock` for one that has a window of its own) first.
 - A private function or type is in weak text, with a padlock after its name; what the padlock means is on hover, and said to a screen reader.
+- **`Move to ▸`**, in the menu of a function or a type of the project, lists the libraries of the project, then its root, and ends with
+  `New library…`. The one that holds it already is greyed. A choice moves the file and every call follows, in one step (`library.move`): no
+  block moves on a diagram, and a tab or a window that shows the function goes on. The status bar says what moved and where, which
+  key puts it back, and the names that were private and are public there. Its line, in its new place, has the keyboard.
+  - `New library…` opens the field of a library at the root of the tree, and says under it what goes there: Enter makes the library and moves
+    the function or the type into it, in one step too.
+  - When something would stay behind that could no longer be called, or two libraries would use each other, nothing is written and a dialog
+    says why, names what has to move too, and offers `Move both` (`Move all 3`), or `Cancel`. Past four names it gives the first three and how many
+    others there are, over a list of all the files. What `Move both` sends is judged again: when the project has changed since, the dialog comes back with what
+    it needs now. When no move of more files would do, there is no dialog: the status bar says why.
+  - Any other refusal is in the status bar, or under the field of `New library…` while it is open.
 
 - **`Added libraries`**, a group between the project and `Shipped libraries`, there when the project has some, open at first: a line
   for each library of `dependencies`, with its version and `linked`, or in red `not found`, or `not linked` when the project cannot use it
@@ -1125,12 +1136,6 @@ not read opens on `Text`.
 - **When a linked library changed** since the project was last open here, the status bar says once
   `meas changed since you last opened this project. Open its page`, until the user is there, and a click opens its page. One that only
   another library brings is named too, and has no page.
-
-Planned for release 0.10.0 ([acceptance-0.10.0.md](acceptance-0.10.0.md)):
-
-- **`Move to ▸`**, in the menu of a function or a type, lists the libraries of the project and its root, then
-  `New library…`. When what it calls would stay behind, a dialog names it and offers `Move both` (`Move all 3`), or
-  `Cancel`.
 
 **The dialog `Add library`**. `Add library…`, in the `+` of `Project`, in the menu of the root line and in the command palette,
 asks for the folder of a library, typed in its field or chosen by `Choose…`, then shows what is in it: blocks of its public functions, as many as a row holds, its name, its version, its

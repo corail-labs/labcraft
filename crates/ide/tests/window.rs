@@ -6378,6 +6378,8 @@ mod locked;
 mod menus;
 #[path = "window/messages.rs"]
 mod messages;
+#[path = "window/moving.rs"]
+mod moving;
 #[path = "window/open.rs"]
 mod open;
 #[path = "window/panel_terminals.rs"]

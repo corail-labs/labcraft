@@ -521,6 +521,8 @@ pub(super) fn dialogs() -> Vec<(String, Open)> {
     });
     more("the export", |harness| harness.state_mut().ide.ask("ide.export_diagram"));
     more("the command palette", palette_key);
+    more("what has to move too", |harness| super::moving::stays_behind(harness, 1));
+    more("what has to move too, many", |harness| super::moving::stays_behind(harness, 12));
     more("the first connection of an agent", |harness| agent_asks(harness, Asks::Connect));
     more("the question of the folder of an agent", |harness| agent_asks(harness, Asks::Project { folder: "/benches/zz_other_bench".to_owned() }));
     more("the question of consent on a folder", |harness| {
@@ -592,7 +594,7 @@ pub(super) fn dialogs() -> Vec<(String, Open)> {
 }
 
 /// The dialogs that the code shows, by file: [`dialogs`] opens each of them.
-const MODALS: [(&str, usize); 11] = [
+const MODALS: [(&str, usize); 12] = [
     ("add_library.rs", 1),
     // The question of an agent, and that of consent.
     ("agents.rs", 2),
@@ -600,6 +602,7 @@ const MODALS: [(&str, usize); 11] = [
     ("connect.rs", 1),
     ("export.rs", 1),
     ("linking.rs", 1),
+    ("moving.rs", 1),
     ("palette.rs", 1),
     // The form, and what holds the keys while it takes a picture, where nothing shows.
     ("report.rs", 2),

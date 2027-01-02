@@ -2,6 +2,7 @@
 //! name in every file of the project, in one step. What a name of a library means is asked of `check`, never worked out here.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use labcraft_check::manifest::Manifest as Says;
 use labcraft_check::{Checked, CheckedFile, DeclaredLibrary, Meaning, PrimitiveLibrary};
@@ -20,50 +21,74 @@ use crate::registry::Command;
 use crate::session::Session;
 use crate::workspace::Workspace;
 
+/// A library that a command makes: its folder, with those above it that are missing, and its manifest.
+pub(super) struct NewLibrary {
+    /// Its folder, as the disk writes the ones above it that are there.
+    pub path: PathBuf,
+    name: String,
+    shown: String,
+    /// The folders that are missing, the one above all first.
+    pub folders: Vec<Folder>,
+    pub manifest: Change,
+}
+
 /// `library.create`: a folder and its manifest.
 pub(crate) fn create_library(session: &mut Session, author: &Author, command: &Command, params: &Params) -> Result<Value, CommandError> {
     judge_revisions_of(session, params, true)?;
-    let (path, shown, exists) = paths::in_project(&*session.ws, &session.root, params.text("path")?, "path", Wanted::Folder)?;
+    let made = new_library(session, params.text("path")?, "path", params.str("description"))?;
+    let changes = vec![made.manifest];
+    let before = session.root_check_document()?;
+    let step = write_step(session, author, command.label, Some(FolderChange::Made(made.folders)), changes.clone())?;
+    result(session, step, &changes, false, &before, named(&made.name, &made.shown))
+}
+
+/// The library that the folder `given` would be, which `parameter` names; nothing is written. Why it cannot be one: its folder is there,
+/// its name is taken, or no `use` can write it.
+pub(super) fn new_library(
+    session: &mut Session,
+    given: &str,
+    parameter: &'static str,
+    description: Option<&str>,
+) -> Result<NewLibrary, CommandError> {
+    let (path, shown, exists) = paths::in_project(&*session.ws, &session.root, given, parameter, Wanted::Folder)?;
     if exists {
-        return Err(CommandError::of("path.exists", "path", exists_already(&shown)));
+        return Err(CommandError::of("path.exists", parameter, exists_already(&shown)));
     }
-    // As the disk writes the folders that are there, whatever their case in `path`.
+    // As the disk writes the folders that are there, whatever their case in `given`.
     let shown = path.strip_prefix(&session.root).map(crate::walk::slashed).unwrap_or(shown);
-    let mut made: Vec<Folder> = Vec::new();
+    let mut folders: Vec<Folder> = Vec::new();
     for missing in path.ancestors().take_while(|path| session.ws.link_metadata(path).is_err()) {
         let shown = missing.strip_prefix(&session.root).map(crate::walk::slashed).unwrap_or_default();
-        made.push(Folder { path: missing.to_path_buf(), shown });
+        folders.push(Folder { path: missing.to_path_buf(), shown });
     }
-    made.reverse();
+    folders.reverse();
     // A `use` names each folder on the way.
     for folder in shown.split('/') {
-        labcraft_edit::library_name(&normalize(folder), "path").map_err(command_error)?;
+        labcraft_edit::library_name(&normalize(folder), parameter).map_err(command_error)?;
     }
-    for folder in &made {
-        crate::files::refuse_case_twin(session, &folder.path, &folder.shown, "path", None)?;
+    for folder in &folders {
+        crate::files::refuse_case_twin(session, &folder.path, &folder.shown, parameter, None)?;
     }
     let name = normalize(shown.rsplit('/').next().unwrap_or_default()).into_owned();
-    refuse_taken(session, &name, "path")?;
+    refuse_taken(session, &name, parameter)?;
     // A folder comes before a library of a `--lib-path` (cli.md 3): the files that use one of that name would lose it.
     let called = normalize(&shown).replace('/', ".");
     if checked_of(session)?
         .is_some_and(|(checked, _)| checked.libraries.iter().any(|library| library.checked && library.imports.contains_key(&called)))
     {
         let message = format!("a file of the project uses a library `{called}` of a `--lib-path`, which this one would hide: choose another name");
-        return Err(CommandError::of("name.taken", "path", message));
+        return Err(CommandError::of("name.taken", parameter, message));
     }
     let mut text = format!("name = {}\nversion = \"0.1.0\"\n", quoted(&name));
-    if let Some(description) = params.str("description") {
+    if let Some(description) = description {
         text.push_str(&format!("description = {}\n", quoted(description)));
     }
     if text.len() as u64 > session.config.limits.max_file_size {
         return Err(CommandError::of("file.too_large", "description", "the manifest would be over the limit of `--max-file-size`"));
     }
     let manifest = Folder { path: path.join(crate::walk::MANIFEST), shown: labcraft_check::manifest::shown(&shown) };
-    let changes = vec![Change { path: manifest.path, shown: manifest.shown, before: None, after: Some(text.into_bytes().into()) }];
-    let before = session.root_check_document()?;
-    let step = write_step(session, author, command.label, Some(FolderChange::Made(made)), changes.clone())?;
-    result(session, step, &changes, false, &before, named(&name, &shown))
+    let manifest = Change { path: manifest.path, shown: manifest.shown, before: None, after: Some(text.into_bytes().into()) };
+    Ok(NewLibrary { path, name, shown, folders, manifest })
 }
 
 fn exists_already(folder: &str) -> String {

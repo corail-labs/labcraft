@@ -96,6 +96,7 @@ mod library_page;
 mod linking;
 mod list;
 mod messages;
+mod moving;
 mod operator;
 pub mod pane;
 mod panel_edit;
@@ -640,6 +641,8 @@ pub struct Ide {
     renamed: Option<Reply>,
     /// The files that `Project` asked to delete.
     deleting: Vec<Deleting>,
+    /// What `Move to ▸` of `Project` asked for, and the dialog of what would stay behind.
+    moving: moving::Moving,
     /// A function or a type created, by its file: shown once the session lists it.
     open_created: Option<String>,
     /// The kinds of file that open in a tab, and their views (ide.md 3; #364).
@@ -936,6 +939,7 @@ impl Ide {
             renaming: panels::Renaming::default(),
             renamed: None,
             deleting: Vec::new(),
+            moving: moving::Moving::default(),
             creating: None,
             open_created: None,
             kinds: kinds(),
@@ -2109,6 +2113,9 @@ impl Ide {
         if let Some((function, export)) = self.export.show(ui.ctx(), &mut last) {
             outward.push(Outward::ExportDiagram(function, export));
         }
+        if let Some(asked) = self.moving.show(ui.ctx()) {
+            self.ask_move_to(asked, host, &view);
+        }
         if last != kept {
             (self.prefs.export_svg, self.prefs.export_dark) = (last.format == Format::Svg, last.dark);
             self.prefs_changed = true;
@@ -2374,6 +2381,7 @@ impl Ide {
         self.panel_values = None;
         self.outcomes.clear();
         self.deleting.clear();
+        self.moving.new_project();
         self.project_tree.new_project();
         self.search = search::Search::default();
         self.search_selecting.clear();
@@ -2528,9 +2536,51 @@ impl Ide {
         }
     }
 
+    /// The answers to `Move to ▸` (ide.md 4): the status bar says what moved, or why nothing did. A refusal about the name of a new library
+    /// is said under its field.
+    fn take_moved(&mut self) {
+        let undo = self.key_of_undo();
+        for (asked, answer) in self.moving.answers(&undo) {
+            let in_field = self.new_function.waits_for(&asked);
+            match answer {
+                moving::Answer::Moved { file, said } => {
+                    if in_field {
+                        self.new_function.close();
+                    }
+                    self.messages.say_in(None, Kind::Tip, said);
+                    if let Some(file) = file {
+                        self.project_tree.arrived(file);
+                    }
+                }
+                moving::Answer::Refused(error) if in_field && error.code != "library.left_behind" => {
+                    self.new_function.refused(Said::as_it_is(error.message));
+                }
+                answer => {
+                    if in_field {
+                        self.new_function.close();
+                        // A `Save` that waited for the field has nothing to say of it.
+                        self.drop_save();
+                    }
+                    if let moving::Answer::Refused(error) = answer {
+                        let what = moving::names(&asked.files);
+                        // Why something would stay behind is said in the language of the window, as in the dialog.
+                        let why = if error.code == "library.left_behind" { Said::message(error.message) } else { Said::as_it_is(error.message) };
+                        self.messages.say_in(None, Kind::Refusal, says!("Move {what}: {why}", what, why));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The key of `Undo` as a message names it, or its name when it has none.
+    fn key_of_undo(&self) -> Said {
+        keys::key_of(&self.keymap, &CommandRef::new("history.undo")).map_or_else(|| table::name_kept("history.undo"), Said::as_it_is)
+    }
+
     /// The files deleted from `Project`: the status bar says what went, and how it comes back (ide.md 4).
     fn take_deleted(&mut self, view: &Published) {
-        let (keymap, messages) = (&self.keymap, &mut self.messages);
+        let undo = self.key_of_undo();
+        let messages = &mut self.messages;
         self.deleting.retain_mut(|deleting| {
             if let Some(checks) = deleting.done {
                 return checks == view.checks;
@@ -2539,9 +2589,7 @@ impl Ide {
             match deleting.reply.take() {
                 None => true,
                 Some(Ok(_)) => {
-                    let undo =
-                        keys::key_of(keymap, &CommandRef::new("history.undo")).map_or_else(|| table::name_kept("history.undo"), Said::as_it_is);
-                    messages.say_in(None, Kind::Tip, says!("Deleted {file}. {undo} puts it back", file, undo));
+                    messages.say_in(None, Kind::Tip, says!("Deleted {file}. {undo} puts it back", file, undo = &undo));
                     deleting.done = Some(view.checks);
                     true
                 }
@@ -2586,6 +2634,7 @@ impl Ide {
             self.renaming.close();
         }
         self.take_deleted(view);
+        self.take_moved();
         if let Some(tab) = self.open_created.as_ref().and_then(|file| view.tab_of_file(file)) {
             self.open_created = None;
             self.opening.asked(tab.clone(), true);
@@ -4825,6 +4874,7 @@ impl Ide {
                     None => self.open_definitions(&path),
                 }
             }
+            panels::Asked::Move(asked) => self.ask_move_to(asked, host, view),
             panels::Asked::Rename { file, name } => match host {
                 Some(host) => {
                     if let Some(why) = self.diagram_locked(view, &file, false) {
@@ -4857,6 +4907,28 @@ impl Ide {
                 // It says why, when it cannot.
                 self.run(CommandRef::with_params(keys::RUN, json!({ "function": function })), host, view, outward);
             }
+        }
+    }
+
+    /// `Move to ▸` of a line of `Project`, the field of its `New library…`, or its dialog.
+    fn ask_move_to(&mut self, asked: moving::Move, host: Option<&dyn Host>, view: &Published) {
+        let in_field = self.new_function.waits_for(&asked);
+        let why = match host {
+            None => says!("open a project first"),
+            Some(host) => match asked.files.iter().find_map(|file| self.diagram_locked(view, file, false)) {
+                None => {
+                    if !self.moving.send(host, asked) && in_field {
+                        self.new_function.close();
+                    }
+                    return;
+                }
+                Some(why) => why,
+            },
+        };
+        if in_field {
+            self.new_function.refused(why);
+        } else {
+            self.say(why);
         }
     }
 

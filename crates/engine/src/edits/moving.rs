@@ -12,10 +12,10 @@ use labcraft_types::{Code, Interner, Name, normalize};
 use serde_json::{Map, Value, json};
 
 use super::compared::Compared;
-use super::library::{checked_of, refuse_taken};
+use super::library::{checked_of, new_library, refuse_taken};
 use super::{Texts, command_error, folders, judge_revisions_of, private, programs_besides, result, shared_bytes, texts};
 use crate::error::{CommandError, Needs};
-use crate::history::{Author, Change, Renamed};
+use crate::history::{Author, Change, FolderChange, Renamed};
 use crate::params::Params;
 use crate::paths::{self, Wanted};
 use crate::registry::Command;
@@ -53,7 +53,14 @@ pub(crate) fn move_files(session: &mut Session, author: &Author, command: &Comma
     if given.keys().any(|path| path.parent() != Some(&from.path)) {
         return Err(CommandError::of("params.invalid", "files", "the files are of several libraries: move those of one library at a time"));
     }
-    let to = Place::of(session, paths::existing_in_project(&*session.ws, &session.root, params.text("folder")?, "folder", Wanted::Folder)?.0);
+    let folder = params.text("folder")?;
+    // With `create`, the library is made in the same step, as `library.create` would.
+    let made = if params.bool("create") { Some(new_library(session, folder, "folder", None)?) } else { None };
+    let to = match &made {
+        Some(made) => made.path.clone(),
+        None => paths::existing_in_project(&*session.ws, &session.root, folder, "folder", Wanted::Folder)?.0,
+    };
+    let to = Place::of(session, to);
     for folder in to.shown.split('/').filter(|_| to.shown != ".") {
         labcraft_edit::library_name(&normalize(folder), "folder").map_err(command_error)?;
     }
@@ -63,14 +70,14 @@ pub(crate) fn move_files(session: &mut Session, author: &Author, command: &Comma
         return result(session, None, &[], false, &before, said(&to, None, files, Vec::new()));
     }
     let is_library = checked_of(session)?.is_some_and(|(checked, _)| checked.libraries.iter().any(|found| found.checked && found.name == to.called));
-    if !is_library && to.shown != "." {
+    if !is_library && to.shown != "." && made.is_none() {
         // The folder becomes a library: its name must be free, as for `library.create`.
         refuse_taken(session, to.called.split('.').next().unwrap_or_default(), "folder")?;
     }
     let session_now = &*session;
     let Some((checked, names)) = checked_of(session_now)? else { return Err(CommandError::internal("the root was not checked")) };
     let project = Project::of(checked, names, &from, &to)?;
-    let taken = names_there(session_now, &project, &to)?;
+    let taken = if made.is_some() { HashMap::new() } else { names_there(session_now, &project, &to)? };
     let moved = project.moved(&given)?;
     if let Some(why) = moved.iter().find_map(|file| project.kept_there(*file, (&from, &to), &taken)) {
         return Err(why);
@@ -88,7 +95,8 @@ pub(crate) fn move_files(session: &mut Session, author: &Author, command: &Comma
     let moved_names: Vec<String> = moved.iter().filter_map(|file| project.name_of(*file)).map(str::to_owned).collect();
     let made_public: Vec<String> =
         moved_names.iter().filter(|name| project.is_private(project.left, name) || project.is_private(project.to, name)).cloned().collect();
-    let mut changes: Vec<Change> = Vec::new();
+    let (folders_made, manifest_made) = made.map(|made| (made.folders, made.manifest)).unzip();
+    let mut changes: Vec<Change> = manifest_made.into_iter().collect();
     // A copy of a declaration that stays keeps its name private.
     let gone: Vec<String> = moved_names.iter().filter(|name| !project.stays(&moved, name)).cloned().collect();
     changes.extend(private::without(session_now, &from.shown, &gone)?);
@@ -136,7 +144,7 @@ pub(crate) fn move_files(session: &mut Session, author: &Author, command: &Comma
 
     let library = project.names_itself(&to);
     let files: Vec<String> = renamed.iter().map(|moved| moved.to_file.clone()).collect();
-    let step = folders::write_step(session, author, command.label, None, changes.clone())?;
+    let step = folders::write_step(session, author, command.label, folders_made.map(FolderChange::Made), changes.clone())?;
     for moved in &renamed {
         session.view.declaration_renamed(&moved.from_file, &moved.to_name, &moved.to_file);
     }
@@ -423,9 +431,11 @@ impl<'c> Project<'c> {
                     continue;
                 }
                 let place = self.shown(self.left);
+                let root = self.folder(self.left).is_empty();
                 closed.why.get_or_insert_with(|| match (target, hidden) {
                     (None, _) => format!("`{}` uses `{name}`, whose file does not parse", found.shown),
                     (_, true) => format!("`{}` uses `{name}`, which stays, and is private to {place}", found.shown),
+                    _ if root => format!("`{}` uses `{name}`, which stays in the root of the project: no library can use the root", found.shown),
                     _ => format!("`{}` uses `{name}`, which stays in {place}, that nothing can use", found.shown),
                 });
                 match target {
@@ -442,7 +452,11 @@ impl<'c> Project<'c> {
                 }
                 let name = self.name_of(file).unwrap_or_default();
                 closed.why.get_or_insert_with(|| {
-                    format!("`{}` uses `{name}`, which would go to {}, that nothing can use", using.shown, self.shown(self.to))
+                    if self.folder(self.to).is_empty() {
+                        format!("`{}` uses `{name}`, which would go to the root of the project: no library can use the root", using.shown)
+                    } else {
+                        format!("`{}` uses `{name}`, which would go to {}, that nothing can use", using.shown, self.shown(self.to))
+                    }
                 });
                 if using.library != self.left {
                     closed.hopeless = true;

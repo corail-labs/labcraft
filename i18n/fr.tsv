@@ -569,6 +569,7 @@
 	It is the last line	C’est la dernière ligne
 	It is the only arm: delete the structure instead	C’est le seul arm : supprimer plutôt la structure
 	It is the only clause of the `for`: delete the `for` instead	C’est la seule clause du `for` : supprimer plutôt le `for`
+	It is there already	Déjà à cet endroit
 	It reads and edits the files of the project; each run waits for your answer.	Il lit et modifie les fichiers du projet ; chaque exécution attend un accord.
 	It reads, edits and runs, on the simulator.	Il lit, modifie et exécute, sur le simulateur.
 	It reads; each edit and each run waits for your answer.	Il lit ; chaque modification et chaque exécution attendent un accord.
@@ -694,7 +695,9 @@
 	Move a field or a variant to a position	Déplacer un champ ou une variante à une position
 	Move a panel to another area of the window	Déplacer un panneau vers une autre zone de la fenêtre
 	Move a tab of the window of the project to another place among its tabs	Déplacer un onglet de la fenêtre du projet à une autre place parmi ses onglets
+	Move all {count}	Déplacer les {count}
 	Move bar	Déplacer la barre
+	Move both	Déplacer les deux
 	Move constant	Déplacer la constante
 	Move down	Descendre
 	Move elements	Déplacer des éléments
@@ -718,11 +721,16 @@
 	Move the tab of a function, of a type or of a library into a window of its own	Déplacer l’onglet d’une fonction, d’un type ou d’une bibliothèque dans sa propre fenêtre
 	Move to	Déplacer vers
 	Move to library	Déplacer vers une bibliothèque
+	Move to {place}	Déplacer vers {place}
 	Move up	Monter
 	Move wire	Déplacer le wire
 	Move wire end	Déplacer le bout du wire
 	Move {name}	Déplacer {name}
+	Move {what}: {why}	Déplacer {what} : {why}
 	Move: nodes dropped over another frame go into it, and Shift keeps them in theirs. Stay: the reverse.	Déplacer : les nodes déposés sur un autre frame y entrent, et Maj les garde dans le leur. Rester : l’inverse.
+	Moved {what} to {place}. {names} was private, and is public there. {undo} puts it back	Déplacement vers {place} : {what}. {names}, qui était privé, y est public. {undo} l’annule
+	Moved {what} to {place}. {n} were private, and are public there: {names}. {undo} puts it back	Déplacement vers {place} : {what}. {n} étaient privés et y sont publics : {names}. {undo} l’annule
+	Moved {what} to {place}. {undo} puts it back	Déplacement vers {place} : {what}. {undo} l’annule
 	Name	Nom
 	Name in the program	Nom dans le programme
 	Name of the new field	Nom du nouveau champ
@@ -1348,6 +1356,7 @@
 	The report is too long for a link: it is on the clipboard, paste it in the issue. Then {copy}, and paste it under More.	Le rapport est trop long pour un lien : il est dans le presse-papiers, le coller dans l’issue. Ensuite, « {copy} », puis coller sous More.
 	The rest is left out: its file has them all.	Le reste est omis : son fichier contient tout.
 	The rest of the file is not shown: past {size} MiB. Read only	La suite du fichier n’est pas affichée : au-delà de {size} MiB. Lecture seule
+	The root of the project	La racine du projet
 	The settings of the project do not read: {problems} says why	Les réglages du projet ne se lisent pas : {problems} dit pourquoi
 	The simulation file `{file}` is gone: choose what a run goes on in {run}	Le fichier de simulation `{file}` a disparu : choisir sur quoi porte une exécution dans {run}
 	The source of an arm is written in the arm: `structure.set_patterns` changes it	La source d’un arm s’écrit dans l’arm : `structure.set_patterns` la modifie
@@ -1797,6 +1806,7 @@
 	the project holds {count} files and folders, more than the {most} of a zip without zip64	le projet contient {count} fichiers et dossiers, plus que les {most} d’un zip sans zip64
 	the release has no {file}	la release ne contient pas {file}
 	the release {tag} names no {file}	la release {tag} ne mentionne pas {file}
+	the root of the project	la racine du projet
 	the run going	l’exécution en cours
 	the session gave no id for the run	la session n’a donné aucun identifiant pour l’exécution
 	the session of this project stopped twice, which is a bug of LabCraft (LC0099)	la session de ce projet s’est arrêtée deux fois, ce qui est un bug de LabCraft (LC0099)
@@ -1851,6 +1861,7 @@
 	{command}: go to the window of a function first	{command} : aller d’abord dans la fenêtre d’une fonction
 	{command}: {why}	{command} : {why}
 	{count} iterations	{count} itérations
+	{count} others	{count} autres
 	{curves}, {points}	{curves}, {points}
 	{element} of {function}	{element} de {function}
 	{element}: {why}	{element} : {why}
@@ -1895,9 +1906,11 @@
 	{list} and {last}	{list} et {last}
 	{list}, {next}	{list}, {next}
 	{made}. Alt: {other}	{made}. Alt : {other}
+	{names} has to move too.	{names} doit être déplacé aussi.
 	{names}, which are private	{names}, qui sont privés
 	{names}, which is private	{names}, qui est privé
 	{name} (optional)	{name} (facultatif)
+	{name} goes there	{name} ira dedans
 	{name} is not of the type of this parameter	{name} n’est pas du type de ce paramètre
 	{name} logo	Logo de {name}
 	{name}: color	{name} : couleur
@@ -1907,6 +1920,7 @@
 	{node} lost an error: {category}: {message}	{node} a perdu une erreur : {category} : {message}
 	{node} lost {n} errors: {category}	{node} a perdu {n} erreurs : {category}
 	{node} lost {n} errors: {category}: {message}	{node} a perdu {n} erreurs : {category} : {message}
+	{n} more have to move too: {names}.	{n} autres doivent être déplacés aussi : {names}.
 	{problem}: the values are read only once	{problem} : les valeurs ne sont lues qu’une fois
 	{read} of {count} iterations, spread evenly	{read} itérations sur {count}, réparties régulièrement
 	{said}. {files}: {first}	{said}. {files} : {first}
@@ -1941,6 +1955,10 @@
 @msg	A function shipped with LabCraft or found with --lib-path keeps its own block	Une fonction fournie avec LabCraft ou trouvée avec --lib-path garde son propre bloc
 @msg	Add {n} holes	Ajouter {n} holes
 @msg	The commands of the block do not change an `extern` function yet: its sections are written in its file	Les commandes du bloc ne modifient pas encore une fonction `extern` : ses sections s’écrivent dans son fichier
+@msg	`{file}` uses `{name}`, which stays in the root of the project: no library can use the root	`{file}` utilise `{name}`, qui reste à la racine du projet : aucune bibliothèque ne peut utiliser la racine
+@msg	`{file}` uses `{name}`, which stays, and is private to {place}	`{file}` utilise `{name}`, qui reste et qui est privé dans {place}
+@msg	`{file}` uses `{name}`, which would go to the root of the project: no library can use the root	`{file}` utilise `{name}`, qui irait à la racine du projet : aucune bibliothèque ne peut utiliser la racine
+@msg	`{file}` uses `{name}`, whose file does not parse	`{file}` utilise `{name}`, dont le fichier ne se lit pas
 @msg	`{first}` and 1 other file have changed since this run	`{first}` et 1 autre fichier ont changé depuis cette exécution
 @msg	`{first}` and {v1} other files have changed since this run	`{first}` et {v1} autres fichiers ont changé depuis cette exécution
 @msg	`{first}` has changed since this run	`{first}` a changé depuis cette exécution
@@ -2005,6 +2023,7 @@
 @msg	the value does not go to `{expected}`	la valeur ne va pas vers `{expected}`
 @msg	there is no folder `{given}`	il n’y a pas de dossier `{given}`
 @msg	this structure has no name that a command gives it: give it a label first	cette structure n’a aucun nom qu’une commande lui donne : lui donner d’abord un label
+@msg	{a} and {b} would use each other, by `{first}` and `{second}`	{a} et {b} s’utiliseraient l’une l’autre, par `{first}` et `{second}`
 @msg	{who} of `{v1}` uses the library `{v2}`, which it does not find here{hint}	{who} de `{v1}` utilise la bibliothèque `{v2}`, introuvable ici{hint}
 @plural	({n} error)|({n} errors)	({n} erreur)|({n} erreurs)
 @plural	Make {n} edits at once|Make {n} edits at once	Faire {n} modifications à la fois|Faire {n} modifications à la fois

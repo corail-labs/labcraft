@@ -506,7 +506,7 @@ mod tests {
         ("functions", "list block"),
         ("project", "describe uses search"),
         ("file", "read write rename delete format"),
-        ("library", "check describe look move rename set_manifest set_private set_mask"),
+        ("library", "check describe look rename set_manifest set_private set_mask"),
         ("simulation", "describe"),
         ("run", "start wait status panel set_element abort trace queues"),
         ("diagram", "svg export"),
@@ -554,6 +554,7 @@ mod tests {
         "library.copy_into_project",
         "library.set_folder",
         "library.unlink",
+        "library.move",
         "function.rename",
         "type.rename",
     ];

@@ -63,7 +63,7 @@ fn before() -> Vec<String> {
     FILES.iter().map(|(_, text)| (*text).to_owned()).collect()
 }
 
-fn shows(harness: &Harness<'_, State>, text: &str) -> bool {
+pub(super) fn shows(harness: &Harness<'_, State>, text: &str) -> bool {
     texts(harness).iter().any(|shown| shown.contains(text))
 }
 

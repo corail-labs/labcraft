@@ -72,7 +72,7 @@ dark.
    `read_volts` alone out of `meas` while `to_volts`, which stays, is private.
 5. A file whose value is named `meas` is refused before anything is written, with its name.
 
-**Verified** in CI by tests of the engine; the expected texts are written by hand.
+**Verified** in CI by tests of the engine and of the window; the expected texts are written by hand.
 
 ## Scenario 4: private
 
@@ -192,7 +192,7 @@ own scenarios, in its issue.
 |---|---|---|
 | 1 from one project to another | — | a person |
 | 2 a library is made | engine, window | look |
-| 3 functions move | engine | — |
+| 3 functions move | engine, window | look |
 | 4 private | corpus, engine, window | — |
 | 5 its own name | `check` | — |
 | 6 another folder | engine, window | another drive, Windows |

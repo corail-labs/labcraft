@@ -487,6 +487,84 @@ fn a_function_that_its_manifest_marks_is_not_moved() {
     assert_eq!(text(&memory, "/p/dsp/g.lcf"), native);
 }
 
+// A library made by the move.
+
+fn making(session: &mut Session, files: &[&str], folder: &str) -> Value {
+    ok(session, "library.move", json!({ "files": files, "folder": folder, "create": true }))
+}
+
+/// `Move to ▸ New library…` of the window: the library and what goes in it are one step.
+#[test]
+fn a_library_is_made_by_the_step_that_moves_into_it() {
+    let (mut session, memory) = project(&BENCH_A);
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    ok(&mut session, "view.show_function", json!({ "function": "within" }));
+    let before = all(&memory);
+    let result = making(&mut session, &["within.lcf"], "limits");
+    assert_eq!(text(&memory, "/p/limits/labcraft.toml"), "name = \"limits\"\nversion = \"0.1.0\"\n", "as `library.create` writes it");
+    assert_eq!(text(&memory, "/p/limits/within.lcf"), WITHIN);
+    let check = CHECK.replace("labcraft 1\n\n", "labcraft 1\n\nuse limits\n\n").replace("= within", "= limits.within");
+    assert_eq!(text(&memory, "/p/check_charger.lcf"), check);
+    assert_eq!(result["names"], json!({ "library": "limits", "folder": "limits", "files": ["limits/within.lcf"] }));
+    assert_eq!((&result["summary"]["errors"], &result["summary"]["warnings"]), (&json!(0), &json!(0)));
+    assert_eq!(session.view().main.function.as_deref(), Some("limits.within"));
+    undone_and_redone(&mut session, &memory, &before);
+    assert_eq!(session.view().main.function.as_deref(), Some("within"));
+    // The folders on the way are made too, and go with it.
+    making(&mut session, &["read_volts.lcf", "to_volts.lcf"], "bench/meas/raw");
+    assert_eq!(text(&memory, "/p/bench/meas/raw/labcraft.toml"), "name = \"raw\"\nversion = \"0.1.0\"\n");
+    assert_eq!(text(&memory, "/p/quick_look.lcf"), calling_raw(QUICK));
+    undone_and_redone(&mut session, &memory, &before);
+}
+
+fn calling_raw(text: &str) -> String {
+    text.replace("labcraft 1\n\n", "labcraft 1\n\nuse bench.meas.raw\n\n").replace("to_volts", "bench.meas.raw.to_volts")
+}
+
+/// From a library that has no manifest and holds nothing more: it is one no more, and the new one is under it.
+#[test]
+fn the_last_functions_of_a_library_go_to_a_new_one_under_it() {
+    let (mut session, memory) = project(&[("meas/f.lcf", &same("f")), ("main.lcf", &calling("main", &["meas"], "meas.f"))]);
+    let before = all(&memory);
+    let result = making(&mut session, &["meas/f.lcf"], "meas/raw");
+    assert_eq!(text(&memory, "/p/main.lcf"), calling("main", &["meas.raw"], "meas.raw.f"));
+    assert_eq!((&result["summary"]["errors"], &result["summary"]["warnings"]), (&json!(0), &json!(0)));
+    undone_and_redone(&mut session, &memory, &before);
+}
+
+/// What refuses the library or the move leaves no folder behind, and `create` never fills a library that is there.
+#[test]
+fn a_library_that_cannot_be_made_or_filled_leaves_nothing() {
+    let taken = CHECK.replace("volts", "limits").replace("read_limits", "read_volts");
+    let (mut session, memory) = project(&BENCH_A);
+    for (files, folder, code, parameter) in [
+        (["within.lcf"], "meas", "path.exists", "folder"),
+        (["within.lcf"], ".", "path.exists", "folder"),
+        (["within.lcf"], "Meas", "path.invalid", "folder"),
+        (["within.lcf"], "2nd", "name.invalid", "folder"),
+        (["within.lcf"], "core", "name.taken", "folder"),
+        (["read_volts.lcf"], "limits", "library.left_behind", "files"),
+        (["absent.lcf"], "limits", "path.not_found", "files"),
+    ] {
+        let error = refused_with(&mut session, &memory, "library.move", json!({ "files": files, "folder": folder, "create": true }), code);
+        assert_eq!(error.parameter.as_deref(), Some(parameter), "{folder}: {}", error.message);
+    }
+    let error = refused_with(
+        &mut session,
+        &memory,
+        "library.move",
+        json!({ "files": ["read_volts.lcf"], "folder": "limits", "create": true }),
+        "library.left_behind",
+    );
+    assert_eq!(needs(&error), ["to_volts.lcf"]);
+    // Without `create`, a name mistyped makes no library.
+    stopped(&mut session, &memory, &["within.lcf"], "limits", "path.not_found");
+    let (mut session, memory) = project(&[&[("check_charger.lcf", taken.as_str())], &BENCH_A[1..]].concat());
+    let error =
+        refused_with(&mut session, &memory, "library.move", json!({ "files": ["within.lcf"], "folder": "limits", "create": true }), "name.taken");
+    assert!(error.message.contains("`check_charger.lcf`") && error.message.contains("`limits`"), "{}", error.message);
+}
+
 // What is open, and what the system refuses.
 
 #[test]

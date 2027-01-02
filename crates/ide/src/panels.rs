@@ -91,6 +91,8 @@ pub enum Asked {
     NewType { path: String, definition: String },
     /// The list of types, for the definition of the new type of `path`: an alias of the type chosen.
     PickDefinition { path: String },
+    /// `library.move`, into a library of the project or a new one: `Move to ▸` (ide.md 4).
+    Move(crate::moving::Move),
     /// `function.rename` or `type.rename` of `file` to `name` (ide.md 4).
     Rename { file: String, name: String },
     /// `file.delete` of the file of a function or a type, without a question: undo puts it back (ide.md 4).
@@ -150,6 +152,8 @@ pub struct NewFunction {
     pub folder: Option<String>,
     pub name: String,
     makes: Makes,
+    /// The file that goes in the library it makes: `New library…` of `Move to ▸`.
+    moves: Option<String>,
     pub error: Option<Said>,
     /// Sent, and the answer not back yet; for an alias, from the list of types on.
     pub pending: bool,
@@ -204,6 +208,16 @@ impl NewFunction {
     /// Opens the field in `folder` (`""` for the root), for the name of what it `makes`.
     pub fn open(&mut self, folder: &str, makes: Makes) {
         *self = NewFunction { folder: Some(folder.to_owned()), makes, ..NewFunction::default() };
+    }
+
+    /// Opens the field for the name of a library at the root, where the function or the type of `file` then goes, in the same step.
+    pub fn open_to_move(&mut self, file: &str) {
+        *self = NewFunction { folder: Some(String::new()), makes: Makes::Library, moves: Some(file.to_owned()), ..NewFunction::default() };
+    }
+
+    /// It waits for the answer to this move, into the library that it names.
+    pub fn waits_for(&self, asked: &crate::moving::Move) -> bool {
+        self.pending && asked.create && self.moves.as_ref().is_some_and(|file| asked.files == [file.as_str()])
     }
 
     pub fn close(&mut self) {
@@ -282,13 +296,19 @@ impl NewFunction {
                         Makes::Function => Asked::NewFunction { path },
                         Makes::Type(definition) => Asked::NewType { path, definition: definition.to_owned() },
                         Makes::Alias => Asked::PickDefinition { path },
-                        Makes::Library => Asked::NewLibrary { path },
+                        Makes::Library => match self.moves.clone() {
+                            Some(file) => Asked::Move(crate::moving::Move { files: vec![file], folder: path, create: true }),
+                            None => Asked::NewLibrary { path },
+                        },
                     });
                 }
             }
         });
         if let Some(error) = self.error.as_ref().or(self.wrong.as_ref()) {
             ui.label(RichText::new(error.to_string()).small().color(ui.visuals().error_fg_color));
+        } else if let Some(file) = &self.moves {
+            // The line of what moves may be far under the field.
+            ui.label(RichText::new(tf!("{name} goes there", name = crate::moving::named(file).to_string())).small().weak());
         }
         asked
     }
