@@ -4863,7 +4863,10 @@ impl Canvas {
         };
         // The places under the elements of the terminals, each by its part, its port and the element of its terminal.
         let mut parts = Vec::new();
-        let mut terminals = Vec::new();
+        let mut terminals = HashMap::new();
+        // The terminals of the frame of the function, each by its name as a command takes it and its port.
+        let of_the_function: HashMap<String, usize> =
+            drawing.ports.iter().enumerate().filter_map(|(at, port)| Some((signature::frame_terminal(port)?, at))).collect();
         for (at, hint) in drawing.hints.iter().enumerate() {
             let Some(name) = &hint.selects else { continue };
             let mut label = name.clone();
@@ -4871,19 +4874,20 @@ impl Canvas {
                 label.push_str(", ");
                 label.push_str(ty);
             }
-            // An input of the function with a default says it, as its box beside it does; its tooltip does not hold it.
-            let default = signature::frame_default(drawing, name);
+            // An input of the function with a default says it, as the file writes it; its tooltip does not hold it.
+            let port = of_the_function.get(name).copied().filter(|_| name.starts_with("input "));
+            let default = port.map(|at| signature::default_at(drawing, at)).unwrap_or_default();
             if !default.is_empty() {
                 label.push_str(", ");
                 label.push_str(&tf!("default {default}", default));
             }
             let area = Rect::from_min_size(Pos2::new(hint.x as f32, hint.y as f32) / 100.0, Vec2::new(hint.width as f32, hint.height as f32) / 100.0);
-            terminals.push((name.as_str(), element(("terminal", at), area, label, self.found.terminals.contains(&at))));
+            let id = element(("terminal", at), area, label, self.found.terminals.contains(&at));
+            if let Some(&port) = of_the_function.get(name) {
+                terminals.insert(port, id);
+            }
         }
-        let terminal_of = |at: usize| {
-            let name = signature::frame_terminal(drawing.ports.get(at)?)?;
-            terminals.iter().find(|(terminal, _)| *terminal == name).map(|&(_, id)| id)
-        };
+        let terminal_of = |at: usize| terminals.get(&at).copied();
         for (at, area) in signature::name_boxes(drawing) {
             parts.extend(terminal_of(at).map(|id| (Part::Name, at, area, id)));
         }

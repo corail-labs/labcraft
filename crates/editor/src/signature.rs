@@ -388,11 +388,17 @@ fn label_under(drawing: &Drawing, unit: Pos2) -> Option<(usize, LabelPart, egui:
 pub(crate) fn name_boxes(drawing: &Drawing) -> impl Iterator<Item = (usize, egui::Rect)> {
     let point = |port: &Port| Pos2::new(port.x as f32, port.y as f32) / 100.0;
     let terminals: Vec<(usize, &Port)> = drawing.ports.iter().enumerate().filter(|(_, port)| frame_terminal(port).is_some()).collect();
+    // The box of a default is no name, even when it reads like its parameter (`measure: fn(f64) -> (f64) = measure`).
     frame_texts(drawing).filter_map(move |(text, rect)| {
+        if terminals.iter().any(|(_, port)| is_outside(port, rect.center())) {
+            return None;
+        }
         // The terminal of that line: the nearest of the frame of the function.
         // An input and an output may share a row: the nearest on both axes.
         let &(index, port) = terminals.iter().min_by(|(_, a), (_, b)| rect.distance_to_pos(point(a)).total_cmp(&rect.distance_to_pos(point(b))))?;
-        (is_on_row(rect, point(port)) && text == port.caption).then_some((index, rect))
+        // A long name is drawn cut, its end an `…`.
+        let named = text == port.caption || text.strip_suffix('…').is_some_and(|start| port.caption.starts_with(start));
+        (is_on_row(rect, point(port)) && named).then_some((index, rect))
     })
 }
 

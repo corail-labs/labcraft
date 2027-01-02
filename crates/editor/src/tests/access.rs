@@ -124,8 +124,7 @@ fn written(drawing: &Drawing, text: &str) -> egui::accesskit::Rect {
 
 /// An input of the function with a default says it, and the name of each terminal of the frame and each box of a value
 /// has a place under the element of its terminal (notation 2.6, #1530): a group with no name, which a screen reader
-/// passes over, that a program finds by its id. A pan or a zoom changes none of them (#651), and a double-click where a
-/// place shows opens what one on the drawing opens.
+/// passes over, that a program finds by its id. A pan or a zoom changes none of them (#651).
 #[test]
 fn the_names_and_the_boxes_of_values_have_places_under_their_terminals() {
     let ctx = context();
@@ -167,4 +166,35 @@ fn the_names_and_the_boxes_of_values_have_places_under_their_terminals() {
             }
         }
     }
+}
+
+const MEASURE: &str = "labcraft 1
+
+fn measure(x: f64) -> (y: f64) {
+    y = x
+}
+";
+
+const LIKE_ITS_NAME: &str = "labcraft 1
+
+fn main(measure: fn(f64) -> (f64) = measure, a_name_that_is_very_long_so_that_the_drawing_cuts_it_short: f64) -> () {}
+";
+
+/// A default that reads like its parameter gets one place for the name and one for the box, and a name drawn cut has a
+/// place too.
+#[test]
+fn a_default_like_its_name_and_a_cut_name_have_their_places() {
+    let ctx = context();
+    ctx.enable_accesskit();
+    let mut canvas = Canvas::new();
+    let files = [("main.lcf", LIKE_ITS_NAME), ("measure.lcf", MEASURE)];
+    canvas.set_drawing(drawing_of(&files, &ViewState::default()), false);
+    let update = tree(&ctx, &mut canvas, 0.0);
+    let parts: Vec<Vec<String>> = update
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.role() == egui::accesskit::Role::ListBoxOption)
+        .map(|(_, node)| under(&update, node.label().expect("its name")).into_iter().map(|(id, _)| id).collect())
+        .collect();
+    assert_eq!(parts, [["name", "value"], ["name", "value"]]);
 }
