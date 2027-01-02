@@ -151,6 +151,30 @@ fn a_value_named_as_the_output_gives_it() {
     }
 }
 
+/// #1503: as by a drop, "Make an output of the function" leaves the line of a value that has the name of
+/// the output as it is; a value of another name takes that of the output.
+#[test]
+fn by_the_menu_a_value_named_as_the_output_gives_it() {
+    let sum = "    y = core.add(x, 2.0)\n";
+    let named = format!("    result = core.neg(x)\n{sum}");
+    for (value, lines) in [("result", named.as_str()), ("gain", sum)] {
+        let before = function("x: f64", "y: f64", lines, &["output y at 40"]);
+        let mut expected = function("x: f64", "y: f64, result: f64", lines, &["output y at 40"]);
+        if value == "gain" {
+            expected = expected.replace("gain = ", "result = ").replace("node gain", "node result");
+        }
+        let mut harness = window(&before);
+        let at = terminal(&harness, |port| port.placed.is_some() && !port.input && !port.notch && port.value == value);
+        right_click(&mut harness, at);
+        let entry = menu_entry(&harness, "Make an output of the function").rect().center();
+        click_at(&mut harness, entry, Modifiers::NONE);
+        steps(&mut harness, 5);
+        assert_eq!(text_of(&harness, PATH), expected, "{value}");
+        undo(&mut harness);
+        assert_eq!(text_of(&harness, PATH), before, "one step, {value}");
+    }
+}
+
 /// What the body of a structure gives it, wired or not, and the initial value of a carry, by the names and the types of the menu (#831).
 #[test]
 fn the_inputs_of_a_structure_are_taken() {
