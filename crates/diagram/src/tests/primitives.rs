@@ -5,7 +5,7 @@ use labcraft_check::primitive_blocks;
 
 use super::constants::written;
 use super::{block_sized, checked, drawing_of, drawing_with, graph};
-use crate::graph::Kind;
+use crate::graph::{Base, Builder, Family, Kind};
 use crate::shape::Shape;
 use crate::size::{Sized, Sizer};
 
@@ -261,4 +261,48 @@ fn neutral_blocks_have_no_colour_but_the_d() {
     };
     let wanted = |a: bool| [("a", a), ("b", a), ("c", a), ("d", true)].map(|(key, fill)| (key.to_owned(), fill)).to_vec();
     assert_eq!((coloured(false), coloured(true)), (wanted(true), wanted(false)));
+}
+
+/// Notation 3.1, 3.2 and 4.1: with nothing wired, an output of a primitive has the family that its table gives it, as a call
+/// draws it once added and as `Help` and the ghost of the palette draw it: the `err` of `time.wait` and of `time.elapsed` is an
+/// error, the `duration` of `time.elapsed` a number. `core.mul` gives its type from what reaches it, so its output stays unknown.
+#[test]
+fn the_outputs_of_a_primitive_alone_have_the_family_of_their_type() {
+    let main = "labcraft 1\n\nuse core\nuse time\n\nfn main(x: f64) -> (y: f64) {\n    y = x\n}\n";
+    let (checked, mut names) = checked(&[("main.lcf", main)]);
+    let index = super::index_of(&checked, "main.lcf");
+    let file = &checked.files[index];
+    let statement = crate::graph::function_of(file).unwrap().id;
+    let mut outputs_alone = |library: labcraft_check::PrimitiveLibrary, call: &str| {
+        let name = names.intern(call);
+        let (graph, _, _) = Builder::new(&checked, file, &names).call_alone(labcraft_check::Meaning::Primitive { library, name }, statement).unwrap();
+        graph.nodes[0].outputs.iter().map(|terminal| terminal.family).collect::<Vec<_>>()
+    };
+    let number = Family { base: Base::Number, dimensions: 0 };
+    assert_eq!(outputs_alone(labcraft_check::PrimitiveLibrary::Time, "wait"), [Family::ERROR]);
+    assert_eq!(outputs_alone(labcraft_check::PrimitiveLibrary::Time, "elapsed"), [number, Family::ERROR]);
+    assert_eq!(outputs_alone(labcraft_check::PrimitiveLibrary::Queue, "close"), [Family::ERROR]);
+    assert_eq!(outputs_alone(labcraft_check::PrimitiveLibrary::Core, "mul"), [Family { base: Base::Unknown, dimensions: 0 }]);
+
+    // The places, as `call_drawing` draws the block that Help and the palette show. Worked out from the `terminals` sections of
+    // the files: `left 4` gives four places, 800 apart, the first at 1600 and the last at 4000, and the block is 4000 wide, its
+    // left side at 1100 and its right at 5100. `time.elapsed` has `right 1 duration`, so its duration is on the first place; the
+    // `err` pair, an input and an output, is on the last place of the block, in a straight line.
+    let (left, right, first, last) = (1100, 5100, 1600, 4000);
+    // The (x, y) of the terminals of the inputs, then of the outputs, each sorted.
+    type Places = (Vec<(i64, i64)>, Vec<(i64, i64)>);
+    let places = |call: &str| -> Places {
+        let drawing = crate::call_drawing(&checked, index, &names, call, &crate::ViewState::default(), &crate::DiagramLimits::default());
+        let drawing = drawing.unwrap_or_else(|| panic!("no drawing of {call}"));
+        let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
+        for port in drawing.ports.iter().filter(|port| port.placed == Some(0) && !port.order && !port.latent) {
+            if port.input { inputs.push((port.x, port.y)) } else { outputs.push((port.x, port.y)) }
+        }
+        inputs.sort_unstable();
+        outputs.sort_unstable();
+        (inputs, outputs)
+    };
+    assert_eq!(places("time.wait"), (vec![(left, first), (left, last)], vec![(right, last)]));
+    assert_eq!(places("time.elapsed"), (vec![(left, first), (left, last)], vec![(right, first), (right, last)]));
+    assert_eq!(places("queue.close"), (vec![(left, first), (left, last)], vec![(right, last)]));
 }
